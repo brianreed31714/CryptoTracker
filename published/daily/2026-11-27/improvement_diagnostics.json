@@ -1,0 +1,256 @@
+{
+  "additional_research": {
+    "balanced_ev": "Test 30/60/120-minute loss cooldown in parallel independent variants.",
+    "capital": "No scaling before adequate liquidity/slippage validation and stable prospective net portfolio returns.",
+    "diy_whale": "Test NEUTRAL-only versus strict RISK_OFF organic-flow criteria in prospectively isolated variants.",
+    "profit_capture": "Test stage exits and narrower trailing rules against the frozen baseline using executable exit estimates.",
+    "runner_hunter": "Test independently timed 2- and 3-confirmation continuation with future executable quotes."
+  },
+  "date": "2026-11-27",
+  "experiments_are": "historical diagnostics, not proven strategy changes",
+  "full_mark_to_market_available": false,
+  "goal_daily_portfolio_return_pct": 1.0,
+  "mode": "PAPER_READ_ONLY",
+  "promotion_allowed": false,
+  "sleeves": {
+    "balanced_ev": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 71
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 28
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 39
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": -0.8758,
+        "completed": 4,
+        "net_pnl_usd": -0.052547,
+        "profit_factor": 0.6035,
+        "valid_pnl_rows": 4,
+        "win_rate_pct": 25.0
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": -0.35031,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [
+          {
+            "estimated_cost_pct": 5.63863135,
+            "timestamp": "2026-11-27T05:26:06.390745",
+            "token": "BRUH"
+          }
+        ],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 1,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": []
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": 54.547,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 4,
+        "losing_exits_after_at_least_8pct_observed_peak": 0
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": 0.0203,
+        "completed": 421,
+        "net_pnl_usd": 0.12818973,
+        "profit_factor": 1.0091,
+        "valid_pnl_rows": 421,
+        "win_rate_pct": 37.2922
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -0.0732,
+          "completed": 363,
+          "net_pnl_usd": -0.39866,
+          "profit_factor": 0.962,
+          "valid_pnl_rows": 363,
+          "win_rate_pct": 36.0882
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 0.273002,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -9.1001,
+          "completed": 2,
+          "net_pnl_usd": -0.273002,
+          "profit_factor": 0.0,
+          "valid_pnl_rows": 2,
+          "win_rate_pct": 0.0
+        }
+      }
+    },
+    "diy_whale": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 156
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 72
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 111
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": 0.6711,
+        "completed": 13,
+        "net_pnl_usd": 0.065429,
+        "profit_factor": 1.3255,
+        "valid_pnl_rows": 13,
+        "win_rate_pct": 46.1538
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": 0.43619,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [
+          {
+            "estimated_cost_pct": 17.22580498,
+            "timestamp": "2026-11-27T01:52:11.583257",
+            "token": "Snowball"
+          },
+          {
+            "estimated_cost_pct": -0.90609078,
+            "timestamp": "2026-11-27T18:38:47.236943",
+            "token": "Memeball"
+          },
+          {
+            "estimated_cost_pct": 5.75998402,
+            "timestamp": "2026-11-27T22:58:04.923522",
+            "token": "JOB"
+          }
+        ],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 3,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": []
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": 79.1,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 11,
+        "losing_exits_after_at_least_8pct_observed_peak": 0
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": -1.9578,
+        "completed": 807,
+        "net_pnl_usd": -11.84987594,
+        "profit_factor": 0.5942,
+        "valid_pnl_rows": 807,
+        "win_rate_pct": 37.4226
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -1.9084,
+          "completed": 268,
+          "net_pnl_usd": -3.835832,
+          "profit_factor": 0.5542,
+          "valid_pnl_rows": 268,
+          "win_rate_pct": 38.0597
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 7.86167594,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -2.0197,
+          "completed": 519,
+          "net_pnl_usd": -7.86167594,
+          "profit_factor": 0.6082,
+          "valid_pnl_rows": 519,
+          "win_rate_pct": 36.6089
+        }
+      }
+    },
+    "runner_hunter": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 18
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 6
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 9
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": -1.7463,
+        "completed": 2,
+        "net_pnl_usd": -0.026195,
+        "profit_factor": 0.4335,
+        "valid_pnl_rows": 2,
+        "win_rate_pct": 50.0
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": -0.17463,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [
+          {
+            "estimated_cost_pct": 6.43316468,
+            "timestamp": "2026-11-27T05:26:06.390745",
+            "token": "BRUH"
+          }
+        ],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 1,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": []
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": 52.909,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 2,
+        "losing_exits_after_at_least_8pct_observed_peak": 0
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": -1.4361,
+        "completed": 253,
+        "net_pnl_usd": -2.724994,
+        "profit_factor": 0.6659,
+        "valid_pnl_rows": 253,
+        "win_rate_pct": 35.1779
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -1.4254,
+          "completed": 234,
+          "net_pnl_usd": -2.501557,
+          "profit_factor": 0.6705,
+          "valid_pnl_rows": 234,
+          "win_rate_pct": 34.188
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 0.053415,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -3.561,
+          "completed": 2,
+          "net_pnl_usd": -0.053415,
+          "profit_factor": 0.3991,
+          "valid_pnl_rows": 2,
+          "win_rate_pct": 50.0
+        }
+      }
+    }
+  },
+  "version": 1
+}
