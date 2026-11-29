@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261127-02",
+  "title": "Audit smart-money campaign metrics",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor campaign-strength and wallet-scorecard aggregation",
+  "current": "235 campaign rows, 5 unique campaigns, median campaign strength 0, zero convergence, and an empty wallet 30-minute scorecard; feed health shows 100% latest coverage and 2,078 failed wallet checks.",
+  "proposed": "Perform an offline/shadow reconciliation of campaign deduplication, event-to-campaign joins, strength calculation, and failed-check denominators. Do not change signal weights, eligibility, or discovery settings.",
+  "evidence": [
+    "Campaign rows substantially exceed unique campaigns (235 versus 5), while median strength and convergence are both zero.",
+    "The wallet scorecard is empty despite 235 campaign rows; feed health also records 2,078 failed wallet checks."
+  ],
+  "risk": "The apparent discrepancy may reflect valid aggregation or historical checks; treating it as a defect without reconciliation could lead to unnecessary changes or incorrect conclusions.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-11-27",
+  "created_at": "2026-11-28T17:07:03",
+  "updated_at": "2026-11-28T17:07:03",
+  "implementation": {},
+  "deployment": {}
+}
