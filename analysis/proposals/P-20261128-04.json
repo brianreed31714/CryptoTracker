@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261128-04",
+  "title": "Collect prospective Luna calibration outcomes",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation logging and calibration analysis",
+  "current": "11 reviewed signals with median confidence 78.0 and 0 labeled outcomes",
+  "proposed": "Record setup, confidence, review timestamp, and prespecified forward outcomes for shadow calibration; leave Luna thresholds and trading authority unchanged until outcome coverage is adequate",
+  "evidence": [
+    "Luna setup counts are 2 HEALTHY_SURGE, 5 EARLY_ACCELERATION, 2 CONFLICTING_SIGNAL, and 2 REACCELERATION",
+    "luna_outcomes reports 0 signals and 0 labeled rows"
+  ],
+  "risk": "Labels may be incomplete or regime-specific, and a small sample could create misleading confidence bins or setup rankings.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-11-28",
+  "created_at": "2026-11-29T17:07:09",
+  "updated_at": "2026-11-29T17:07:09",
+  "implementation": {},
+  "deployment": {}
+}

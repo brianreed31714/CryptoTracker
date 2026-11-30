@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261128-03",
+  "title": "Run a matched shadow exit-policy study",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow exit evaluation",
+  "current": "Exit-model results are observational; MFE/MAE, exit reasons, and matched-entry comparisons are not reported",
+  "proposed": "Compare the current exit policy with one alternative at a time on identical shadow entries; record MFE/MAE, exit reason, holding time, net return, and drawdown without changing live settings",
+  "evidence": [
+    "fast_exit has 23 completions, 52.17% hit rate, 0.0715% median return, 1.0796 profit factor, and 34.0249% maximum drawdown",
+    "xp_runner_control has 16 completions, 12.5% hit rate, -5.6972% median return, and 77.8893% maximum drawdown",
+    "No live trades occurred, and the supplied metrics contain no MFE/MAE or exit-reason breakdown"
+  ],
+  "risk": "Unmatched entries or differing model assumptions could confound exit comparisons; shadow outcomes may not reflect live execution.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-11-28",
+  "created_at": "2026-11-29T17:07:09",
+  "updated_at": "2026-11-29T17:07:09",
+  "implementation": {},
+  "deployment": {}
+}
