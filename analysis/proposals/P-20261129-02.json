@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261129-02",
+  "title": "Audit outcome linkage before performance tuning",
+  "change_type": "RESEARCH",
+  "target": "Follow-up, Luna, and missed-opportunity outcome reporting",
+  "current": "Follow-up horizons are absent, Luna has 0 labeled outcome rows, and missed-opportunity metrics provide rejected-signal counts without outcome-level MFE/MAE or false-positive cost.",
+  "proposed": "Run a research-only data-integrity and cohort-linkage review; publish matched counts and 30/60/120-minute outcomes, including MFE/MAE and false-positive cost where available, before changing entry, Luna, or rejection thresholds.",
+  "evidence": [
+    "The follow-up summary reports 67,520 rows but an empty horizons_found list and empty score_bands.",
+    "Luna reports 11 reviewed rows but 0 outcome rows and 0 labeled rows.",
+    "The missed-opportunity audit reports 46 usable rejected signals but supplies no outcome distribution in the metrics."
+  ],
+  "risk": "Incomplete identifiers, timing gaps, or survivorship bias may leave the cohorts unmatched and delay decisions without producing reliable estimates.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-11-29",
+  "created_at": "2026-11-30T17:06:53",
+  "updated_at": "2026-11-30T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}
