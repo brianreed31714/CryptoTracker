@@ -1,55 +1,55 @@
-# CryptoTracker Proposals — 2026-11-29
+# CryptoTracker Proposals — 2026-11-30
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261129-01 — Extend organic-flow shadow replication
+## P-20261130-01 — Reconcile outcome and return reporting before tuning
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `paper_research / xp_diy_organic_flow`
-- **Current:** Shadow model has 10 completed observations; no promotion candidate is reported.
-- **Proposed:** Keep the model rules and size unchanged in SHADOW until at least 30 completed, outcome-reconciled observations; report median and mean net return, hit rate, profit factor, drawdown, and MFE/MAE against a matched control. Do not promote during this test.
-- **Confidence:** LOW
+- **Target:** `Follow-up, paper, and shadow outcome reporting`
+- **Current:** 68,032 follow-up rows but no horizon outcomes reported; live trade count is 0; paper and shadow summaries include materially different diy_whale return statistics at the same reported sample size and win count.
+- **Proposed:** With human approval, produce a token-level deduplicated outcome audit covering 30m/60m/120m outcome completeness, cohort definitions, return and profit-factor calculations, and available quote/fill costs. Do not change trading settings as part of this audit.
+- **Confidence:** MEDIUM
 - **Recommended mode:** SHADOW
-- **Risk:** The small result may reflect chance, market-regime selection, or unresolved outcome labeling; further shadow observations may not reproduce the positive returns.
+- **Risk:** Audit effort may delay strategy evaluation; incomplete source data may prevent reconciliation and leave conclusions inconclusive.
 - **Evidence:**
-  - The model reports mean net return +1.6907%, median +0.4898%, 60% win rate, profit factor 5.5431, and max drawdown 2.98% on only 10 completed observations.
-  - Reported wins and losses sum to 9 despite 10 completed observations, requiring outcome reconciliation before relying on the apparent result.
-  - The report lists no promotion candidates, and the sample is below 12 observations.
+  - The follow-up summary reports 68,032 rows but horizons_found is empty.
+  - Paper and shadow diy_whale each report 15 completed and 4 wins, while average returns and profit factors differ substantially.
+  - No live trades or realized execution observations are reported.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261129-01`
+`Approve P-20261130-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261129-01`
+`Decline P-20261130-01`
 
 ---
 
-## P-20261129-02 — Audit outcome linkage before performance tuning
+## P-20261130-02 — Continue anti_chase as a prospective shadow study
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Follow-up, Luna, and missed-opportunity outcome reporting`
-- **Current:** Follow-up horizons are absent, Luna has 0 labeled outcome rows, and missed-opportunity metrics provide rejected-signal counts without outcome-level MFE/MAE or false-positive cost.
-- **Proposed:** Run a research-only data-integrity and cohort-linkage review; publish matched counts and 30/60/120-minute outcomes, including MFE/MAE and false-positive cost where available, before changing entry, Luna, or rejection thresholds.
+- **Target:** `Paper research anti_chase cohort`
+- **Current:** Shadow anti_chase reports 21 completed, 12 wins (57.14%), median net return +0.6168%, PF 2.095, and max drawdown 10.1798%; paper anti_chase reports 8 completed, 4 wins, and median net return -0.1597%.
+- **Proposed:** With human approval, keep the existing anti_chase hypothesis unchanged in SHADOW and collect at least 30 additional prospective, non-overlapping completed observations against a documented baseline, reporting net costs and MFE/MAE before considering any promotion.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Incomplete identifiers, timing gaps, or survivorship bias may leave the cohorts unmatched and delay decisions without producing reliable estimates.
+- **Risk:** Shadow estimates may not transfer to executable fills; overlapping candidates, market-regime changes, or outlier returns could distort the apparent result.
 - **Evidence:**
-  - The follow-up summary reports 67,520 rows but an empty horizons_found list and empty score_bands.
-  - Luna reports 11 reviewed rows but 0 outcome rows and 0 labeled rows.
-  - The missed-opportunity audit reports 46 usable rejected signals but supplies no outcome distribution in the metrics.
+  - The shadow cohort exceeds 12 observations but remains modest and has no reported realized dollar PnL.
+  - The smaller paper cohort has a negative median return, so results are not yet consistent across the supplied summaries.
+  - No model has a promotion candidate in the reported research metrics.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261129-02`
+`Approve P-20261130-02`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261129-02`
+`Decline P-20261130-02`
 
 ---
 
