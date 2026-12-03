@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261201-01",
+  "title": "Publish labeled follow-up outcome cohorts",
+  "change_type": "RESEARCH",
+  "target": "Daily follow-up evidence report",
+  "current": "68,465 follow-up rows are summarized by path, but no horizon outcomes or score bands are reported; path-level hit rates, MFE/MAE, and false-positive costs are unavailable.",
+  "proposed": "In shadow research/reporting only, report sample counts and completed versus censored 30/60/120-minute outcomes, MFE/MAE, and fee/slippage-adjusted returns by NONE, NORMAL, and EARLY_ACCEL path. Make no entry, sizing, or execution changes.",
+  "evidence": [
+    "The follow-up summary has 68,465 rows but horizons_found is empty and score_bands is empty.",
+    "There are 8,118 NORMAL and 957 EARLY_ACCEL rows, but no outcome metrics to compare their entry quality.",
+    "Live trade count is zero, so follow-up outcomes are needed to evaluate rejected and accepted signals without implying live execution performance."
+  ],
+  "risk": "Missing or stale price observations and correlated repeated token observations could bias cohort results; report missingness and avoid treating rows as independent trades.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-01",
+  "created_at": "2026-12-02T17:07:01",
+  "updated_at": "2026-12-02T17:07:01",
+  "implementation": {},
+  "deployment": {}
+}
