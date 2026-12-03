@@ -1,0 +1,75 @@
+{
+  "execution_note": "All exits are simulated Jupiter quote estimates, not executed fills. Holding duration is NOT quote age; no route, fill, or timestamp provenance inferred.",
+  "models": {
+    "balanced_ev": {
+      "all_completed_exits": 2,
+      "configured_stop_trigger_pct": -5.0,
+      "invalid_stop_marks": 0,
+      "negative_estimated_quote_cost_count": 0,
+      "quote_timestamp_verified_count": 0,
+      "stop_exits": 0,
+      "stop_net_overrun_count": 0,
+      "stop_over_20pct_net_loss_count": 0,
+      "stop_raw_gap_count": 0,
+      "valid_stop_exits": 0,
+      "worst_stops": []
+    },
+    "diy_whale": {
+      "all_completed_exits": 8,
+      "configured_stop_trigger_pct": -8.0,
+      "invalid_stop_marks": 0,
+      "negative_estimated_quote_cost_count": 1,
+      "quote_timestamp_verified_count": 0,
+      "stop_exits": 2,
+      "stop_net_overrun_count": 2,
+      "stop_over_20pct_net_loss_count": 1,
+      "stop_raw_gap_count": 2,
+      "valid_stop_exits": 2,
+      "worst_stops": [
+        {
+          "entry_regime": "NEUTRAL",
+          "estimated_cost_pct": -0.815584,
+          "estimated_net_return_pct": -43.245067,
+          "estimated_pnl_usdc": -0.324338,
+          "exit_quote_status": "EXECUTABLE_JUPITER",
+          "holding_minutes": 9.577,
+          "net_stop_overrun_pp": 35.245067,
+          "quote_timestamp_verified": false,
+          "raw_return_pct": -44.060651,
+          "raw_stop_overrun_pp": 36.060651,
+          "symbol": "GROKTIMUS"
+        },
+        {
+          "entry_regime": "NEUTRAL",
+          "estimated_cost_pct": 0.857566,
+          "estimated_net_return_pct": -12.844,
+          "estimated_pnl_usdc": -0.09633,
+          "exit_quote_status": "EXECUTABLE_JUPITER",
+          "holding_minutes": 19.817,
+          "net_stop_overrun_pp": 4.844,
+          "quote_timestamp_verified": false,
+          "raw_return_pct": -11.986434,
+          "raw_stop_overrun_pp": 3.986434,
+          "symbol": "FI"
+        }
+      ]
+    },
+    "runner_hunter": {
+      "all_completed_exits": 5,
+      "configured_stop_trigger_pct": -7.0,
+      "invalid_stop_marks": 0,
+      "negative_estimated_quote_cost_count": 0,
+      "quote_timestamp_verified_count": 0,
+      "stop_exits": 0,
+      "stop_net_overrun_count": 0,
+      "stop_over_20pct_net_loss_count": 0,
+      "stop_raw_gap_count": 0,
+      "valid_stop_exits": 0,
+      "worst_stops": []
+    }
+  },
+  "paper_only": true,
+  "quote_age_status": "UNVERIFIED_NO_QUOTE_OBSERVED_AT_IN_TRADE_LEDGER",
+  "report_date": "2026-12-01",
+  "schema": "PAPER_STOP_FORENSICS_V1"
+}
