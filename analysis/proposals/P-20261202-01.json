@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261202-01",
+  "title": "Validate rejected-signal outcome coverage before threshold review",
+  "change_type": "RESEARCH",
+  "target": "SURGE_FOLLOWUP and MISSED_OPPORTUNITY_AUDIT reporting",
+  "current": "69,096 follow-up rows with no horizons reported; 46 usable rejected signals without reported MFE/MAE or false-positive cost summaries.",
+  "proposed": "In SHADOW research, validate timestamp/token linkage and publish accepted-versus-rejected 30m/60m/120m MFE/MAE and false-positive-cost summaries; make no entry-threshold changes until outcomes are usable.",
+  "evidence": [
+    "The follow-up metrics report 69,096 rows but horizons_found is empty.",
+    "The missed-opportunity audit has 46 usable rejected signals, but no outcome or false-positive-cost statistics are supplied.",
+    "Without horizon outcomes, the configured 30m and 60m missed-opportunity thresholds cannot be evaluated from this report."
+  ],
+  "risk": "Incomplete follow-up, token-matching errors, or censored observations could bias the comparisons and make rejected signals appear better or worse than they were.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-02",
+  "created_at": "2026-12-03T17:07:08",
+  "updated_at": "2026-12-03T17:07:08",
+  "implementation": {},
+  "deployment": {}
+}

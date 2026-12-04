@@ -1,30 +1,54 @@
-# CryptoTracker Proposals — 2026-12-01
+# CryptoTracker Proposals — 2026-12-02
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261201-01 — Publish labeled follow-up outcome cohorts
+## P-20261202-01 — Validate rejected-signal outcome coverage before threshold review
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Daily follow-up evidence report`
-- **Current:** 68,465 follow-up rows are summarized by path, but no horizon outcomes or score bands are reported; path-level hit rates, MFE/MAE, and false-positive costs are unavailable.
-- **Proposed:** In shadow research/reporting only, report sample counts and completed versus censored 30/60/120-minute outcomes, MFE/MAE, and fee/slippage-adjusted returns by NONE, NORMAL, and EARLY_ACCEL path. Make no entry, sizing, or execution changes.
-- **Confidence:** MEDIUM
+- **Target:** `SURGE_FOLLOWUP and MISSED_OPPORTUNITY_AUDIT reporting`
+- **Current:** 69,096 follow-up rows with no horizons reported; 46 usable rejected signals without reported MFE/MAE or false-positive cost summaries.
+- **Proposed:** In SHADOW research, validate timestamp/token linkage and publish accepted-versus-rejected 30m/60m/120m MFE/MAE and false-positive-cost summaries; make no entry-threshold changes until outcomes are usable.
+- **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Missing or stale price observations and correlated repeated token observations could bias cohort results; report missingness and avoid treating rows as independent trades.
+- **Risk:** Incomplete follow-up, token-matching errors, or censored observations could bias the comparisons and make rejected signals appear better or worse than they were.
 - **Evidence:**
-  - The follow-up summary has 68,465 rows but horizons_found is empty and score_bands is empty.
-  - There are 8,118 NORMAL and 957 EARLY_ACCEL rows, but no outcome metrics to compare their entry quality.
-  - Live trade count is zero, so follow-up outcomes are needed to evaluate rejected and accepted signals without implying live execution performance.
+  - The follow-up metrics report 69,096 rows but horizons_found is empty.
+  - The missed-opportunity audit has 46 usable rejected signals, but no outcome or false-positive-cost statistics are supplied.
+  - Without horizon outcomes, the configured 30m and 60m missed-opportunity thresholds cannot be evaluated from this report.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261201-01`
+`Approve P-20261202-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261201-01`
+`Decline P-20261202-01`
+
+---
+
+## P-20261202-02 — Collect linked outcomes before Luna calibration
+
+- **Status:** PENDING
+- **Type:** RESEARCH
+- **Target:** `Luna confirmation outcome dataset`
+- **Current:** 6 reviewed signals, median confidence 78.0, and 0 labeled outcome rows.
+- **Proposed:** Keep current Luna settings unchanged and, in SHADOW research, link review confidence and setup type to subsequent outcomes; assess calibration only after at least 12 labeled observations.
+- **Confidence:** LOW
+- **Recommended mode:** SHADOW
+- **Risk:** A 12-observation minimum remains a small sample and may not represent changing market regimes; premature interpretation could still miscalibrate confidence.
+- **Evidence:**
+  - Only 6 reviews are available, below the 12-observation threshold for drawing a useful calibration conclusion.
+  - The outcome summary reports 0 signals and 0 labeled rows, so no confidence-versus-outcome relationship can currently be measured.
+
+**Approve in ChatGPT:**
+
+`Approve P-20261202-02`
+
+**Decline in ChatGPT:**
+
+`Decline P-20261202-02`
 
 ---
 
