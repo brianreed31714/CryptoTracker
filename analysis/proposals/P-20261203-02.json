@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261203-02",
+  "title": "Validate anti-chase entry as a matched shadow hypothesis",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow entry research",
+  "current": "anti_chase is a shadow model with 21 completed observations; no preliminary leader or promotion candidate is authorized.",
+  "proposed": "With human approval, continue anti_chase in SHADOW and run a pre-specified matched comparison that holds exit rules and cost assumptions constant while varying only the entry rule; report unique matched opportunities and MFE/MAE before considering any promotion.",
+  "evidence": [
+    "anti_chase: 21 completed, 11 wins and 10 losses, 52.38% hit rate.",
+    "anti_chase median net return is 1.2224%, average net return 2.7312%, profit factor 2.7194, and maximum drawdown 10.6953%.",
+    "Other shadow entry/model results are not shown to be matched, and the overall 284 completed model observations may include overlapping opportunities."
+  ],
+  "risk": "The apparent advantage may be sampling noise, overlapping observations, regime dependence, or unmeasured execution costs; a shadow comparison may not predict live fills.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-03",
+  "created_at": "2026-12-04T17:06:47",
+  "updated_at": "2026-12-04T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}

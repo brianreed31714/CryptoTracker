@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261203-01",
+  "title": "Audit forward-outcome attribution before tuning rules",
+  "change_type": "RESEARCH",
+  "target": "Daily outcome attribution for surge follow-ups, Luna reviews, and missed-opportunity audit",
+  "current": "The report shows 69,376 follow-up rows but no outcome horizons, 0 labeled Luna outcomes, and no missed-opportunity outcome distribution.",
+  "proposed": "With human approval, perform a SHADOW-only reconciliation of token, timestamp, and horizon joins; report matched and unmatched counts and, where valid, sample sizes, hit rates, median returns, MFE/MAE, and false-positive cost before using these datasets for rule changes.",
+  "evidence": [
+    "followups.horizons_found is empty despite 69,376 rows.",
+    "luna_outcomes reports 0 rows and 0 labeled rows for 3 Luna reviews.",
+    "The missed-opportunity audit reports 46 usable rejected signals but no outcome statistics in the supplied metrics."
+  ],
+  "risk": "Join or survivorship errors could produce misleading outcome labels; require documented timestamp rules and manual spot checks before interpreting results.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-03",
+  "created_at": "2026-12-04T17:06:47",
+  "updated_at": "2026-12-04T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}

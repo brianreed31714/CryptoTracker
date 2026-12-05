@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261203-03",
+  "title": "Isolate exit policy effects in shadow testing",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow exit research",
+  "current": "Multiple shadow exit/model results are reported, but the supplied summary does not establish matched entries or isolate exit rules.",
+  "proposed": "With human approval, run a pre-specified SHADOW comparison on the same eligible entries, varying only one exit rule at a time; record net returns, hit rate, median return, MFE/MAE, drawdown, and outcome counts.",
+  "evidence": [
+    "fast_exit has 21 completed, 9 wins and 11 losses, average net return -0.9781%, median -0.1222%, and profit factor 0.7014.",
+    "patient_runner has 21 completed, 7 wins and 14 losses, average net return -1.0326%, and median -0.7699%.",
+    "These samples are small and the metrics do not establish that the models used identical entries or differ only in exit logic."
+  ],
+  "risk": "Non-matched entries, overlapping token observations, and market-regime changes could confound the comparison; shadow returns may not reflect executable fills.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-03",
+  "created_at": "2026-12-04T17:06:47",
+  "updated_at": "2026-12-04T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}
