@@ -1,0 +1,263 @@
+{
+  "additional_research": {
+    "balanced_ev": "Test 30/60/120-minute loss cooldown in parallel independent variants.",
+    "capital": "No scaling before adequate liquidity/slippage validation and stable prospective net portfolio returns.",
+    "diy_whale": "Test NEUTRAL-only versus strict RISK_OFF organic-flow criteria in prospectively isolated variants.",
+    "profit_capture": "Test stage exits and narrower trailing rules against the frozen baseline using executable exit estimates.",
+    "runner_hunter": "Test independently timed 2- and 3-confirmation continuation with future executable quotes."
+  },
+  "date": "2026-12-04",
+  "experiments_are": "historical diagnostics, not proven strategy changes",
+  "full_mark_to_market_available": false,
+  "goal_daily_portfolio_return_pct": 1.0,
+  "mode": "PAPER_READ_ONLY",
+  "promotion_allowed": false,
+  "sleeves": {
+    "balanced_ev": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 73
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 29
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 41
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": -7.4603,
+        "completed": 2,
+        "net_pnl_usd": -0.223809,
+        "profit_factor": 0.0,
+        "valid_pnl_rows": 2,
+        "win_rate_pct": 0.0
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": -1.49206,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [
+          {
+            "estimated_cost_pct": -1.2043607,
+            "timestamp": "2026-12-04T21:39:29.220579",
+            "token": "QAURA"
+          }
+        ],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 1,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": [
+          {
+            "configured_stop_pct": -5.0,
+            "net_return_pct": -8.3096,
+            "token": "QAURA"
+          }
+        ]
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": null,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 0,
+        "losing_exits_after_at_least_8pct_observed_peak": 0
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": -0.088,
+        "completed": 448,
+        "net_pnl_usd": -0.59151627,
+        "profit_factor": 0.9613,
+        "valid_pnl_rows": 448,
+        "win_rate_pct": 36.6071
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -0.1856,
+          "completed": 385,
+          "net_pnl_usd": -1.071643,
+          "profit_factor": 0.9063,
+          "valid_pnl_rows": 385,
+          "win_rate_pct": 35.3247
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 0.273002,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -9.1001,
+          "completed": 2,
+          "net_pnl_usd": -0.273002,
+          "profit_factor": 0.0,
+          "valid_pnl_rows": 2,
+          "win_rate_pct": 0.0
+        }
+      }
+    },
+    "diy_whale": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 165
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 76
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 116
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": -11.7906,
+        "completed": 4,
+        "net_pnl_usd": -0.353718,
+        "profit_factor": 0.0,
+        "valid_pnl_rows": 4,
+        "win_rate_pct": 0.0
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": -2.35812,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [
+          {
+            "estimated_cost_pct": 28.14499676,
+            "timestamp": "2026-12-04T07:08:55.812099",
+            "token": "BRUH"
+          },
+          {
+            "estimated_cost_pct": 5.86374215,
+            "timestamp": "2026-12-04T11:35:43.986802",
+            "token": "CBUCKS"
+          }
+        ],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 2,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": [
+          {
+            "configured_stop_pct": -8.0,
+            "net_return_pct": -43.47266667,
+            "token": "BRUH"
+          }
+        ]
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": 87.655,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 4,
+        "losing_exits_after_at_least_8pct_observed_peak": 1
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": -2.0208,
+        "completed": 871,
+        "net_pnl_usd": -13.20106637,
+        "profit_factor": 0.5825,
+        "valid_pnl_rows": 871,
+        "win_rate_pct": 37.1986
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -2.0733,
+          "completed": 286,
+          "net_pnl_usd": -4.447266,
+          "profit_factor": 0.5255,
+          "valid_pnl_rows": 286,
+          "win_rate_pct": 37.4126
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 8.72835394,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -2.0708,
+          "completed": 562,
+          "net_pnl_usd": -8.72835394,
+          "profit_factor": 0.5979,
+          "valid_pnl_rows": 562,
+          "win_rate_pct": 36.6548
+        }
+      }
+    },
+    "runner_hunter": {
+      "cooldown_candidates": {
+        "120": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 18
+        },
+        "30": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 6
+        },
+        "60": {
+          "interpretation": "retrospective entry count, not prevented losses or a causal simulation",
+          "observed_reentries_after_loss": 9
+        }
+      },
+      "daily": {
+        "avg_net_return_per_trade_pct": -11.3894,
+        "completed": 3,
+        "net_pnl_usd": -0.256262,
+        "profit_factor": 0.0,
+        "valid_pnl_rows": 3,
+        "win_rate_pct": 0.0
+      },
+      "daily_realized_pnl_as_pct_of_initial_capital_not_portfolio_return": -1.70841,
+      "eligibility": {
+        "minimum_prospective_exits_for_preliminary_review": 30,
+        "qualification": "No promotion on these retrospective observations."
+      },
+      "execution": {
+        "estimated_cost_outlier_samples": [],
+        "exit_quotations_missing_or_fallback_count": 0,
+        "negative_or_over_5pct_estimated_cost_count": 0,
+        "qualification": "Quotes are estimates, not settled swaps; large stop overruns and negative estimated costs require investigation.",
+        "stops_exceeding_threshold_by_more_than_3pp": [
+          {
+            "configured_stop_pct": -7.0,
+            "net_return_pct": -25.04626667,
+            "token": "CHAIN"
+          }
+        ]
+      },
+      "exit_capture": {
+        "avg_positive_raw_peak_capture_pct": null,
+        "caveat": "Observed price extrema are sampled; peak capture is price-based, before execution cost.",
+        "exits_with_positive_observed_peak": 1,
+        "losing_exits_after_at_least_8pct_observed_peak": 0
+      },
+      "inception": {
+        "avg_net_return_per_trade_pct": -1.8038,
+        "completed": 282,
+        "net_pnl_usd": -3.815117,
+        "profit_factor": 0.6152,
+        "valid_pnl_rows": 282,
+        "win_rate_pct": 35.1064
+      },
+      "regime_selection": {
+        "limitation": "Removing trades changes capital availability, future signals, and the alternative equity path.",
+        "neutral": {
+          "avg_net_return_per_trade_pct": -1.8681,
+          "completed": 258,
+          "net_pnl_usd": -3.614807,
+          "profit_factor": 0.6103,
+          "valid_pnl_rows": 258,
+          "win_rate_pct": 34.1085
+        },
+        "possible_avoided_historical_risk_off_losses_usd_not_causal": 0.053415,
+        "risk_off": {
+          "avg_net_return_per_trade_pct": -3.561,
+          "completed": 2,
+          "net_pnl_usd": -0.053415,
+          "profit_factor": 0.3991,
+          "valid_pnl_rows": 2,
+          "win_rate_pct": 50.0
+        }
+      }
+    }
+  },
+  "version": 1
+}
