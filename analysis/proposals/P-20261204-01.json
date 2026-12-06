@@ -1,0 +1,24 @@
+{
+  "proposal_id": "P-20261204-01",
+  "title": "Add a research-only outcome attribution review",
+  "change_type": "RESEARCH",
+  "target": "Daily outcome reporting and model-promotion evidence",
+  "current": "Follow-up horizons are absent, Luna has 0 labeled outcomes, and the missed-opportunity metrics do not report realized outcomes or false-positive cost; no promotion candidate is identified.",
+  "proposed": "Keep strategies in SHADOW and produce a cohort report linked by unique signal and campaign, with 30/60/120-minute MFE/MAE, net-of-execution-cost outcomes, and missed-opportunity and false-positive costs. Do not rank or promote a strategy until it has at least 12 independent completed observations.",
+  "evidence": [
+    "The follow-up report has 69,763 rows but horizons_found is empty.",
+    "Luna has 5 signals and 0 labeled outcomes.",
+    "The missed-opportunity audit has 46 usable rejected signals but supplies no outcome-cost summary.",
+    "Paper and shadow model records are small and may overlap; no promotion candidates were reported."
+  ],
+  "risk": "Additional attribution work may delay strategy decisions, and requiring independent observations may take substantial time; linkage or cost estimates may also remain incomplete.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-04",
+  "created_at": "2026-12-05T17:07:04",
+  "updated_at": "2026-12-05T17:07:04",
+  "implementation": {},
+  "deployment": {}
+}
