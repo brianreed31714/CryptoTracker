@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261205-02",
+  "title": "Add linked forward-outcome analysis for accepted and rejected signals",
+  "change_type": "RESEARCH",
+  "target": "surge_followup and missed_opportunity_audit outcome reporting",
+  "current": "70,124 follow-up rows but no reported outcome horizons or score bands; 46 usable rejected signals have no reported MFE/MAE or executable net outcomes.",
+  "proposed": "In SHADOW research, link each signal to 30/60/120-minute outcomes, MFE/MAE, acceptance path, and available execution-cost estimates; report accepted and rejected hit rates and false-positive cost separately.",
+  "evidence": [
+    "The supplied follow-up metrics list horizons_found as empty and score_bands as empty.",
+    "The missed-opportunity audit counts 46 usable rejected signals but provides no outcome metrics needed to distinguish missed winners from costly false positives."
+  ],
+  "risk": "Incorrect signal-to-outcome linkage, survivorship bias, or unavailable quotes could misstate performance and false-positive cost.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-05",
+  "created_at": "2026-12-06T17:06:47",
+  "updated_at": "2026-12-06T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}

@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261205-01",
+  "title": "Extend matched shadow comparison without promoting a leader",
+  "change_type": "RESEARCH",
+  "target": "paper_shadow_research: low_friction vs anti_chase",
+  "current": "Both models have 13 completed shadow observations; low_friction is listed as preliminary leader, with no promotion candidates.",
+  "proposed": "Keep both in SHADOW and collect candidate-matched trade outcomes before selecting a leader; report paired net returns, MFE/MAE, drawdown, and execution costs. Make no live or configuration change from this sample.",
+  "evidence": [
+    "Low-friction win rate is 53.85% and median net return is 0.0689%; anti-chase is 61.54% and 0.2935%, respectively.",
+    "Low-friction has higher reported average return (3.2114% vs 2.8204%) and profit factor (5.5542 vs 5.4153), while anti-chase has lower max drawdown (6.0416% vs 7.1227%).",
+    "Each model has only 13 completed observations, and the supplied summary does not establish that model outcomes are independent or candidate-matched."
+  ],
+  "risk": "Overlapping or selected shadow observations may create an apparent advantage that does not persist out of sample; shadow returns may also differ from executable net returns.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-05",
+  "created_at": "2026-12-06T17:06:47",
+  "updated_at": "2026-12-06T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}

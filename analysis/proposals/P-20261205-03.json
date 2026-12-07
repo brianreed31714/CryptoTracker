@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261205-03",
+  "title": "Collect outcome labels before changing Luna confidence use",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation and outcome-calibration records",
+  "current": "2 REACCELERATION signals with median confidence 80.5; 0 labeled outcome rows.",
+  "proposed": "Continue observation in SHADOW and collect timestamped confidence/setup records linked to forward returns and MFE/MAE; defer calibration or confidence-threshold changes until labeled evidence is available.",
+  "evidence": [
+    "The Luna sample contains only 2 signals.",
+    "luna_outcomes reports 0 signals and 0 labeled rows, so confidence cannot be compared with realized outcomes."
+  ],
+  "risk": "Small or selectively labeled samples may produce misleading calibration estimates and encourage inappropriate confidence adjustments.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-05",
+  "created_at": "2026-12-06T17:06:47",
+  "updated_at": "2026-12-06T17:06:47",
+  "implementation": {},
+  "deployment": {}
+}
