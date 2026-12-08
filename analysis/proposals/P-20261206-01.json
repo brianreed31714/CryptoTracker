@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261206-01",
+  "title": "Report stratified follow-up outcomes",
+  "change_type": "RESEARCH",
+  "target": "Daily surge follow-up analysis",
+  "current": "70,669 follow-up rows are summarized by path, but score bands and outcome horizons are absent from the reported metrics.",
+  "proposed": "In shadow research, report sample size, median MFE and MAE, hit rates, and false-positive cost at 30, 60, and 120 minutes, stratified by NONE/NORMAL/EARLY_ACCEL and score band; do not change entry rules.",
+  "evidence": [
+    "The follow-up summary contains 61,286 NONE, 8,382 NORMAL, and 1,001 EARLY_ACCEL rows.",
+    "The supplied score_bands and horizons_found fields are empty, preventing evaluation of these cohorts.",
+    "The missed-opportunity audit has 46 usable rejected signals but no outcome values in the summary, so rejected-signal cost is not currently measurable."
+  ],
+  "risk": "Incomplete or inconsistently linked forward prices could bias cohort outcomes; overlapping token observations may inflate apparent sample size.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-06",
+  "created_at": "2026-12-07T17:06:45",
+  "updated_at": "2026-12-07T17:06:45",
+  "implementation": {},
+  "deployment": {}
+}

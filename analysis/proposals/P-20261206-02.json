@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261206-02",
+  "title": "Build an outcome-linked Luna calibration study",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation evaluation",
+  "current": "8 reviewed signals and 0 labeled outcome rows; no calibration or threshold change is supported.",
+  "proposed": "Link reviewed signals to subsequent outcomes and report confidence-band hit rates and false-positive cost in shadow research; defer calibration decisions until at least 12 distinct reviewed signals have usable labels.",
+  "evidence": [
+    "The current Luna sample is 8 reviews with median confidence 79.",
+    "luna_outcomes reports 0 signals and 0 labeled rows, so confidence cannot be compared with realized outcomes."
+  ],
+  "risk": "Outcome labels may be missing or selectively available, and 12 observations would still be preliminary rather than proof of calibration quality.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-06",
+  "created_at": "2026-12-07T17:06:45",
+  "updated_at": "2026-12-07T17:06:45",
+  "implementation": {},
+  "deployment": {}
+}
