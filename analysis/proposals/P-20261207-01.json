@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261207-01",
+  "title": "Label Luna outcomes before recalibration",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation outcome dataset",
+  "current": "9 reviewed signals; 0 labeled outcome rows",
+  "proposed": "In SHADOW, collect and join forward outcomes for reviewed signals, including defined 30/60/120-minute returns and MFE/MAE; defer confidence or threshold changes until at least 12 relevant labeled observations are available.",
+  "evidence": [
+    "The daily summary reports 9 Luna reviews and median confidence 76.0.",
+    "Luna outcomes report 0 rows, 0 signals, and 0 labeled rows, so calibration and false-positive cost are unknown."
+  ],
+  "risk": "Outcome joins or horizon definitions may be inconsistent or incomplete, producing misleading calibration; the initial sample will still be too small for strong conclusions.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-07",
+  "created_at": "2026-12-08T17:06:56",
+  "updated_at": "2026-12-08T17:06:56",
+  "implementation": {},
+  "deployment": {}
+}

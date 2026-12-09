@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261207-04",
+  "title": "Validate smart-money feed before using campaign strength",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor feed health and campaign-strength validation",
+  "current": "Whale discovery is enabled; campaign data reports 36 unique campaigns, median strength 0.0, and zero multi-wallet convergence. Latest feed health is DEGRADED at 50% wallet coverage.",
+  "proposed": "Keep smart-money observations discovery-only in SHADOW; audit coverage and campaign-strength distributions and test predictive value before adding any ranking, sizing, or entry influence.",
+  "evidence": [
+    "Latest wallet coverage is 50.0% versus a 100.0% median, with 2,323 failed wallet checks.",
+    "Median campaign strength is 0.0 and reported multi-wallet convergence count is 0.",
+    "The wallet scorecard contains 0 rows, so the available summary does not validate wallet-level performance."
+  ],
+  "risk": "Restricting use to discovery-only may miss useful early signals; feed recovery or score normalization could change these diagnostics, and 36 unique campaigns may be insufficient for predictive validation.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-07",
+  "created_at": "2026-12-08T17:06:56",
+  "updated_at": "2026-12-08T17:06:56",
+  "implementation": {},
+  "deployment": {}
+}

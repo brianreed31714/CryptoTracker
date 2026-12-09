@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261207-02",
+  "title": "Quantify rejected-signal opportunity cost",
+  "change_type": "RESEARCH",
+  "target": "Missed-opportunity audit and surge follow-up reporting",
+  "current": "Report available with 53 signal rows and 46 usable rejected signals; no outcome, MFE/MAE, or false-positive-cost summaries are reported, and follow-up horizons are unavailable.",
+  "proposed": "In SHADOW, report 30/60/120-minute outcomes, MFE/MAE, and false-positive cost by rejection reason and entry path; do not relax entry gates until the resulting evidence is sufficiently sized and reviewed.",
+  "evidence": [
+    "The audit reports 46 usable rejected signals out of 53 signal rows.",
+    "The 71,076 follow-up rows have no reported horizons or score bands in this daily summary.",
+    "Configured missed-opportunity thresholds are 20% MFE at 30 minutes and 50% at 60 minutes, but achieved rates and associated false-positive costs are not provided."
+  ],
+  "risk": "Incomplete price histories, token mapping errors, or survivorship bias could overstate missed opportunity; added reporting may not produce enough independent observations promptly.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-07",
+  "created_at": "2026-12-08T17:06:56",
+  "updated_at": "2026-12-08T17:06:56",
+  "implementation": {},
+  "deployment": {}
+}
