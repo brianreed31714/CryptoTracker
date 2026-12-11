@@ -25,10 +25,17 @@ import json
 import math
 from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 FOCUS = ("balanced_ev", "runner_hunter", "diy_whale")
 QUOTE_STATUS = "JUPITER_READ_ONLY_QUOTE"
 MAX_QUOTE_AGE_SECONDS = 120
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def dated_capture_path(paper_dir, report_date):
+    day = date.fromisoformat(report_date)
+    return Path(paper_dir) / "liquidation_captures" / f"{day.isoformat()}.json"
 
 
 def finite_number(value):
@@ -102,6 +109,10 @@ def assess(state_path, quote_path, report_date, *, now_utc=None,
 
     state = _read_dict(state_path)
     quotes = _read_dict(quote_path)
+    return _assess(state, quotes, report_date, clock, max_quote_age_seconds)
+
+
+def _assess(state, quotes, report_date, clock, max_quote_age_seconds):
     cycle = str((state or {}).get("last_cycle_at") or "")
     models = (state or {}).get("models")
     state_ok = (
@@ -245,6 +256,8 @@ def render_markdown(report):
         "# CryptoTracker quote-based paper liquidation readiness — " + report["report_date"],
         "",
         "Read-only, paper-only audit. Quotes are **not** executable fills or actual broker equity.",
+        f"Assessment time (UTC): {report['assessed_at_utc']}.",
+        "An archived observation is a point-in-time estimate.",
         "",
         "| Sleeve | State | Open | Realized-only equity | Quoted liquidation | Point-in-time paper equity |",
         "|---|---|---:|---:|---:|---:|",
@@ -271,7 +284,20 @@ def render_markdown(report):
 
 
 def generate(state_path, quote_path, report_date, destination, *, now_utc=None):
-    report = assess(state_path, quote_path, report_date, now_utc=now_utc)
+    clock = now_utc or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        raise ValueError("now_utc must have an explicit timezone")
+    archive = _read_dict(dated_capture_path(Path(state_path).parent, report_date))
+    observed = aware_time(archive.get("captured_at_utc")) if archive else None
+    state = archive.get("state") if archive else None
+    if (observed is not None and observed <= clock
+            and observed.astimezone(PACIFIC).date().isoformat() == report_date
+            and isinstance(state, dict)):
+        report = _assess(state, archive, report_date, observed, MAX_QUOTE_AGE_SECONDS)
+        report["observation_source"] = "DATED_LOCAL_CAPTURE"
+    else:
+        report = assess(state_path, quote_path, report_date, now_utc=clock)
+        report["observation_source"] = "ROLLING_LOCAL_STATE"
     dest = Path(destination)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "liquidation_mtm_readiness.json").write_text(
