@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261209-02",
+  "title": "Quantify rejected-signal opportunity and false-positive cost",
+  "change_type": "RESEARCH",
+  "target": "Missed-opportunity audit report",
+  "current": "The audit identifies 46 usable rejected signals, but the summary provides no outcome distribution or rejection-reason comparison.",
+  "proposed": "In SHADOW, join rejected signals to available 30- and 60-minute outcomes and report sample size, median MFE/MAE, threshold hit rates, and false-positive cost by rejection reason; compare with accepted signals without changing gates.",
+  "evidence": [
+    "The audit reports 53 signal rows, including 46 usable rejected signals.",
+    "The summary reports 53 observations at both 30- and 60-minute sample horizons but no MFE/MAE or hit-rate statistics.",
+    "No evidence in the supplied metrics establishes that relaxing any current entry gate would improve results."
+  ],
+  "risk": "Rejected and accepted cohorts may differ in data availability or selection, and repeated token observations could make apparent sample sizes misleading.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-09",
+  "created_at": "2026-12-10T17:06:55",
+  "updated_at": "2026-12-10T17:06:55",
+  "implementation": {},
+  "deployment": {}
+}

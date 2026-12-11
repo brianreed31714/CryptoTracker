@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261209-01",
+  "title": "Add deduplicated follow-up outcome reporting",
+  "change_type": "RESEARCH",
+  "target": "Daily follow-up evidence report",
+  "current": "71,553 follow-up rows are summarized by path, but no outcome horizons or score bands are reported.",
+  "proposed": "In SHADOW, validate signal/token joins and report unique-observation counts, median MFE and MAE, hit rates, and false-positive cost at available 30-, 60-, and 120-minute horizons, split by path. Make no entry-setting changes from the report alone.",
+  "evidence": [
+    "The summary reports 71,553 follow-up rows but horizons_found is empty.",
+    "Path counts are NONE 62,049, NORMAL 8,503, and EARLY_ACCEL 1,001.",
+    "No MFE/MAE or outcome hit rates are supplied for evaluating entry paths."
+  ],
+  "risk": "Repeated signals, missing joins, or look-ahead in horizon construction could inflate sample size or bias outcomes; report unique denominators and missingness.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-09",
+  "created_at": "2026-12-10T17:06:55",
+  "updated_at": "2026-12-10T17:06:55",
+  "implementation": {},
+  "deployment": {}
+}

@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261209-03",
+  "title": "Collect prospective Luna outcome labels",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation calibration dataset",
+  "current": "One confirmation is logged, with confidence 80 and no labeled outcomes.",
+  "proposed": "In SHADOW, retain confirmation setup, confidence, timestamp, and prespecified forward outcomes for calibration review; do not adjust Luna thresholds until at least 12 relevant independent labeled observations are available.",
+  "evidence": [
+    "Luna has 1 row and a single CONFLICTING_SIGNAL setup.",
+    "Luna outcomes report zero rows and zero labeled rows.",
+    "One observation cannot establish confidence calibration or a useful decision threshold."
+  ],
+  "risk": "Small or selectively labeled samples can produce misleading calibration; overlapping signals and missing outcomes must be tracked.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-09",
+  "created_at": "2026-12-10T17:06:55",
+  "updated_at": "2026-12-10T17:06:55",
+  "implementation": {},
+  "deployment": {}
+}

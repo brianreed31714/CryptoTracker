@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261209-04",
+  "title": "Reconcile smart-money feed health and filtered event counts",
+  "change_type": "RESEARCH",
+  "target": "Smart-money feed audit",
+  "current": "Filtered event and campaign files each contain zero rows, while feed health reports 2,158 row deltas for each and latest wallet coverage of 100%.",
+  "proposed": "In SHADOW, reconcile raw-versus-filtered counts and timestamp windows for events, campaigns, and health records before evaluating campaign strength or wallet convergence.",
+  "evidence": [
+    "The filtered event and campaign summaries each report zero rows and zero unique campaigns.",
+    "Feed health reports event_rows_delta 2,158, campaign_rows_delta 2,158, and zero event-without-campaign cycles.",
+    "Latest feed status is OK with 100% wallet coverage, but 2,338 failed wallet checks are reported historically."
+  ],
+  "risk": "The count difference may be expected from time-window filtering; treating it as a feed failure could trigger unnecessary operational changes.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-09",
+  "created_at": "2026-12-10T17:06:55",
+  "updated_at": "2026-12-10T17:06:55",
+  "implementation": {},
+  "deployment": {}
+}
