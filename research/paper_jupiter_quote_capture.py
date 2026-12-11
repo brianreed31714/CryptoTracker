@@ -18,15 +18,15 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from research.paper_liquidation_mtm import FOCUS, QUOTE_STATUS, finite_number, positive_raw_amount
+from research.paper_liquidation_mtm import (
+    FOCUS, PACIFIC, QUOTE_STATUS, dated_capture_path, finite_number, positive_raw_amount,
+)
 
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 ORDER_URL = "https://api.jup.ag/swap/v2/order"
 MAX_CYCLE_AGE_SECONDS = 120
 MINT_PATTERN = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
-PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
 class CaptureRejected(ValueError):
@@ -130,7 +130,8 @@ def _validate_quote(payload, mint, raw):
 
 
 def capture(state_path, output_path, *, api_key, enabled=False,
-            http_get=None, clock=None, max_cycle_age_seconds=MAX_CYCLE_AGE_SECONDS):
+            http_get=None, clock=None, max_cycle_age_seconds=MAX_CYCLE_AGE_SECONDS,
+            archive=False):
     """Capture a complete single-state snapshot, or write nothing.
 
     A callable http_get(params, headers, timeout) allows offline CI tests.
@@ -188,12 +189,31 @@ def capture(state_path, output_path, *, api_key, enabled=False,
             raise CaptureRejected("STATE_CHANGED_DURING_QUOTE")
     except OSError as exc:
         raise CaptureRejected("STATE_CHANGED_DURING_QUOTE") from exc
-    if not _cycle_is_recent(cycle, _utc(clock or (lambda: datetime.now(timezone.utc))),
-                            max_cycle_age_seconds):
+    captured = _utc(clock or (lambda: datetime.now(timezone.utc)))
+    if not _cycle_is_recent(cycle, captured, max_cycle_age_seconds):
         raise CaptureRejected("STATE_CYCLE_EXPIRED_BEFORE_WRITE")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     # Never write raw provider payloads, wallets, request IDs or API keys.
     result = {"state_last_cycle_at": cycle, "quotes": rows}
+    if archive:
+        report_date = captured.astimezone(PACIFIC).date().isoformat()
+        if cycle[:10] != report_date:
+            raise CaptureRejected("STATE_AND_CAPTURE_PACIFIC_DATES_DIFFER")
+        models = {}
+        for name, held in positions.items():
+            model = state["models"][name]
+            models[name] = {
+                "starting_equity": model["starting_equity"],
+                "realized_pnl": model["realized_pnl"],
+                "position": None if held is None else {
+                    "token_address": held[0],
+                    "entry_token_raw": held[1],
+                    "size_usdc": model["position"]["size_usdc"],
+                },
+            }
+        result["captured_at_utc"] = captured.isoformat()
+        result["state"] = {"last_cycle_at": cycle, "models": models}
+        output_path = dated_capture_path(output_path.parent, report_date)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=".paper_quotes_", dir=output_path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -211,12 +231,14 @@ def capture(state_path, output_path, *, api_key, enabled=False,
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Opt-in, no-orders, paper-only Jupiter quote snapshot")
     parser.add_argument("--collect", action="store_true", help="Explicitly request a local quote snapshot")
+    parser.add_argument("--archive", action="store_true",
+                        help="Retain the observation under its Pacific date for later publication")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1] / "data" / "paper_research"
     try:
         report = capture(root / "state.json", root / "liquidation_quotes.json",
                          api_key=os.getenv("JUPITER_API_KEY", ""),
-                         enabled=args.collect and
+                         archive=args.archive, enabled=args.collect and
                          os.getenv("PAPER_QUOTE_CAPTURE_ENABLED", "").strip() == "1")
     except CaptureRejected as exc:
         print("Paper quote capture unavailable: " + str(exc))
