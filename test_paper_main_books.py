@@ -115,3 +115,38 @@ class Books(unittest.TestCase):
                 path.write_text("{}")
                 with self.assertRaisesRegex(ValueError, "INVALID_SCHEMA"):
                     reconcile_day(tmp, day, end)
+
+    def test_boundary_window(self):
+        from datetime import date, datetime, timezone
+        from unittest.mock import patch
+        from research.paper_main_books import reconcile_window
+
+        first, last = date(2026, 12, 1), date(2026, 12, 2)
+        now = datetime(2026, 12, 3, 9, tzinfo=timezone.utc)
+
+        def fixture(day, a, b, seed=100):
+            row = dict(opening=dict(seed=seed, equity=a), closing=dict(seed=seed, equity=b),
+                       daily_pct=100 * (b / a - 1) if a else None)
+            return dict(date=day.isoformat(), portfolio=row, lineage={},
+                        books={name: row for name in MAIN_BOOKS})
+
+        def run(second):
+            with patch("research.paper_main_books.reconcile_day",
+                       side_effect=[fixture(first, 100, 120), second]):
+                return reconcile_window(".", first, last, now)
+
+        result = run(fixture(last, 90, 99))
+        self.assertEqual(result["books"]["balanced_ev"], result["portfolio"])
+        p = result["portfolio"]
+        self.assertEqual(p["boundary_count"], 4)
+        self.assertAlmostEqual(p["max_observed_boundary_drawdown_pct"], 25)
+        self.assertAlmostEqual(p["window_return_pct"], -1)
+        self.assertAlmostEqual(p["mean_daily_pct"], 15)
+        self.assertAlmostEqual(p["between_day_pnl"], -30)
+        self.assertIsNone(run(fixture(last, 0, 0))["portfolio"]["mean_daily_pct"])
+        with self.assertRaisesRegex(ValueError, "SEED_CHANGED"):
+            run(fixture(last, 90, 99, 110))
+        with self.assertRaisesRegex(ValueError, "MISSING_OPEN"):
+            run(ValueError("MISSING_OPEN"))
+        with self.assertRaisesRegex(ValueError, "INVALID_DATE_RANGE"):
+            reconcile_window(".", last, first, now)
