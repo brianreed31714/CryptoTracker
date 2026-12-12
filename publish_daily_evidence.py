@@ -87,11 +87,18 @@ def _row_matches_date(row, report_date):
 
 
 def _safe_row(row):
-    return {
+    if None in row:
+        raise ValueError("Unexpected extra CSV fields")
+    clean = {
         key: value
         for key, value in row.items()
         if str(key).strip().lower() not in DENIED_COLUMNS
     }
+    for key in clean:
+        if key.strip().lower() == "exit_quote_status":
+            from research.paper_stop_forensics import public_quote_status
+            clean[key] = public_quote_status(clean[key])
+    return clean
 
 
 def _filter_csv(source, destination, report_date):

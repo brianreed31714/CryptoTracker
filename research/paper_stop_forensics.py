@@ -38,13 +38,20 @@ def duration_minutes(start, end):
         return None
 
 
-def _status(row):
-    value = str(row.get("exit_quote_status") or "")
+def public_quote_status(value):
+    """Only publish known labels. Provider errors can contain private text."""
+    value = str(value or "").strip()
     if value.startswith("EXIT_QUOTE_ERROR:"):
         return "EXIT_QUOTE_ERROR"
-    if value in {"EXECUTABLE_JUPITER", "MARK_FALLBACK", "EXIT_QUOTE_EMPTY", "EXIT_QUOTE_ERROR"}:
+    if value in {"", "EXECUTABLE_JUPITER", "EXECUTABLE_JUPITER_REMAINDER",
+                 "STAGED_MARK_CONSERVATIVE_COST", "MARK_FALLBACK",
+                 "EXIT_QUOTE_EMPTY", "EXIT_QUOTE_ERROR"}:
         return value
     return "UNKNOWN"
+
+
+def _status(row):
+    return public_quote_status(row.get("exit_quote_status")) or "UNKNOWN"
 
 
 def _reconcile(row):

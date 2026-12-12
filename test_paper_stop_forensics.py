@@ -20,6 +20,24 @@ def sell(model, raw, net, cost, *, reason="STOP", date="2026-10-23", symbol="TES
 
 
 class StopForensicsTests(unittest.TestCase):
+    def test_export_sanitizes_quote_errors_without_changing_source(self):
+        from publish_daily_evidence import _filter_csv
+        with tempfile.TemporaryDirectory() as tmp:
+            source, export = Path(tmp) / "source.csv", Path(tmp) / "export.csv"
+            data = ('date,exit_quote_status\n'
+                    '2026-10-23,"EXIT_QUOTE_ERROR:PRIVATE_BODY,extra"\n'
+                    '2026-10-23,PRIVATE_OTHER\n'
+                    '2026-10-23,EXECUTABLE_JUPITER_REMAINDER\n'
+                    '2026-10-23,STAGED_MARK_CONSERVATIVE_COST\n'
+                    '2026-10-23,\n')
+            source.write_text(data, encoding="utf-8")
+            self.assertEqual(_filter_csv(source, export, "2026-10-23"), 5)
+            self.assertEqual(source.read_text(encoding="utf-8"), data)
+            with export.open(encoding="utf-8", newline="") as handle:
+                self.assertEqual([r["exit_quote_status"] for r in csv.DictReader(handle)],
+                                 ["EXIT_QUOTE_ERROR", "UNKNOWN", "EXECUTABLE_JUPITER_REMAINDER",
+                                  "STAGED_MARK_CONSERVATIVE_COST", ""])
+
     def test_arithmetic_and_status_are_separate_from_execution_evidence(self):
         row = dict(sell("diy_whale", -39.58333333, -98.44266667, 58.85933333),
                    size_usdc=".75", exit_value_usdc=".01168", realized_pnl_usd="-.73832")
