@@ -10,7 +10,7 @@ from unittest.mock import patch
 from research.paper_jupiter_quote_capture import (
     CaptureRejected, USDC_MINT, capture, _NoRedirect,
 )
-from research.paper_liquidation_mtm import assess
+from research.paper_liquidation_mtm import assess, generate
 
 MINT = "So11111111111111111111111111111111111111112"
 NOW = datetime(2026, 10, 26, 1, 0, tzinfo=timezone.utc)  # Oct 25 18:00 Pacific
@@ -54,10 +54,69 @@ class QuoteCaptureTests(unittest.TestCase):
                 "inputMint": params["inputMint"], "outputMint": USDC_MINT,
                 "transaction": None, "requestId": "PRIVATE_REQUEST_ID"}
 
-    def run_capture(self, *, get=None, enabled=True, key="PRIVATE_KEY"):
+    def run_capture(self, *, get=None, enabled=True, key="PRIVATE_KEY", archive=False):
         return capture(self.state_path, self.output, api_key=key,
                        enabled=enabled, http_get=get or self.get,
-                       clock=lambda: self.now)
+                       clock=lambda: self.now, archive=archive)
+
+    def test_completed_day_uses_captured_state_and_original_quote_age(self):
+        original = state(position())
+        original["models"]["balanced_ev"]["position"]["wallet"] = "PRIVATE_WALLET"
+        self.write(original)
+        with patch.dict(os.environ, {"LIVE_TRADING": "false"}):
+            self.run_capture(archive=True)
+        current = state()
+        current["last_cycle_at"] = "2026-10-26T17:59:30"
+        self.write(current)
+        destination = self.output.parent / "published"
+        report = generate(self.state_path, self.output, "2026-10-25", destination,
+                          now_utc=NOW + timedelta(days=1))
+        self.assertEqual(report["observation_source"], "DATED_LOCAL_CAPTURE")
+        self.assertEqual(report["assessed_at_utc"], NOW.isoformat())
+        self.assertAlmostEqual(report["sleeves"]["balanced_ev"]["point_in_time_paper_equity_usdc"],
+                               16.599999)
+        self.assertIsNone(report["full_portfolio_daily_return_pct"])
+        contents = (destination / "liquidation_mtm_readiness.json").read_text()
+        self.assertNotIn(MINT, contents)
+        self.assertNotIn("PRIVATE_WALLET", contents)
+        missing = generate(self.state_path, self.output, "2026-10-24", destination,
+                           now_utc=NOW + timedelta(days=1))
+        self.assertEqual(missing["sleeves"]["balanced_ev"]["status"],
+                         "STATE_MISSING_OR_WRONG_REPORT_DATE")
+
+    def test_immutable_history(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.write(state())
+        with patch.dict(os.environ, {"LIVE_TRADING": "false"}), ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: self.run_capture(archive=True), range(8)))
+            root = self.output.parent / "liquidation_captures"
+            first, = root.rglob("*.json")
+            saved = first.read_bytes()
+            changed = state()
+            changed["models"]["balanced_ev"]["realized_pnl"] = 4
+            self.write(changed)
+            with self.assertRaisesRegex(CaptureRejected, "CAPTURE_CONFLICT"):
+                self.run_capture(archive=True)
+            self.now += timedelta(seconds=1)
+            self.run_capture(archive=True)
+            self.assertEqual(first.read_bytes(), saved)
+            self.assertEqual(len(list(root.rglob("*.json"))), 2)
+            latest = max(root.rglob("*.json"))
+            latest.write_text("{}")
+            report = generate(self.state_path, self.output, CYCLE[:10], root,
+                              now_utc=NOW + timedelta(days=1))
+            self.assertEqual(report["observation_source"], "ARCHIVE_INVALID")
+            self.assertFalse(report["state_present"])
+
+    def test_midnight_and_fall_back(self):
+        from research.paper_liquidation_mtm import PACIFIC, dated_capture_path
+        def path(hour, minute, boundary="point"):
+            dt = datetime(2026, 11, 1, hour, minute, tzinfo=timezone.utc)
+            day = dt.astimezone(PACIFIC).date().isoformat()
+            return dated_capture_path(self.output.parent, day, dt, boundary)
+        self.assertNotEqual(path(6, 59).parent, path(7, 0).parent)
+        self.assertNotEqual(path(8, 30), path(9, 30))
+        self.assertNotEqual(path(8, 30, "open"), path(8, 30, "close"))
 
     def test_redirect_handler_refuses_external_key_forwarding(self):
         self.assertIsNone(_NoRedirect().redirect_request(

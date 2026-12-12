@@ -25,10 +25,23 @@ import json
 import math
 from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 FOCUS = ("balanced_ev", "runner_hunter", "diy_whale")
 QUOTE_STATUS = "JUPITER_READ_ONLY_QUOTE"
 MAX_QUOTE_AGE_SECONDS = 120
+PACIFIC = ZoneInfo("America/Los_Angeles")
+
+
+def capture_id(observed):
+    return observed.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def dated_capture_path(paper_dir, report_date, observed, boundary):
+    if boundary not in ("point", "open", "close"):
+        raise ValueError("Invalid boundary")
+    day = date.fromisoformat(report_date)
+    return Path(paper_dir) / "liquidation_captures" / day.isoformat() / boundary / (capture_id(observed) + ".json")
 
 
 def finite_number(value):
@@ -102,6 +115,10 @@ def assess(state_path, quote_path, report_date, *, now_utc=None,
 
     state = _read_dict(state_path)
     quotes = _read_dict(quote_path)
+    return _assess(state, quotes, report_date, clock, max_quote_age_seconds)
+
+
+def _assess(state, quotes, report_date, clock, max_quote_age_seconds):
     cycle = str((state or {}).get("last_cycle_at") or "")
     models = (state or {}).get("models")
     state_ok = (
@@ -245,6 +262,8 @@ def render_markdown(report):
         "# CryptoTracker quote-based paper liquidation readiness — " + report["report_date"],
         "",
         "Read-only, paper-only audit. Quotes are **not** executable fills or actual broker equity.",
+        f"Assessment time (UTC): {report['assessed_at_utc']}.",
+        "An archived observation is a point-in-time estimate.",
         "",
         "| Sleeve | State | Open | Realized-only equity | Quoted liquidation | Point-in-time paper equity |",
         "|---|---|---:|---:|---:|---:|",
@@ -270,8 +289,33 @@ def render_markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def generate(state_path, quote_path, report_date, destination, *, now_utc=None):
-    report = assess(state_path, quote_path, report_date, now_utc=now_utc)
+def generate(state_path, quote_path, report_date, destination, *, now_utc=None, boundary="point"):
+    clock = now_utc or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        raise ValueError("now_utc must have an explicit timezone")
+    day = date.fromisoformat(report_date)
+    root = Path(state_path).parent / "liquidation_captures" / day.isoformat()
+    if boundary not in ("point", "open", "close"):
+        raise ValueError("Invalid boundary")
+    paths = sorted((root / boundary).glob("*.json"))
+    path = paths[0 if boundary == "open" else -1] if paths else None
+    archive = _read_dict(path) if path else None
+    observed = aware_time(archive.get("captured_at_utc")) if archive else None
+    state = archive.get("state") if archive else None
+    if (observed is not None and observed <= clock
+            and observed.astimezone(PACIFIC).date() == day
+            and archive.get("boundary") == boundary
+            and archive.get("capture_id") == path.stem == capture_id(observed)
+            and isinstance(state, dict)):
+        report = _assess(state, archive, report_date, observed, MAX_QUOTE_AGE_SECONDS)
+        report.update(observation_source="DATED_LOCAL_CAPTURE", capture_id=path.stem)
+    elif not paths and boundary == "point" and day == clock.astimezone(PACIFIC).date():
+        report = assess(state_path, quote_path, report_date, now_utc=clock)
+        report["observation_source"] = "ROLLING_LOCAL_STATE"
+    else:
+        report = _assess(None, None, report_date, clock, MAX_QUOTE_AGE_SECONDS)
+        report["observation_source"] = "ARCHIVE_INVALID" if paths else "ARCHIVE_MISSING"
+    report.update(boundary=boundary, coverage="PARTIAL_THREE_SLEEVE_POINT_IN_TIME")
     dest = Path(destination)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "liquidation_mtm_readiness.json").write_text(
