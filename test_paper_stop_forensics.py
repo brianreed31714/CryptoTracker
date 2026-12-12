@@ -20,6 +20,26 @@ def sell(model, raw, net, cost, *, reason="STOP", date="2026-10-23", symbol="TES
 
 
 class StopForensicsTests(unittest.TestCase):
+    def test_absent_or_invalid_extract_does_not_claim_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trades.csv"
+            header = "date,model,action,reason\n"
+            for source in (None, "", "wrong,header\n",
+                           header + "2026-10-22,diy_whale,SELL,STOP\n",
+                           header + "2026-10-23,diy_whale,SELL\n",
+                           header + '2026-10-23,diy_whale,SELL,"STOP\n'):
+                if source is not None:
+                    path.write_text(source, encoding="utf-8")
+                result = generate(path, "2026-10-23", tmp)
+                self.assertEqual(result["models"], {})
+                self.assertEqual(len(result["unobserved_models"]), 3)
+                self.assertNotIn("stop_exits", (Path(tmp) / "stop_forensics.json").read_text())
+            path.write_text(header + "2026-10-23,diy_whale,BUY,ENTRY\n", encoding="utf-8-sig")
+            result = generate(path, "2026-10-23", tmp)
+            self.assertEqual(result["ledger_status"], "DATED_ROWS_ONLY")
+            self.assertEqual(result["models"]["diy_whale"]["stop_exits"], 0)
+            self.assertEqual(result["unobserved_models"], ["balanced_ev", "runner_hunter"])
+
     def test_separates_price_gap_and_quote_cost(self):
         data = analyze([
             sell("diy_whale", -50.06530612, -62.15573333, 12.09042721, symbol="YMBCOIN"),

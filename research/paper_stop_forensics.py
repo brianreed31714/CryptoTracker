@@ -98,12 +98,31 @@ def analyze(rows, report_date):
 
 
 def generate(csv_path, report_date, destination):
+    status = "UNAVAILABLE_LEDGER"
+    rows = []
     try:
-        with Path(csv_path).open(newline="", encoding="utf-8") as stream:
-            rows = list(csv.DictReader(stream))
-    except (OSError, ValueError):
-        rows = []
+        with Path(csv_path).open(newline="", encoding="utf-8-sig") as stream:
+            reader = csv.DictReader(stream, strict=True)
+            required = {"date", "model", "action", "reason"}
+            if required.issubset(reader.fieldnames or ()):
+                dated = [r for r in reader if r.get("date") == report_date]
+                if any(None in r or not r.get("model") or not r.get("action")
+                       or (r["action"] == "SELL" and not r.get("reason")) for r in dated):
+                    status = "INVALID_DATED_ROWS"
+                elif any(r["model"] in STOP_PCT for r in dated):
+                    rows = dated
+                    status = "DATED_ROWS_ONLY"
+                else:
+                    status = "NO_DATED_FOCUS_ROWS"
+    except (OSError, ValueError, csv.Error):
+        pass
     report = analyze(rows, report_date)
+    report["ledger_status"] = status
+    # A missing extract cannot establish zero stops. Even a valid file
+    # establishes counts only for the sleeves actually represented.
+    represented = {r["model"] for r in rows}
+    report["models"] = {k: v for k, v in report["models"].items() if k in represented}
+    report["unobserved_models"] = sorted(set(STOP_PCT) - represented)
     dest = Path(destination)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "stop_forensics.json").write_text(
@@ -111,6 +130,9 @@ def generate(csv_path, report_date, destination):
     )
     lines = [
         f"# CryptoTracker simulated stop-overrun forensics — {report_date}",
+        "",
+        f"Ledger coverage: {status}. Counts apply only to supplied dated rows.",
+        "Unavailable sleeves: " + (", ".join(report["unobserved_models"]) or "none"),
         "",
         "| Sleeve | Stop trigger | Stops | Invalid | Raw gap | Net overrun | Worst net stop |",
         "|---|---:|---:|---:|---:|---:|---:|",
