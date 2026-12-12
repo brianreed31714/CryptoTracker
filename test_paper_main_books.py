@@ -69,3 +69,49 @@ class Books(unittest.TestCase):
                         dict(state_last_cycle_at="wrong"), dict(capture_id="wrong")):
             with self.assertRaises(ValueError):
                 assess_capture(dict(doc, **changes), day, "point", now)
+
+    def test_pacific_daily_pair(self):
+        import json
+        import tempfile
+        from datetime import date, datetime, timedelta, timezone
+        from pathlib import Path
+        from research.paper_liquidation_mtm import PACIFIC, capture_id
+        from research.paper_main_books import reconcile_day
+
+        for day, hours in [(date(2026, 3, 8), 23), (date(2026, 11, 1), 25)]:
+            with tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp) / "main_books" / "liquidation_captures" / day.isoformat()
+                start = datetime(day.year, day.month, day.day, tzinfo=PACIFIC).astimezone(timezone.utc)
+                end = start + timedelta(hours=hours)
+
+                def write(boundary, when, gain):
+                    models = copy.deepcopy(self.models)
+                    models["balanced_ev"]["realized_pnl"] += gain
+                    cycle = when.astimezone(PACIFIC).replace(tzinfo=None).isoformat()
+                    doc = dict(schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(when),
+                               captured_at_utc=when.isoformat(), boundary=boundary,
+                               state_last_cycle_at=cycle, quotes=[],
+                               state=dict(last_cycle_at=cycle, models=models))
+                    path = base / boundary / (capture_id(when) + ".json")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(json.dumps(doc))
+                    return path
+
+                write("open", start + timedelta(seconds=30), 0)
+                with self.assertRaisesRegex(ValueError, "MISSING_CLOSE"):
+                    reconcile_day(tmp, day, end)
+                write("close", end - timedelta(minutes=6), 7)
+                with self.assertRaisesRegex(ValueError, "OFF_BOUNDARY_CLOSE"):
+                    reconcile_day(tmp, day, end)
+                path = write("close", end - timedelta(seconds=45), 2.4)
+                with self.assertRaisesRegex(ValueError, "DAY_NOT_COMPLETE"):
+                    reconcile_day(tmp, day, end - timedelta(seconds=1))
+                report = reconcile_day(tmp, day, end)
+                self.assertEqual(report["day_seconds"], hours * 3600)
+                self.assertAlmostEqual(report["portfolio"]["daily_pct"], 1)
+                self.assertAlmostEqual(report["portfolio"]["target_gap_pp"], 0)
+                self.assertEqual(report["lineage"]["close"]["gap_seconds"], 45)
+                self.assertIsNone(report["drawdown_pct"])
+                path.write_text("{}")
+                with self.assertRaisesRegex(ValueError, "INVALID_SCHEMA"):
+                    reconcile_day(tmp, day, end)

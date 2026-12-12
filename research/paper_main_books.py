@@ -104,3 +104,62 @@ def assess_capture(doc, day, boundary, now):
                              realized=model["realized_pnl"], unrealized=value - cost,
                              liquidation=value, equity=cash + value)
     return dict(captured_at_utc=when.isoformat(), boundary=boundary, books=amounts)
+
+
+def reconcile_day(paper_dir, day, now):
+    """Estimate a Pacific calendar day from the earliest open and latest close.
+
+    Five-minute boundary tolerance is a research convention. Report the actual
+    uncovered seconds. Never use rolling state or impute missing marks.
+    """
+    from datetime import datetime, time, timedelta, timezone
+    from hashlib import sha256
+    import json
+    from math import fsum, isclose
+    from pathlib import Path
+    from research.paper_liquidation_mtm import PACIFIC, aware_time
+
+    root = Path(paper_dir) / "main_books" / "liquidation_captures" / day.isoformat()
+    start = datetime.combine(day, time.min, PACIFIC).astimezone(timezone.utc)
+    end = (datetime.combine(day + timedelta(days=1), time.min, PACIFIC)
+           .astimezone(timezone.utc))
+    if not now.tzinfo or now < end:
+        raise ValueError("DAY_NOT_COMPLETE")
+    lineage = {}
+    snapshots = {}
+    for boundary, index, edge in (("open", 0, start), ("close", -1, end)):
+        files = sorted((root / boundary).glob("*.json"))
+        if not files:
+            raise ValueError("MISSING_" + boundary.upper())
+        path = files[index]
+        raw = path.read_bytes()
+        doc = json.loads(raw)
+        snapshot = assess_capture(doc, day, boundary, now)
+        if path.stem != doc["capture_id"]:
+            raise ValueError("CAPTURE_FILE_ID_MISMATCH")
+        observed = aware_time(snapshot["captured_at_utc"])
+        gap = abs((observed - edge).total_seconds())
+        if gap > 300:
+            raise ValueError("OFF_BOUNDARY_" + boundary.upper())
+        lineage[boundary] = dict(capture_id=path.stem, sha256=sha256(raw).hexdigest(),
+                                 observed_utc=observed.isoformat(), gap_seconds=gap)
+        snapshots[boundary] = snapshot["books"]
+
+    def compare(a, b):
+        if a["seed"] != b["seed"]:
+            raise ValueError("SEED_CHANGED")
+        pnl = b["equity"] - a["equity"]
+        if not isclose(pnl, (b["realized"] - a["realized"]) +
+                       (b["unrealized"] - a["unrealized"]), abs_tol=1e-8):
+            raise ValueError("PNL_MISMATCH")
+        daily = 100 * pnl / a["equity"] if a["equity"] > 0 else None
+        return dict(opening=a, closing=b, pnl=pnl, daily_pct=daily,
+                    target_gap_pp=None if daily is None else 1.0 - daily,
+                    inception_pct=100 * (b["equity"] / b["seed"] - 1))
+
+    books = {k: compare(snapshots["open"][k], snapshots["close"][k]) for k in MAIN_BOOKS}
+    totals = [{key: fsum(row[key] for row in rows.values())
+               for key in rows[MAIN_BOOKS[0]]} for rows in snapshots.values()]
+    return dict(date=day.isoformat(), status="ESTIMATED_MAIN_15", paper_only=True,
+                day_seconds=(end - start).total_seconds(), lineage=lineage,
+                books=books, portfolio=compare(*totals), drawdown_pct=None)
