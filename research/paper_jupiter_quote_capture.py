@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from research.paper_liquidation_mtm import (
-    FOCUS, PACIFIC, QUOTE_STATUS, dated_capture_path, finite_number, positive_raw_amount,
+    FOCUS, PACIFIC, QUOTE_STATUS, capture_id, dated_capture_path, finite_number, positive_raw_amount,
 )
 
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -131,7 +131,7 @@ def _validate_quote(payload, mint, raw):
 
 def capture(state_path, output_path, *, api_key, enabled=False,
             http_get=None, clock=None, max_cycle_age_seconds=MAX_CYCLE_AGE_SECONDS,
-            archive=False):
+            archive=False, boundary="point"):
     """Capture a complete single-state snapshot, or write nothing.
 
     A callable http_get(params, headers, timeout) allows offline CI tests.
@@ -212,7 +212,8 @@ def capture(state_path, output_path, *, api_key, enabled=False,
             }
         result["captured_at_utc"] = captured.isoformat()
         result["state"] = {"last_cycle_at": cycle, "models": models}
-        output_path = dated_capture_path(output_path.parent, report_date)
+        result.update(capture_id=capture_id(captured), boundary=boundary)
+        output_path = dated_capture_path(output_path.parent, report_date, captured, boundary)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=".paper_quotes_", dir=output_path.parent)
     try:
@@ -220,7 +221,18 @@ def capture(state_path, output_path, *, api_key, enabled=False,
             json.dump(result, handle, separators=(",", ":"))
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_name, output_path)
+        if archive:
+            # Link the fully flushed file without replacing a competing writer.
+            try:
+                if os.name == "nt":
+                    os.rename(temp_name, output_path)  # Windows refuses existing targets
+                else:
+                    os.link(temp_name, output_path)
+            except FileExistsError:
+                if output_path.read_bytes() != Path(temp_name).read_bytes():
+                    raise CaptureRejected("CAPTURE_CONFLICT")
+        else:
+            os.replace(temp_name, output_path)
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
@@ -233,12 +245,13 @@ def main(argv=None):
     parser.add_argument("--collect", action="store_true", help="Explicitly request a local quote snapshot")
     parser.add_argument("--archive", action="store_true",
                         help="Retain the observation under its Pacific date for later publication")
+    parser.add_argument("--boundary", choices=("point", "open", "close"), default="point")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1] / "data" / "paper_research"
     try:
         report = capture(root / "state.json", root / "liquidation_quotes.json",
                          api_key=os.getenv("JUPITER_API_KEY", ""),
-                         archive=args.archive, enabled=args.collect and
+                         archive=args.archive, boundary=args.boundary, enabled=args.collect and
                          os.getenv("PAPER_QUOTE_CAPTURE_ENABLED", "").strip() == "1")
     except CaptureRejected as exc:
         print("Paper quote capture unavailable: " + str(exc))

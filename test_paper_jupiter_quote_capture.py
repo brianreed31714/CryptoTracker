@@ -84,6 +84,40 @@ class QuoteCaptureTests(unittest.TestCase):
         self.assertEqual(missing["sleeves"]["balanced_ev"]["status"],
                          "STATE_MISSING_OR_WRONG_REPORT_DATE")
 
+    def test_immutable_history(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.write(state())
+        with patch.dict(os.environ, {"LIVE_TRADING": "false"}), ThreadPoolExecutor(4) as pool:
+            list(pool.map(lambda _: self.run_capture(archive=True), range(8)))
+            root = self.output.parent / "liquidation_captures"
+            first, = root.rglob("*.json")
+            saved = first.read_bytes()
+            changed = state()
+            changed["models"]["balanced_ev"]["realized_pnl"] = 4
+            self.write(changed)
+            with self.assertRaisesRegex(CaptureRejected, "CAPTURE_CONFLICT"):
+                self.run_capture(archive=True)
+            self.now += timedelta(seconds=1)
+            self.run_capture(archive=True)
+            self.assertEqual(first.read_bytes(), saved)
+            self.assertEqual(len(list(root.rglob("*.json"))), 2)
+            latest = max(root.rglob("*.json"))
+            latest.write_text("{}")
+            report = generate(self.state_path, self.output, CYCLE[:10], root,
+                              now_utc=NOW + timedelta(days=1))
+            self.assertEqual(report["observation_source"], "ARCHIVE_INVALID")
+            self.assertFalse(report["state_present"])
+
+    def test_midnight_and_fall_back(self):
+        from research.paper_liquidation_mtm import PACIFIC, dated_capture_path
+        def path(hour, minute, boundary="point"):
+            dt = datetime(2026, 11, 1, hour, minute, tzinfo=timezone.utc)
+            day = dt.astimezone(PACIFIC).date().isoformat()
+            return dated_capture_path(self.output.parent, day, dt, boundary)
+        self.assertNotEqual(path(6, 59).parent, path(7, 0).parent)
+        self.assertNotEqual(path(8, 30), path(9, 30))
+        self.assertNotEqual(path(8, 30, "open"), path(8, 30, "close"))
+
     def test_redirect_handler_refuses_external_key_forwarding(self):
         self.assertIsNone(_NoRedirect().redirect_request(
             None, None, 302, "redirect", {}, "https://example.org/steal"))
