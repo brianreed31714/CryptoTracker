@@ -348,6 +348,23 @@
       "health": {
         "type": "not_applicable"
       }
+    },
+    {
+      "id": "video_trend_lab",
+      "role": "paper_research_library",
+      "entrypoint": "research/video_trend_lab.py",
+      "managed_by": null,
+      "depends_on": [],
+      "deployment_component": null,
+      "script_pattern": null,
+      "source_files": [
+        "research/video_trend_lab.py",
+        "research/video_trend_data.py",
+        "test_video_trend_lab.py"
+      ],
+      "health": {
+        "type": "not_applicable"
+      }
     }
   ],
   "runtime_notes": [
