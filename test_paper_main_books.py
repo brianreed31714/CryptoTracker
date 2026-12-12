@@ -39,3 +39,33 @@ class Books(unittest.TestCase):
         self.models["balanced_ev"]["position"] = self.pos
         with self.assertRaises(ValueError):
             normalize_books(self.models)
+
+    def test_archive_accounting(self):
+        from datetime import date, datetime, timezone
+        from research.paper_liquidation_mtm import QUOTE_STATUS, capture_id
+        from research.paper_main_books import assess_capture
+
+        now = datetime(2026, 12, 11, 17, tzinfo=timezone.utc)
+        day = date(2026, 12, 11)
+        cycle = "2026-12-11T08:59:40"
+        mint = "So11111111111111111111111111111111111111112"
+        self.models["staged_runner"]["position"] = dict(self.pos, token_address=mint)
+        row = dict(model="staged_runner", token_address=mint, entry_token_raw=50,
+                   exit_value_usdc=.75, observed_at_utc=now.isoformat(), status=QUOTE_STATUS)
+        doc = dict(schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(now),
+                   captured_at_utc=now.isoformat(), boundary="point", state_last_cycle_at=cycle,
+                   state=dict(last_cycle_at=cycle, models=normalize_books(self.models)), quotes=[row])
+        result = assess_capture(doc, day, "point", now)
+        self.assertNotIn(mint, str(result))
+        self.assertEqual(len(result["books"]), 15)
+        amounts = result["books"]["staged_runner"]
+        self.assertEqual(amounts["cash"], 15.25)
+        self.assertEqual(amounts["unrealized"], -.25)
+        self.assertEqual(amounts["equity"], 16)
+        for changes in (dict(quotes=[]), dict(quotes=[row, row]), dict(boundary="close"),
+                        dict(quotes=[dict(row, entry_token_raw=101)]),
+                        dict(quotes=[dict(row, observed_at_utc="2026-12-11T16:59:39Z")]),
+                        dict(quotes=[dict(row, observed_at_utc="2026-12-11T17:00:01Z")]),
+                        dict(state_last_cycle_at="wrong"), dict(capture_id="wrong")):
+            with self.assertRaises(ValueError):
+                assess_capture(dict(doc, **changes), day, "point", now)

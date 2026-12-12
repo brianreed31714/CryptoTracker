@@ -55,3 +55,52 @@ def _normalize(name, model):
     out.update(realized_pnl=closed, position=dict(
         token_address=mint, entry_token_raw=raw, size_usdc=size))
     return out
+
+
+def assess_capture(doc, day, boundary, now):
+    """Validate a private archive before returning sanitized point-in-time amounts.
+
+    A boundary label alone does not establish full-day coverage.
+    """
+    from research.paper_jupiter_quote_capture import _cycle_is_recent, _position_request
+    from research.paper_liquidation_mtm import (
+        MAX_QUOTE_AGE_SECONDS, PACIFIC, _assess, aware_time, capture_id,
+    )
+
+    if not isinstance(doc, dict) or doc.get("schema") != "PAPER_MAIN_BOOKS_V1":
+        raise ValueError("INVALID_SCHEMA")
+    when = aware_time(doc.get("captured_at_utc"))
+    if (not now.tzinfo or not when or when > now or when.astimezone(PACIFIC).date() != day
+            or doc.get("capture_id") != capture_id(when)
+            or boundary not in ("open", "close", "point") or doc.get("boundary") != boundary):
+        raise ValueError("INVALID_CAPTURE_TIME_OR_BOUNDARY")
+    state = doc.get("state")
+    cycle = state.get("last_cycle_at") if isinstance(state, dict) else None
+    if (not _cycle_is_recent(cycle, when, MAX_QUOTE_AGE_SECONDS)
+            or doc.get("state_last_cycle_at") != cycle or cycle[:10] != day.isoformat()):
+        raise ValueError("INVALID_CAPTURE_CYCLE")
+    models = normalize_books(state.get("models"))
+    if models != state["models"]:
+        raise ValueError("EXPECTED_NORMALIZED_ARCHIVE")
+    held = {k for k, v in models.items() if _position_request(v) is not None}
+    quotes = doc.get("quotes")
+    if (not isinstance(quotes, list) or len(quotes) != len(held)
+            or any(not isinstance(q, dict) or not isinstance(q.get("model"), str)
+                   for q in quotes) or {q["model"] for q in quotes} != held):
+        raise ValueError("QUOTE_COVERAGE_MISMATCH")
+    for row in quotes:
+        observed = aware_time(row.get("observed_at_utc"))
+        if not observed or not _cycle_is_recent(cycle, observed, MAX_QUOTE_AGE_SECONDS):
+            raise ValueError("INVALID_QUOTE_CYCLE")
+    result = _assess(state, doc, day.isoformat(), when, MAX_QUOTE_AGE_SECONDS, names=MAIN_BOOKS)
+    if not result["all_sleeves_point_in_time_equity_available"]:
+        raise ValueError("UNVERIFIED_LIQUIDATION")
+    amounts = {}
+    for name, model in models.items():
+        cost = (model["position"] or {}).get("size_usdc", 0)
+        value = result["sleeves"][name]["quoted_open_liquidation_value_usdc"]
+        cash = model["starting_equity"] + model["realized_pnl"] - cost
+        amounts[name] = dict(seed=model["starting_equity"], cash=cash,
+                             realized=model["realized_pnl"], unrealized=value - cost,
+                             liquidation=value, equity=cash + value)
+    return dict(captured_at_utc=when.isoformat(), boundary=boundary, books=amounts)

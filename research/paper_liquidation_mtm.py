@@ -118,7 +118,7 @@ def assess(state_path, quote_path, report_date, *, now_utc=None,
     return _assess(state, quotes, report_date, clock, max_quote_age_seconds)
 
 
-def _assess(state, quotes, report_date, clock, max_quote_age_seconds):
+def _assess(state, quotes, report_date, clock, max_quote_age_seconds, *, names=FOCUS):
     cycle = str((state or {}).get("last_cycle_at") or "")
     models = (state or {}).get("models")
     state_ok = (
@@ -166,7 +166,7 @@ def _assess(state, quotes, report_date, clock, max_quote_age_seconds):
             "or portfolio returns may be inferred from raw token marks or realized PnL."
         ),
     }
-    for name in FOCUS:
+    for name in names:
         if not state_ok:
             result["sleeves"][name] = _blank(
                 "STATE_MISSING_OR_WRONG_REPORT_DATE"
@@ -252,7 +252,7 @@ def _assess(state, quotes, report_date, clock, max_quote_age_seconds):
 
     result["all_sleeves_point_in_time_equity_available"] = all(
         result["sleeves"][name]["point_in_time_paper_equity_usdc"] is not None
-        for name in FOCUS
+        for name in names
     )
     return result
 
