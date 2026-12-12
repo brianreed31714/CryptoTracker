@@ -128,17 +128,23 @@ def analyze(rows, report_date):
     }
 
 
-def generate(csv_path, report_date, destination):
+def generate(csv_path, report_date, destination, *, expected_rows=None):
     status = "UNAVAILABLE_LEDGER"
     rows = []
     try:
         with Path(csv_path).open(newline="", encoding="utf-8-sig") as stream:
             reader = csv.DictReader(stream, strict=True)
             required = {"date", "model", "action", "reason"}
-            if required.issubset(reader.fieldnames or ()):
-                dated = [r for r in reader if r.get("date") == report_date]
-                if any(None in r or not r.get("model") or not r.get("action")
-                       or (r["action"] == "SELL" and not r.get("reason")) for r in dated):
+            fields = reader.fieldnames or ()
+            if required.issubset(fields) and len(fields) == len(set(fields)):
+                extracted = list(reader)
+                dated = [r for r in extracted if r.get("date") == report_date]
+                if expected_rows is not None and (expected_rows <= 0 or len(extracted) != expected_rows):
+                    status = "EXTRACT_NOT_CONFIRMED"
+                elif any(None in r or not (r.get("model") or "").strip()
+                         or r.get("action") not in {"BUY", "SELL", "PARTIAL_SELL"}
+                         or (r["action"] == "SELL" and not (r.get("reason") or "").strip())
+                         for r in dated):
                     status = "INVALID_DATED_ROWS"
                 elif any(r["model"] in STOP_PCT for r in dated):
                     rows = dated

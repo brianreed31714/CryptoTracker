@@ -52,6 +52,12 @@ class StopForensicsTests(unittest.TestCase):
             self.assertEqual(result["ledger_status"], "DATED_ROWS_ONLY")
             self.assertEqual(result["models"]["diy_whale"]["stop_exits"], 0)
             self.assertEqual(result["unobserved_models"], ["balanced_ev", "runner_hunter"])
+            for expected in (0, 2):
+                stale = generate(path, "2026-10-23", tmp, expected_rows=expected)
+                self.assertEqual(stale["ledger_status"], "EXTRACT_NOT_CONFIRMED")
+                self.assertEqual(stale["models"], {})
+            fresh = generate(path, "2026-10-23", tmp, expected_rows=1)
+            self.assertEqual(fresh["ledger_status"], "DATED_ROWS_ONLY")
 
     def test_separates_price_gap_and_quote_cost(self):
         data = analyze([

@@ -254,7 +254,9 @@ def publish_daily_evidence(report_date=None):
     # Distinguish price-gap loss from estimated quote costs at STOP.
     # Holding duration is never mislabeled as quote age.
     from research.paper_stop_forensics import generate as generate_stop_audit
-    generate_stop_audit(raw / "paper_trades.csv", report_date, destination)
+    # A prior publication may have left a dated CSV even if extraction failed.
+    generate_stop_audit(raw / "paper_trades.csv", report_date, destination,
+                        expected_rows=counts.get("paper_trades.csv", 0))
     counts["stop_forensics.json"] = "generated"
     counts["stop_forensics.md"] = "generated"
 
