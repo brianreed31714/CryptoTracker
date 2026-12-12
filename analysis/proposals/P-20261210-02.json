@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261210-02",
+  "title": "Collect labeled outcomes for Luna calibration",
+  "change_type": "RESEARCH",
+  "target": "AI confirmation outcome attribution",
+  "current": "6 reviewed signals with median confidence 78.5 and 0 labeled outcome rows.",
+  "proposed": "Evaluate Luna signals in shadow by setup type and confidence band after predefined forward-outcome windows; do not alter confirmation or trading behavior until a larger labeled sample is available.",
+  "evidence": [
+    "The sample contains 3 CONFLICTING_SIGNAL and 3 REACCELERATION signals.",
+    "luna_outcomes reports 0 signals and 0 labeled rows, preventing calibration or false-positive-cost estimates."
+  ],
+  "risk": "Six observations are insufficient for reliable calibration, and selective or delayed labeling could distort results.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-10",
+  "created_at": "2026-12-11T17:07:19",
+  "updated_at": "2026-12-11T17:07:19",
+  "implementation": {},
+  "deployment": {}
+}
