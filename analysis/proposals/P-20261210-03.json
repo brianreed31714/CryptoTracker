@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261210-03",
+  "title": "Audit smart-money campaign signal fields",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor campaign strength, convergence, and wallet scorecard",
+  "current": "19 unique campaigns; median strength 0; zero multi-wallet convergence; empty wallet scorecard. Feed health is latest OK, with 100% latest coverage and about 6.7% failed wallet checks across logged checks.",
+  "proposed": "Validate campaign-strength and convergence calculations against campaign and wallet records in an offline/shadow audit; keep these fields from influencing trade decisions during the audit.",
+  "evidence": [
+    "Campaign metrics show median strength 0 and multi-wallet convergence count 0.",
+    "The wallet scorecard contains no rows despite 19 unique campaigns.",
+    "Feed health reports 2,341 failed wallet checks among 34,876 checks, despite OK latest status and 100% latest coverage."
+  ],
+  "risk": "Zero values may reflect genuine absence of qualifying activity rather than a data issue; treating them as an instrumentation failure could lead to unnecessary changes.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-10",
+  "created_at": "2026-12-11T17:07:19",
+  "updated_at": "2026-12-11T17:07:19",
+  "implementation": {},
+  "deployment": {}
+}
