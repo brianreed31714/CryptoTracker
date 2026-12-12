@@ -11,6 +11,7 @@ MAIN_BOOKS = (
     "fast_exit", "flow_breakout", "low_friction", "novelty_probe", "patient_runner",
     "regime_filtered", "runner_hunter", "staged_runner", "strict_baseline", "whale_luna",
 )
+BOUNDARY_SECONDS = 300
 
 
 def capture_source_digest():
@@ -153,11 +154,16 @@ def reconcile_day(paper_dir, day, now):
             raise ValueError("CAPTURE_FILE_ID_MISMATCH")
         observed = aware_time(snapshot["captured_at_utc"])
         gap = abs((observed - edge).total_seconds())
-        if gap > 300:
+        quote_times = [aware_time(q["observed_at_utc"]) for q in doc["quotes"]]
+        if gap > BOUNDARY_SECONDS or any(
+                t.astimezone(PACIFIC).date() != day
+                or abs((t - edge).total_seconds()) > BOUNDARY_SECONDS for t in quote_times):
             raise ValueError("OFF_BOUNDARY_" + boundary.upper())
         lineage[boundary] = dict(capture_id=path.stem, sha256=sha256(raw).hexdigest(),
                                  capture_source_sha256=doc["capture_source_sha256"],
                                  state_sha256=doc["state_sha256"],
+                                 earliest_quote_utc=min(quote_times).isoformat() if quote_times else None,
+                                 latest_quote_utc=max(quote_times).isoformat() if quote_times else None,
                                  observed_utc=observed.isoformat(), gap_seconds=gap)
         snapshots[boundary] = snapshot["books"]
     if lineage["open"]["capture_source_sha256"] != lineage["close"]["capture_source_sha256"]:
@@ -242,7 +248,7 @@ def publication_summary(paper_dir, day, now):
 
     report = dict(report_date=day.isoformat(), scope="MAIN_15_ONLY", paper_only=True,
                   verified=False, trader_runtime_verified=False,
-                  boundary_tolerance_seconds=300, daily=None,
+                  boundary_tolerance_seconds=BOUNDARY_SECONDS, daily=None,
                   trailing_seven_days=None, status="UNAVAILABLE")
     errors = (ValueError, OSError, OverflowError, TypeError, RecursionError)
     try:

@@ -76,7 +76,7 @@ class Books(unittest.TestCase):
         import tempfile
         from datetime import date, datetime, timedelta, timezone
         from pathlib import Path
-        from research.paper_liquidation_mtm import PACIFIC, capture_id
+        from research.paper_liquidation_mtm import PACIFIC, QUOTE_STATUS, capture_id
         from research.paper_main_books import reconcile_day
 
         for day, hours in [(date(2026, 3, 8), 23), (date(2026, 11, 1), 25)]:
@@ -104,6 +104,25 @@ class Books(unittest.TestCase):
                 write("close", end - timedelta(minutes=6), 7)
                 with self.assertRaisesRegex(ValueError, "OFF_BOUNDARY_CLOSE"):
                     reconcile_day(tmp, day, end)
+                path = write("close", end - timedelta(seconds=299), 0)
+                doc = json.loads(path.read_text())
+                cycle = (end - timedelta(seconds=315)).astimezone(PACIFIC).replace(tzinfo=None)
+                doc["state"]["last_cycle_at"] = doc["state_last_cycle_at"] = cycle.isoformat()
+                pos = dict(token_address="So11111111111111111111111111111111111111112",
+                           entry_token_raw=100, size_usdc=1)
+                doc["state"]["models"]["balanced_ev"]["position"] = pos
+                doc["quotes"] = [dict(model="balanced_ev", token_address=pos["token_address"],
+                                      entry_token_raw=100, exit_value_usdc=1, status=QUOTE_STATUS,
+                                      observed_at_utc=(end - timedelta(seconds=301)).isoformat())]
+                path.write_text(json.dumps(doc))
+                with self.assertRaisesRegex(ValueError, "OFF_BOUNDARY_CLOSE"):
+                    reconcile_day(tmp, day, end)
+                stamp = (end - timedelta(seconds=300)).isoformat()
+                doc["quotes"][0]["observed_at_utc"] = stamp
+                path.write_text(json.dumps(doc))
+                close = reconcile_day(tmp, day, end)["lineage"]["close"]
+                self.assertEqual(close["earliest_quote_utc"], stamp)
+                self.assertEqual(close["latest_quote_utc"], stamp)
                 path = write("close", end - timedelta(seconds=45), 2.4)
                 with self.assertRaisesRegex(ValueError, "DAY_NOT_COMPLETE"):
                     reconcile_day(tmp, day, end - timedelta(seconds=1))
