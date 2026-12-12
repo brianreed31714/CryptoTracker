@@ -131,7 +131,7 @@ def _validate_quote(payload, mint, raw):
 
 def capture(state_path, output_path, *, api_key, enabled=False,
             http_get=None, clock=None, max_cycle_age_seconds=MAX_CYCLE_AGE_SECONDS,
-            archive=False, boundary="point"):
+            archive=False, boundary="point", main_books=False):
     """Capture a complete single-state snapshot, or write nothing.
 
     A callable http_get(params, headers, timeout) allows offline CI tests.
@@ -139,6 +139,8 @@ def capture(state_path, output_path, *, api_key, enabled=False,
     """
     if not enabled:
         raise CaptureRejected("CAPTURE_NOT_OPTED_IN")
+    if main_books and not archive:
+        raise CaptureRejected("MAIN_BOOKS_REQUIRE_ARCHIVE")
     if os.getenv("LIVE_TRADING", "false").strip().lower() not in ("0", "false", "no", "off"):
         raise CaptureRejected("LIVE_TRADING_MODE_REJECTED")
     if not isinstance(api_key, str) or not api_key.strip():
@@ -158,7 +160,15 @@ def capture(state_path, output_path, *, api_key, enabled=False,
     if not _cycle_is_recent(cycle, now, max_cycle_age_seconds):
         raise CaptureRejected("STATE_CYCLE_STALE_OR_FUTURE")
     # Prevalidate *all* sleeves before issuing a single HTTP request.
-    positions = {name: _position_request(state["models"].get(name)) for name in FOCUS}
+    selected = FOCUS
+    if main_books:
+        from research.paper_main_books import MAIN_BOOKS, normalize_books
+        try:
+            state["models"] = normalize_books(state["models"])
+        except ValueError as exc:
+            raise CaptureRejected("INVALID_MAIN_BOOKS") from exc
+        selected = MAIN_BOOKS
+    positions = {name: _position_request(state["models"].get(name)) for name in selected}
     fetch = http_get or _read_only_get
     rows = []
     for name, held in positions.items():
@@ -174,6 +184,10 @@ def capture(state_path, output_path, *, api_key, enabled=False,
         except (OSError, ValueError, urllib.error.URLError) as exc:
             raise CaptureRejected("QUOTE_REQUEST_FAILED") from exc
         value = _validate_quote(response, mint, raw)
+        if main_books and (response.get("inputMint") != mint
+                           or response.get("outputMint") != USDC_MINT
+                           or positive_raw_amount(response.get("inAmount")) != raw):
+            raise CaptureRejected("UNVERIFIED_QUOTE_IDENTITY")
         observed = _utc(clock or (lambda: datetime.now(timezone.utc)))
         if not _cycle_is_recent(cycle, observed, max_cycle_age_seconds):
             raise CaptureRejected("STATE_CYCLE_EXPIRED_DURING_QUOTE")
@@ -213,7 +227,11 @@ def capture(state_path, output_path, *, api_key, enabled=False,
         result["captured_at_utc"] = captured.isoformat()
         result["state"] = {"last_cycle_at": cycle, "models": models}
         result.update(capture_id=capture_id(captured), boundary=boundary)
-        output_path = dated_capture_path(output_path.parent, report_date, captured, boundary)
+        base = output_path.parent
+        if main_books:
+            result["schema"] = "PAPER_MAIN_BOOKS_V1"
+            base = base / "main_books"
+        output_path = dated_capture_path(base, report_date, captured, boundary)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=".paper_quotes_", dir=output_path.parent)
     try:
@@ -243,6 +261,8 @@ def capture(state_path, output_path, *, api_key, enabled=False,
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Opt-in, no-orders, paper-only Jupiter quote snapshot")
     parser.add_argument("--collect", action="store_true", help="Explicitly request a local quote snapshot")
+    parser.add_argument("--main-books", action="store_true",
+                        help="Capture all 15 main books in a separate archive (requires --archive)")
     parser.add_argument("--archive", action="store_true",
                         help="Retain the observation under its Pacific date for later publication")
     parser.add_argument("--boundary", choices=("point", "open", "close"), default="point")
@@ -251,7 +271,8 @@ def main(argv=None):
     try:
         report = capture(root / "state.json", root / "liquidation_quotes.json",
                          api_key=os.getenv("JUPITER_API_KEY", ""),
-                         archive=args.archive, boundary=args.boundary, enabled=args.collect and
+                         main_books=args.main_books, archive=args.archive,
+                         boundary=args.boundary, enabled=args.collect and
                          os.getenv("PAPER_QUOTE_CAPTURE_ENABLED", "").strip() == "1")
     except CaptureRejected as exc:
         print("Paper quote capture unavailable: " + str(exc))

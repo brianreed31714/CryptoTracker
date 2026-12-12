@@ -235,6 +235,37 @@ class QuoteCaptureTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(json.loads(self.output.read_text())["quotes"], [])
 
+    def test_main_archive_isolated_and_sized(self):
+        from research.paper_main_books import MAIN_BOOKS
+        data = state()
+        for name in MAIN_BOOKS:
+            data["models"].setdefault(name, dict(starting_equity=15, realized_pnl=0, position=None))
+        data["models"]["staged_runner"]["position"] = position(
+            entry_token_raw=101, remaining_fraction=.5, staged_realized_pnl=.25)
+        self.write(data)
+        original = self.state_path.read_bytes()
+        options = dict(enabled=True, main_books=True, api_key="PRIVATE_KEY", clock=lambda: NOW)
+        with self.assertRaisesRegex(CaptureRejected, "MAIN_BOOKS_REQUIRE_ARCHIVE"):
+            capture(self.state_path, self.output, http_get=self.get, **options)
+        with self.assertRaisesRegex(CaptureRejected, "UNVERIFIED_QUOTE_IDENTITY"):
+            capture(self.state_path, self.output, archive=True,
+                    http_get=lambda *args: {"outAmount": "100"}, **options)
+        self.assertFalse(self.calls)
+        self.assertFalse((self.output.parent / "main_books").exists())
+        capture(self.state_path, self.output, archive=True, http_get=self.get, **options)
+        self.assertEqual(self.state_path.read_bytes(), original)
+        self.assertEqual(self.calls[0][0]["amount"], "50")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.output.parent / "liquidation_captures").exists())
+        path, = (self.output.parent / "main_books").rglob("*.json")
+        doc = json.loads(path.read_text())
+        self.assertEqual(doc["schema"], "PAPER_MAIN_BOOKS_V1")
+        self.assertEqual(set(doc["state"]["models"]), set(MAIN_BOOKS))
+        staged = doc["state"]["models"]["staged_runner"]
+        self.assertEqual(staged["realized_pnl"], .25)
+        self.assertEqual(staged["position"]["size_usdc"], .75)
+        self.assertNotIn("PRIVATE", path.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
