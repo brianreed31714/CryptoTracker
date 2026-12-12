@@ -77,6 +77,9 @@ def _cycle_is_recent(cycle, now, max_age):
         # DST repeated hour is accepted only when one fold is fresh.
         candidates = [dt.replace(tzinfo=PACIFIC, fold=fold).astimezone(timezone.utc)
                       for fold in (0, 1)]
+        # Attaching a zone does not reject a nonexistent spring-forward time.
+        candidates = [stamp for stamp in candidates
+                      if stamp.astimezone(PACIFIC).replace(tzinfo=None) == dt]
     return any(0 <= (now - observed).total_seconds() <= max_age
                for observed in candidates)
 

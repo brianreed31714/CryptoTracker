@@ -35,6 +35,16 @@ def position(**overrides):
 
 
 class QuoteCaptureTests(unittest.TestCase):
+    def test_pacific_gap_and_repeated_hour(self):
+        from research.paper_jupiter_quote_capture import _cycle_is_recent
+        for hour in (9, 10):
+            now = datetime(2026, 3, 8, hour, 30, 10, tzinfo=timezone.utc)
+            self.assertFalse(_cycle_is_recent("2026-03-08T02:30:00", now, 120))
+        for hour in (8, 9):
+            now = datetime(2026, 11, 1, hour, 30, 10, tzinfo=timezone.utc)
+            self.assertTrue(_cycle_is_recent("2026-11-01T01:30:00", now, 120))
+            self.assertFalse(_cycle_is_recent("2026-11-01T01:27:00", now, 120))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
