@@ -1,5 +1,8 @@
 """Read-only normalization for the 15 main paper models, excluding shadow studies."""
 from math import isfinite
+from hashlib import sha256
+from pathlib import Path
+import re
 
 from research.paper_liquidation_mtm import finite_number, positive_raw_amount
 
@@ -8,6 +11,16 @@ MAIN_BOOKS = (
     "fast_exit", "flow_breakout", "low_friction", "novelty_probe", "patient_runner",
     "regime_filtered", "runner_hunter", "staged_runner", "strict_baseline", "whale_luna",
 )
+
+
+def capture_source_digest():
+    """Fingerprint on-disk accounting sources, not the running paper trader."""
+    digest = sha256()
+    for name in ("paper_main_books.py", "paper_liquidation_mtm.py",
+                 "paper_jupiter_quote_capture.py"):
+        source = Path(__file__).with_name(name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(name.encode("ascii") + b"\0" + sha256(source).digest())
+    return digest.hexdigest()
 
 
 def normalize_books(models):
@@ -69,6 +82,9 @@ def assess_capture(doc, day, boundary, now):
 
     if not isinstance(doc, dict) or doc.get("schema") != "PAPER_MAIN_BOOKS_V1":
         raise ValueError("INVALID_SCHEMA")
+    for field in ("capture_source_sha256", "state_sha256"):
+        if not isinstance(doc.get(field), str) or not re.fullmatch("[0-9a-f]{64}", doc[field]):
+            raise ValueError("INVALID_PROVENANCE")
     when = aware_time(doc.get("captured_at_utc"))
     if (not now.tzinfo or not when or when > now or when.astimezone(PACIFIC).date() != day
             or doc.get("capture_id") != capture_id(when)
@@ -113,10 +129,8 @@ def reconcile_day(paper_dir, day, now):
     uncovered seconds. Never use rolling state or impute missing marks.
     """
     from datetime import datetime, time, timedelta, timezone
-    from hashlib import sha256
     import json
     from math import fsum, isclose
-    from pathlib import Path
     from research.paper_liquidation_mtm import PACIFIC, aware_time
 
     root = Path(paper_dir) / "main_books" / "liquidation_captures" / day.isoformat()
@@ -142,8 +156,12 @@ def reconcile_day(paper_dir, day, now):
         if gap > 300:
             raise ValueError("OFF_BOUNDARY_" + boundary.upper())
         lineage[boundary] = dict(capture_id=path.stem, sha256=sha256(raw).hexdigest(),
+                                 capture_source_sha256=doc["capture_source_sha256"],
+                                 state_sha256=doc["state_sha256"],
                                  observed_utc=observed.isoformat(), gap_seconds=gap)
         snapshots[boundary] = snapshot["books"]
+    if lineage["open"]["capture_source_sha256"] != lineage["close"]["capture_source_sha256"]:
+        raise ValueError("CAPTURE_SOURCE_CHANGED")
 
     def compare(a, b):
         if a["seed"] != b["seed"]:
@@ -174,6 +192,8 @@ def reconcile_window(paper_dir, first, last, now):
         raise ValueError("INVALID_DATE_RANGE")
     days = [reconcile_day(paper_dir, first + timedelta(days=i), now)
             for i in range((last - first).days + 1)]
+    if len({day["lineage"]["open"]["capture_source_sha256"] for day in days}) != 1:
+        raise ValueError("CAPTURE_SOURCE_CHANGED")
 
     def summarize(rows):
         seed = rows[0]["opening"]["seed"]
@@ -215,13 +235,14 @@ def publication_summary(paper_dir, day, now):
         if isinstance(exc, ValueError) and str(exc) in {
             "DAY_NOT_COMPLETE", "MISSING_OPEN", "MISSING_CLOSE", "OFF_BOUNDARY_OPEN",
             "OFF_BOUNDARY_CLOSE", "SEED_CHANGED", "PNL_MISMATCH",
-            "UNVERIFIED_LIQUIDATION", "QUOTE_COVERAGE_MISMATCH",
+            "UNVERIFIED_LIQUIDATION", "QUOTE_COVERAGE_MISMATCH", "CAPTURE_SOURCE_CHANGED",
         }:
             return str(exc)
         return "INVALID_OR_UNREADABLE_ARCHIVE"
 
     report = dict(report_date=day.isoformat(), scope="MAIN_15_ONLY", paper_only=True,
-                  verified=False, boundary_tolerance_seconds=300, daily=None,
+                  verified=False, trader_runtime_verified=False,
+                  boundary_tolerance_seconds=300, daily=None,
                   trailing_seven_days=None, status="UNAVAILABLE")
     errors = (ValueError, OSError, OverflowError, TypeError, RecursionError)
     try:

@@ -162,7 +162,9 @@ def capture(state_path, output_path, *, api_key, enabled=False,
     # Prevalidate *all* sleeves before issuing a single HTTP request.
     selected = FOCUS
     if main_books:
-        from research.paper_main_books import MAIN_BOOKS, normalize_books
+        from hashlib import sha256
+        from research.paper_main_books import MAIN_BOOKS, normalize_books, capture_source_digest
+        source_digest = capture_source_digest()
         try:
             state["models"] = normalize_books(state["models"])
         except ValueError as exc:
@@ -229,6 +231,10 @@ def capture(state_path, output_path, *, api_key, enabled=False,
         result.update(capture_id=capture_id(captured), boundary=boundary)
         base = output_path.parent
         if main_books:
+            if source_digest != capture_source_digest():
+                raise CaptureRejected("CAPTURE_SOURCE_CHANGED")
+            result["capture_source_sha256"] = source_digest
+            result["state_sha256"] = sha256(original).hexdigest()
             result["schema"] = "PAPER_MAIN_BOOKS_V1"
             base = base / "main_books"
         output_path = dated_capture_path(base, report_date, captured, boundary)

@@ -259,6 +259,10 @@ class QuoteCaptureTests(unittest.TestCase):
         self.assertFalse((self.output.parent / "liquidation_captures").exists())
         path, = (self.output.parent / "main_books").rglob("*.json")
         doc = json.loads(path.read_text())
+        from hashlib import sha256
+        from research.paper_main_books import capture_source_digest
+        self.assertEqual(doc["state_sha256"], sha256(original).hexdigest())
+        self.assertEqual(doc["capture_source_sha256"], capture_source_digest())
         self.assertEqual(doc["schema"], "PAPER_MAIN_BOOKS_V1")
         self.assertEqual(set(doc["state"]["models"]), set(MAIN_BOOKS))
         staged = doc["state"]["models"]["staged_runner"]

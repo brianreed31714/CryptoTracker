@@ -52,7 +52,7 @@ class Books(unittest.TestCase):
         self.models["staged_runner"]["position"] = dict(self.pos, token_address=mint)
         row = dict(model="staged_runner", token_address=mint, entry_token_raw=50,
                    exit_value_usdc=.75, observed_at_utc=now.isoformat(), status=QUOTE_STATUS)
-        doc = dict(schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(now),
+        doc = dict(capture_source_sha256="a"*64, state_sha256="b"*64, schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(now),
                    captured_at_utc=now.isoformat(), boundary="point", state_last_cycle_at=cycle,
                    state=dict(last_cycle_at=cycle, models=normalize_books(self.models)), quotes=[row])
         result = assess_capture(doc, day, "point", now)
@@ -66,7 +66,8 @@ class Books(unittest.TestCase):
                         dict(quotes=[dict(row, entry_token_raw=101)]),
                         dict(quotes=[dict(row, observed_at_utc="2026-12-11T16:59:39Z")]),
                         dict(quotes=[dict(row, observed_at_utc="2026-12-11T17:00:01Z")]),
-                        dict(state_last_cycle_at="wrong"), dict(capture_id="wrong")):
+                        dict(state_last_cycle_at="wrong"), dict(capture_id="wrong"),
+                        dict(state_sha256="private"), dict(capture_source_sha256=None)):
             with self.assertRaises(ValueError):
                 assess_capture(dict(doc, **changes), day, "point", now)
 
@@ -88,7 +89,7 @@ class Books(unittest.TestCase):
                     models = copy.deepcopy(self.models)
                     models["balanced_ev"]["realized_pnl"] += gain
                     cycle = when.astimezone(PACIFIC).replace(tzinfo=None).isoformat()
-                    doc = dict(schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(when),
+                    doc = dict(capture_source_sha256="a"*64, state_sha256="b"*64, schema="PAPER_MAIN_BOOKS_V1", capture_id=capture_id(when),
                                captured_at_utc=when.isoformat(), boundary=boundary,
                                state_last_cycle_at=cycle, quotes=[],
                                state=dict(last_cycle_at=cycle, models=models))
@@ -112,6 +113,11 @@ class Books(unittest.TestCase):
                 self.assertAlmostEqual(report["portfolio"]["target_gap_pp"], 0)
                 self.assertEqual(report["lineage"]["close"]["gap_seconds"], 45)
                 self.assertIsNone(report["drawdown_pct"])
+                changed = json.loads(path.read_text())
+                changed["capture_source_sha256"] = "c" * 64
+                path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, "CAPTURE_SOURCE_CHANGED"):
+                    reconcile_day(tmp, day, end)
                 path.write_text("{}")
                 with self.assertRaisesRegex(ValueError, "INVALID_SCHEMA"):
                     reconcile_day(tmp, day, end)
@@ -127,7 +133,7 @@ class Books(unittest.TestCase):
         def fixture(day, a, b, seed=100):
             row = dict(opening=dict(seed=seed, equity=a), closing=dict(seed=seed, equity=b),
                        daily_pct=100 * (b / a - 1) if a else None)
-            return dict(date=day.isoformat(), portfolio=row, lineage={},
+            return dict(date=day.isoformat(), portfolio=row, lineage={"open": {"capture_source_sha256": "a"*64}},
                         books={name: row for name in MAIN_BOOKS})
 
         def run(second):
