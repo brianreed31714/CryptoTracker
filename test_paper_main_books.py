@@ -150,3 +150,25 @@ class Books(unittest.TestCase):
             run(ValueError("MISSING_OPEN"))
         with self.assertRaisesRegex(ValueError, "INVALID_DATE_RANGE"):
             reconcile_window(".", last, first, now)
+
+    def test_publication_missing_and_private_error(self):
+        from datetime import date, datetime, timezone
+        from unittest.mock import patch
+        from research.paper_main_books import publication_summary
+
+        args = (".", date(2026, 12, 1), datetime(2026, 12, 3, tzinfo=timezone.utc))
+        with patch("research.paper_main_books.reconcile_day", side_effect=ValueError("MISSING_OPEN")):
+            report = publication_summary(*args)
+            self.assertEqual(report["reason"], "MISSING_OPEN")
+            self.assertIsNone(report["daily"])
+        with patch("research.paper_main_books.reconcile_day", side_effect=OSError("PRIVATE_PATH")):
+            report = publication_summary(*args)
+            self.assertNotIn("PRIVATE_PATH", str(report))
+            self.assertEqual(report["status"], "UNAVAILABLE")
+        with patch("research.paper_main_books.reconcile_day", return_value={"lineage": {}}), \
+             patch("research.paper_main_books.reconcile_window", side_effect=ValueError("MISSING_CLOSE")):
+            report = publication_summary(*args)
+            self.assertFalse(report["verified"])
+            self.assertEqual(report["status"], "ESTIMATED")
+            self.assertIsNone(report["trailing_seven_days"])
+            self.assertEqual(report["window_unavailable_reason"], "MISSING_CLOSE")

@@ -204,3 +204,37 @@ def reconcile_window(paper_dir, first, last, now):
                 lineage={day["date"]: day["lineage"] for day in days},
                 portfolio=summarize([day["portfolio"] for day in days]),
                 books={k: summarize([day["books"][k] for day in days]) for k in MAIN_BOOKS})
+
+
+def publication_summary(paper_dir, day, now):
+    """Sanitized daily evidence with an optional seven-day boundary sample."""
+    from datetime import timedelta
+
+    def missing(exc):
+        # Never publish exception text, filenames or provider input.
+        if isinstance(exc, ValueError) and str(exc) in {
+            "DAY_NOT_COMPLETE", "MISSING_OPEN", "MISSING_CLOSE", "OFF_BOUNDARY_OPEN",
+            "OFF_BOUNDARY_CLOSE", "SEED_CHANGED", "PNL_MISMATCH",
+            "UNVERIFIED_LIQUIDATION", "QUOTE_COVERAGE_MISMATCH",
+        }:
+            return str(exc)
+        return "INVALID_OR_UNREADABLE_ARCHIVE"
+
+    report = dict(report_date=day.isoformat(), scope="MAIN_15_ONLY", paper_only=True,
+                  verified=False, boundary_tolerance_seconds=300, daily=None,
+                  trailing_seven_days=None, status="UNAVAILABLE")
+    errors = (ValueError, OSError, OverflowError, TypeError, RecursionError)
+    try:
+        daily = reconcile_day(paper_dir, day, now)
+    except errors as exc:
+        report["reason"] = missing(exc)
+        return report
+    report.update(status="ESTIMATED", daily=daily)
+    try:
+        window = reconcile_window(paper_dir, day - timedelta(days=6), day, now)
+        if window["lineage"][day.isoformat()] != daily["lineage"]:
+            raise ValueError("CAPTURE_CHANGED")
+        report["trailing_seven_days"] = window
+    except errors as exc:
+        report["window_unavailable_reason"] = missing(exc)
+    return report
