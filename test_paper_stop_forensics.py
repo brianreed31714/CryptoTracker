@@ -20,6 +20,19 @@ def sell(model, raw, net, cost, *, reason="STOP", date="2026-10-23", symbol="TES
 
 
 class StopForensicsTests(unittest.TestCase):
+    def test_arithmetic_and_status_are_separate_from_execution_evidence(self):
+        row = dict(sell("diy_whale", -39.58333333, -98.44266667, 58.85933333),
+                   size_usdc=".75", exit_value_usdc=".01168", realized_pnl_usd="-.73832")
+        rows = [row, dict(row, exit_value_usdc=".1"), dict(row, size_usdc=0),
+                dict(row, exit_quote_status="EXIT_QUOTE_ERROR:PRIVATE_ENDPOINT"),
+                dict(row, exit_quote_status="MARK_FALLBACK"), dict(row, realized_pnl_usd="nan")]
+        data = analyze(rows, "2026-10-23")["models"]["diy_whale"]
+        self.assertEqual(data["stop_quote_arithmetic_counts"], {
+            "MATCH": 1, "MISMATCH": 1, "INCOMPLETE_OR_INVALID": 2, "NO_POSITIVE_QUOTE_LABEL": 2})
+        self.assertEqual(data["stop_quote_status_counts"]["EXIT_QUOTE_ERROR"], 1)
+        self.assertEqual(data["quote_timestamp_verified_count"], 0)
+        self.assertNotIn("PRIVATE_ENDPOINT", json.dumps(data))
+
     def test_absent_or_invalid_extract_does_not_claim_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "trades.csv"
