@@ -8,6 +8,8 @@ wallet credentials, local state, and arbitrary runtime files are never staged.
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import os
 import shutil
@@ -131,6 +133,61 @@ def _filter_csv(source, destination, report_date):
     return len(rows)
 
 
+def _extract_stop_input(source, destination, report_date):
+    """Bind a stable source snapshot to the sanitized bytes before publication."""
+    from research.paper_stop_forensics import STOP_PCT
+
+    required = {"date", "model"}
+    if source.name == "paper_trades.csv":
+        required.update(("action", "reason"))
+    else:
+        required.update(("timestamp", "equity"))
+    try:
+        before = source.stat()
+        snapshot = source.read_bytes()
+        after = source.stat()
+        observed = datetime.now(timezone.utc).isoformat()
+        if (not snapshot or len(snapshot) != before.st_size or before.st_ino != after.st_ino
+                or before.st_size != after.st_size
+                or before.st_mtime_ns != after.st_mtime_ns):
+            return None
+        with io.TextIOWrapper(io.BytesIO(snapshot), newline="", encoding="utf-8-sig") as stream:
+            reader = csv.DictReader(stream, strict=True)
+            fields = reader.fieldnames or []
+            if not required.issubset(fields) or len(fields) != len(set(fields)):
+                return None
+            rows = []
+            for row in reader:
+                if not row.get("date"):
+                    return None
+                if row["date"] == report_date:
+                    if None in row or None in row.values():
+                        return None
+                    rows.append(_safe_row(row))
+    except (OSError, ValueError, csv.Error):
+        return None
+    if not rows:
+        return None
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+    payload = output.getvalue().encode("utf-8")
+    receipt = {
+        "source": source.name,
+        "report_date": report_date,
+        "observed_at_utc": observed,
+        "source_bytes": len(snapshot),
+        "source_mtime_ns": before.st_mtime_ns,
+        "source_sha256": hashlib.sha256(snapshot).hexdigest(),
+        "sanitized_sha256": hashlib.sha256(payload).hexdigest(),
+        "rows": len(rows),
+        "focus_rows": {m: sum(r["model"] == m for r in rows) for m in STOP_PCT},
+    }
+    destination.write_bytes(payload)
+    return receipt
+
+
 def _copy_if_exists(source, destination):
     if not source.exists() or not source.is_file():
         return False
@@ -175,7 +232,16 @@ def publish_daily_evidence(report_date=None):
     raw.mkdir(parents=True, exist_ok=True)
 
     counts = {}
+    extracts = {}
+    # Observe model activity before taking the trade ledger watermark.
+    for name in ("model_equity.csv", "paper_trades.csv"):
+        receipt = _extract_stop_input(PAPER_DIR / name, raw / name, report_date)
+        if receipt:
+            extracts[name] = receipt
+            counts[name] = receipt["rows"]
     for name in PAPER_CSV:
+        if name in {"model_equity.csv", "paper_trades.csv"}:
+            continue
         count = _filter_csv(
             PAPER_DIR / name,
             raw / name,
@@ -263,7 +329,7 @@ def publish_daily_evidence(report_date=None):
     from research.paper_stop_forensics import generate as generate_stop_audit
     # A prior publication may have left a dated CSV even if extraction failed.
     generate_stop_audit(raw / "paper_trades.csv", report_date, destination,
-                        expected_rows=counts.get("paper_trades.csv", 0))
+                        extracts=extracts)
     counts["stop_forensics.json"] = "generated"
     counts["stop_forensics.md"] = "generated"
 
@@ -283,6 +349,7 @@ def publish_daily_evidence(report_date=None):
         "full_portfolio_equity_verified": False,
         "source_commit": commit,
         "files": counts,
+        "stop_extracts": extracts,
         "paper_only": str(
             os.getenv("LIVE_TRADING", "false")
         ).strip().lower() in {"0", "false", "no", "off"},

@@ -7,6 +7,8 @@ changes stop settings, or claims to know quote age without a timestamp.
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import math
 from collections import Counter
@@ -135,38 +137,64 @@ def analyze(rows, report_date):
     }
 
 
-def generate(csv_path, report_date, destination, *, expected_rows=None):
-    status = "UNAVAILABLE_LEDGER"
+def _verified_rows(path, report_date, receipt):
+    if (not receipt or receipt["report_date"] != report_date
+            or receipt["source"] != path.name or receipt["source_bytes"] <= 0
+            or receipt["source_mtime_ns"] <= 0 or len(receipt["source_sha256"]) != 64
+            or not datetime.fromisoformat(receipt["observed_at_utc"]).tzinfo):
+        raise ValueError("missing or mismatched extraction watermark")
+    payload = path.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != receipt["sanitized_sha256"]:
+        raise ValueError("extract changed")
+    # Never reopen the path between verification and parsing.
+    reader = csv.DictReader(io.StringIO(payload.decode("utf-8-sig"), newline=""), strict=True)
+    rows = list(reader)
+    if (not rows or len(rows) != receipt["rows"]
+            or any(None in r or None in r.values() or r["date"] != report_date
+                   or not r["model"].strip() for r in rows)
+            or receipt["focus_rows"] != {
+                m: sum(r["model"] == m for r in rows) for m in STOP_PCT}):
+        raise ValueError("inconsistent dated coverage")
+    return rows
+
+
+def generate(csv_path, report_date, destination, *, extracts=None):
+    status = "EXTRACT_NOT_CONFIRMED"
     rows = []
+    observed = set()
+    path = Path(csv_path)
+    extracts = extracts or {}
     try:
-        with Path(csv_path).open(newline="", encoding="utf-8-sig") as stream:
-            reader = csv.DictReader(stream, strict=True)
-            required = {"date", "model", "action", "reason"}
-            fields = reader.fieldnames or ()
-            if required.issubset(fields) and len(fields) == len(set(fields)):
-                extracted = list(reader)
-                dated = [r for r in extracted if r.get("date") == report_date]
-                if expected_rows is not None and (expected_rows <= 0 or len(extracted) != expected_rows):
-                    status = "EXTRACT_NOT_CONFIRMED"
-                elif any(None in r or not (r.get("model") or "").strip()
-                         or r.get("action") not in {"BUY", "SELL", "PARTIAL_SELL"}
-                         or (r["action"] == "SELL" and not (r.get("reason") or "").strip())
-                         for r in dated):
-                    status = "INVALID_DATED_ROWS"
-                elif any(r["model"] in STOP_PCT for r in dated):
-                    rows = dated
-                    status = "DATED_ROWS_ONLY"
-                else:
-                    status = "NO_DATED_FOCUS_ROWS"
-    except (OSError, ValueError, csv.Error):
-        pass
+        dated = _verified_rows(path, report_date, extracts.get("paper_trades.csv"))
+        if any(r["action"] not in {"BUY", "SELL", "PARTIAL_SELL"}
+               or (r["action"] == "SELL" and not r["reason"].strip()) for r in dated):
+            status = "INVALID_DATED_ROWS"
+        else:
+            rows = dated
+            status = "DATED_ROWS_ONLY"
+            observed.update(r["model"] for r in rows)
+            # Equity samples establish activity, never full-day completeness.
+            if "model_equity.csv" in extracts:
+                samples = _verified_rows(path.with_name("model_equity.csv"), report_date,
+                                         extracts["model_equity.csv"])
+                observed.update(r["model"] for r in samples
+                                if number(r["equity"]) is not None
+                                and r["timestamp"].startswith(report_date + "T")
+                                and datetime.fromisoformat(r["timestamp"]).date().isoformat() == report_date)
+    except (OSError, ValueError, csv.Error, KeyError, TypeError, AttributeError):
+        rows = []
+        observed.clear()
+        status = "EXTRACT_NOT_CONFIRMED"
     report = analyze(rows, report_date)
     report["ledger_status"] = status
-    # A missing extract cannot establish zero stops. Even a valid file
-    # establishes counts only for the sleeves actually represented.
-    represented = {r["model"] for r in rows}
-    report["models"] = {k: v for k, v in report["models"].items() if k in represented}
-    report["unobserved_models"] = sorted(set(STOP_PCT) - represented)
+    report["models"] = {k: v for k, v in report["models"].items() if k in observed}
+    report["unobserved_models"] = sorted(set(STOP_PCT) - observed)
+    report["coverage"] = {
+        m: ("UNOBSERVED" if m not in observed else
+            "DATED_TRADE_ROWS" if any(r["model"] == m for r in rows) else
+            "OBSERVED_ZERO_TRADES_IN_EXTRACT")
+        for m in STOP_PCT
+    }
     dest = Path(destination)
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "stop_forensics.json").write_text(
