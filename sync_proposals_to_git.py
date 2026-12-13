@@ -34,13 +34,41 @@ def publish_commit(parent, allowed):
     """Retry this exact allowlisted child only while the remote remains at parent."""
     import time
 
+    import json
+    import os
+    from datetime import timezone
+
+    def record(operation, category, code=None):
+        # Private numeric and enum diagnostics only. Never persist Git output.
+        directory = ROOT / "deploy" / "state"
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / "proposal_git.jsonl").open("a", encoding="utf-8") as out:
+            out.write(json.dumps(dict(at=datetime.now(timezone.utc).isoformat(),
+                                      operation=operation, category=category, code=code)) + "\n")
+
     def command(*args):
         try:
             result = subprocess.run(["git", *args], cwd=ROOT, text=True,
-                                    capture_output=True, timeout=25)
+                                    capture_output=True, timeout=25, errors="replace",
+                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                                         "GCM_INTERACTIVE": "Never"})
         except subprocess.TimeoutExpired:
+            record(args[0], "timeout")
             return None
-        return result.stdout.strip() if result.returncode == 0 else None
+        except OSError as exc:
+            record(args[0], "launch_failed", exc.errno)
+            return None
+        if result.returncode:
+            error = (result.stderr or "").lower()
+            kinds = {"authentication": ("authentication", "username", "credential", "403"),
+                     "rejected": ("rejected", "non-fast-forward", "protected branch"),
+                     "network": ("resolve host", "connection", "timed out", "ssl", "tls")}
+            category = next((kind for kind, words in kinds.items()
+                             if any(word in error for word in words)), "git_error")
+            record(args[0], category, result.returncode)
+            return None
+        record(args[0], "ok", 0)
+        return result.stdout.strip()
 
     head = command("rev-parse", "HEAD")
     if not head or command("rev-parse", "HEAD^") != parent:
@@ -55,8 +83,10 @@ def publish_commit(parent, allowed):
         if remote is None:
             continue
         if remote.split() == [head, "refs/heads/main"]:
+            record("readback", "confirmed")
             return
         if remote.split() != [parent, "refs/heads/main"]:
+            record("readback", "diverged")
             raise RuntimeError("Remote main changed. Reconcile via PR")
         if delay != 10:
             command("push", "origin", head + ":refs/heads/main")
