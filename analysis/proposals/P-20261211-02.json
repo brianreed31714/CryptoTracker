@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261211-02",
+  "title": "Continue controlled shadow validation of fast exits",
+  "change_type": "RESEARCH",
+  "target": "paper_shadow_research exit-model evaluation",
+  "current": "fast_exit is a shadow model with 11 completed outcomes: 7 wins, 4 losses, average net return +0.5425%, median +0.4908%, and profit factor 1.552; paired same-entry comparisons and MFE/MAE are not supplied.",
+  "proposed": "With human approval, keep fast_exit shadow-only and compare it against the existing exit baseline on identical eligible entries, varying only the exit rule. Collect at least 30 completed outcomes per arm as a reassessment point and report net-return hit rate, median, MFE/MAE, costs, and drawdown; do not promote to paper or live on this sample alone.",
+  "evidence": [
+    "fast_exit has 11 completed outcomes, fewer than 12, so the observed positive results are preliminary.",
+    "The existing shadow summary reports fast_exit average net return +0.5425% and profit factor 1.552, but does not provide MFE/MAE or a paired comparison.",
+    "The xp_balanced_cd30 comparator has 12 outcomes with average net return -1.1261% and median -1.8127%, but the summary does not establish that its entries are matched to fast_exit."
+  ],
+  "risk": "Small or non-independent samples and differences in eligible entries could make the apparent exit advantage disappear; a 30-outcome checkpoint is not proof of efficacy.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-11",
+  "created_at": "2026-12-12T17:07:27",
+  "updated_at": "2026-12-12T17:07:27",
+  "implementation": {},
+  "deployment": {}
+}
