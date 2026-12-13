@@ -94,3 +94,8 @@ for (kind,m),rows in sorted(samples.items()):
     sensitivity=f'{statistics.mean(rest):+.3f}' if rest else 'NA'
     values=[v for _,v in rows]
     print(f'{kind} | {m} | {len(rows)} | {len(totals)} | {100*sum(v>0 for v in values)/len(rows):.1f} | {statistics.mean(values):+.3f} | {statistics.median(values):+.3f} | {sensitivity} | {interval}')
+
+print("""
+## Stop arithmetic replay
+
+Run `python -B analysis/dec13/replay_stops.py /path/to/clean/combined/checkout` against [the combined candidate](https://github.com/brianreed31714/CryptoTracker/commit/91c169381bbf24b44c76d79822aacfe5d9340757) and compare stdout to [stops.csv](stops.csv). Receipts cover replayed public-format extracts only. Original host watermarks cannot be recovered from these files. Historical rows use the candidate's configured thresholds for comparison. The published sample contains 201 STOP exits, 200 arithmetic matches and one without a positive quote label. Net losses exceeded those thresholds on 28/55 Balanced EV, 28/39 Runner Hunter and 90/107 DIY Whale exits. Missing timestamps prevent quote-age or execution attribution. Blank cells reflect unavailable coverage.""")
