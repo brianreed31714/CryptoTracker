@@ -63,13 +63,13 @@ def _utc(clock):
     return now.astimezone(timezone.utc)
 
 
-def _cycle_is_recent(cycle, now, max_age):
+def _effective_cycle(cycle, now, max_age):
     if not isinstance(cycle, str) or len(cycle) < 19:
-        return False
+        return None
     try:
         dt = datetime.fromisoformat(cycle.replace("Z", "+00:00"))
     except ValueError:
-        return False
+        return None
     if dt.tzinfo:
         candidates = [dt.astimezone(timezone.utc)]
     else:
@@ -80,8 +80,12 @@ def _cycle_is_recent(cycle, now, max_age):
         # Attaching a zone does not reject a nonexistent spring-forward time.
         candidates = [stamp for stamp in candidates
                       if stamp.astimezone(PACIFIC).replace(tzinfo=None) == dt]
-    return any(0 <= (now - observed).total_seconds() <= max_age
-               for observed in candidates)
+    return next((stamp for stamp in candidates
+                 if 0 <= (now - stamp).total_seconds() <= max_age), None)
+
+
+def _cycle_is_recent(cycle, now, max_age):
+    return _effective_cycle(cycle, now, max_age) is not None
 
 
 def _position_request(model):
@@ -169,10 +173,19 @@ def capture(state_path, output_path, *, api_key, enabled=False,
         from research.paper_main_books import MAIN_BOOKS, normalize_books, capture_source_digest
         source_digest = capture_source_digest()
         try:
-            state["models"] = normalize_books(state["models"])
+            original_models = state["models"]
+            state["models"] = normalize_books(original_models)
         except ValueError as exc:
             raise CaptureRejected("INVALID_MAIN_BOOKS") from exc
         selected = MAIN_BOOKS
+        import csv
+        from research.paper_main_books import replay_cash
+        ledger_path = state_path.with_name("paper_trades.csv")
+        try:
+            ledger = ledger_path.read_bytes()
+            cash = replay_cash(ledger, original_models, state["models"])
+        except (csv.Error, OSError, ValueError, OverflowError) as exc:
+            raise CaptureRejected("MAIN_LEDGER_UNVERIFIED") from exc
     positions = {name: _position_request(state["models"].get(name)) for name in selected}
     fetch = http_get or _read_only_get
     rows = []
@@ -204,7 +217,7 @@ def capture(state_path, output_path, *, api_key, enabled=False,
     # Protect against a race with the running paper trader. No old-state
     # quote snapshot can be attributed to a changed state.
     try:
-        if state_path.read_bytes() != original:
+        if state_path.read_bytes() != original or (main_books and ledger_path.read_bytes() != ledger):
             raise CaptureRejected("STATE_CHANGED_DURING_QUOTE")
     except OSError as exc:
         raise CaptureRejected("STATE_CHANGED_DURING_QUOTE") from exc
@@ -238,7 +251,9 @@ def capture(state_path, output_path, *, api_key, enabled=False,
                 raise CaptureRejected("CAPTURE_SOURCE_CHANGED")
             result["capture_source_sha256"] = source_digest
             result["state_sha256"] = sha256(original).hexdigest()
-            result["schema"] = "PAPER_MAIN_BOOKS_V1"
+            result["schema"] = "PAPER_MAIN_BOOKS_V2"
+            result["ledger_sha256"] = sha256(ledger).hexdigest()
+            result["ledger_cash"] = cash
             base = base / "main_books"
         output_path = dated_capture_path(base, report_date, captured, boundary)
     output_path.parent.mkdir(parents=True, exist_ok=True)

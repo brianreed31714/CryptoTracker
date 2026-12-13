@@ -251,7 +251,15 @@ class QuoteCaptureTests(unittest.TestCase):
         for name in MAIN_BOOKS:
             data["models"].setdefault(name, dict(starting_equity=15, realized_pnl=0, position=None))
         data["models"]["staged_runner"]["position"] = position(
-            entry_token_raw=101, remaining_fraction=.5, staged_realized_pnl=.25)
+            entry_token_raw=101, remaining_fraction=.5, staged_realized_pnl=.25, entry_time=CYCLE)
+        for model in data["models"].values():
+            model.update(completed=0, realized_pnl=0)
+        ledger = self.state_path.with_name("paper_trades.csv")
+        ledger.write_text(
+            "timestamp,model,action,entry_time,token_address,size_usdc,realized_pnl_usd,equity_after,remaining_fraction\n"
+            f"{CYCLE},staged_runner,BUY,{CYCLE},{MINT},1.5,,15,\n"
+            f"{CYCLE},staged_runner,PARTIAL_SELL,{CYCLE},{MINT},.75,.25,15,.5\n"
+        )
         self.write(data)
         original = self.state_path.read_bytes()
         options = dict(enabled=True, main_books=True, api_key="PRIVATE_KEY", clock=lambda: NOW)
@@ -273,7 +281,7 @@ class QuoteCaptureTests(unittest.TestCase):
         from research.paper_main_books import capture_source_digest
         self.assertEqual(doc["state_sha256"], sha256(original).hexdigest())
         self.assertEqual(doc["capture_source_sha256"], capture_source_digest())
-        self.assertEqual(doc["schema"], "PAPER_MAIN_BOOKS_V1")
+        self.assertEqual(doc["schema"], "PAPER_MAIN_BOOKS_V2")
         self.assertEqual(set(doc["state"]["models"]), set(MAIN_BOOKS))
         staged = doc["state"]["models"]["staged_runner"]
         self.assertEqual(staged["realized_pnl"], .25)
