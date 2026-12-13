@@ -266,12 +266,21 @@ def publish_daily_evidence(report_date=None):
     ).stdout.strip()
 
     observed_utc = datetime.now(timezone.utc)
+    from research.paper_main_books import publication_summary
+    main_books = publication_summary(
+        PAPER_DIR, datetime.strptime(report_date, "%Y-%m-%d").date(), observed_utc,
+    )
+    (destination / "main_book_equity.json").write_text(
+        json.dumps(main_books, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8",
+    )
+    counts["main_book_equity.json"] = "generated"
     manifest = {
         "report_date": report_date,
         "published_at": datetime.now().isoformat(),  # legacy, timezone-naive
         "published_at_utc": observed_utc.isoformat(),
         "report_day_status": _publication_phase(report_date, observed_utc=observed_utc),
         "full_portfolio_equity_verified": False,
+        "main_book_equity_status": main_books["status"],
         "source_commit": commit,
         "files": counts,
         "paper_only": str(

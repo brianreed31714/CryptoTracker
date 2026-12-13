@@ -35,6 +35,16 @@ def position(**overrides):
 
 
 class QuoteCaptureTests(unittest.TestCase):
+    def test_pacific_gap_and_repeated_hour(self):
+        from research.paper_jupiter_quote_capture import _cycle_is_recent
+        for hour in (9, 10):
+            now = datetime(2026, 3, 8, hour, 30, 10, tzinfo=timezone.utc)
+            self.assertFalse(_cycle_is_recent("2026-03-08T02:30:00", now, 120))
+        for hour in (8, 9):
+            now = datetime(2026, 11, 1, hour, 30, 10, tzinfo=timezone.utc)
+            self.assertTrue(_cycle_is_recent("2026-11-01T01:30:00", now, 120))
+            self.assertFalse(_cycle_is_recent("2026-11-01T01:27:00", now, 120))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -234,6 +244,49 @@ class QuoteCaptureTests(unittest.TestCase):
         self.assertEqual(report["open_positions_quoted"], 0)
         self.assertEqual(self.calls, [])
         self.assertEqual(json.loads(self.output.read_text())["quotes"], [])
+
+    def test_main_archive_isolated_and_sized(self):
+        from research.paper_main_books import MAIN_BOOKS
+        data = state()
+        for name in MAIN_BOOKS:
+            data["models"].setdefault(name, dict(starting_equity=15, realized_pnl=0, position=None))
+        data["models"]["staged_runner"]["position"] = position(
+            entry_token_raw=101, remaining_fraction=.5, staged_realized_pnl=.25, entry_time=CYCLE)
+        for model in data["models"].values():
+            model.update(completed=0, realized_pnl=0)
+        ledger = self.state_path.with_name("paper_trades.csv")
+        ledger.write_text(
+            "timestamp,model,action,entry_time,token_address,size_usdc,realized_pnl_usd,equity_after,remaining_fraction\n"
+            f"{CYCLE},staged_runner,BUY,{CYCLE},{MINT},1.5,,15,\n"
+            f"{CYCLE},staged_runner,PARTIAL_SELL,{CYCLE},{MINT},.75,.25,15,.5\n"
+        )
+        self.write(data)
+        original = self.state_path.read_bytes()
+        options = dict(enabled=True, main_books=True, api_key="PRIVATE_KEY", clock=lambda: NOW)
+        with self.assertRaisesRegex(CaptureRejected, "MAIN_BOOKS_REQUIRE_ARCHIVE"):
+            capture(self.state_path, self.output, http_get=self.get, **options)
+        with self.assertRaisesRegex(CaptureRejected, "UNVERIFIED_QUOTE_IDENTITY"):
+            capture(self.state_path, self.output, archive=True,
+                    http_get=lambda *args: {"outAmount": "100"}, **options)
+        self.assertFalse(self.calls)
+        self.assertFalse((self.output.parent / "main_books").exists())
+        capture(self.state_path, self.output, archive=True, http_get=self.get, **options)
+        self.assertEqual(self.state_path.read_bytes(), original)
+        self.assertEqual(self.calls[0][0]["amount"], "50")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.output.parent / "liquidation_captures").exists())
+        path, = (self.output.parent / "main_books").rglob("*.json")
+        doc = json.loads(path.read_text())
+        from hashlib import sha256
+        from research.paper_main_books import capture_source_digest
+        self.assertEqual(doc["state_sha256"], sha256(original).hexdigest())
+        self.assertEqual(doc["capture_source_sha256"], capture_source_digest())
+        self.assertEqual(doc["schema"], "PAPER_MAIN_BOOKS_V2")
+        self.assertEqual(set(doc["state"]["models"]), set(MAIN_BOOKS))
+        staged = doc["state"]["models"]["staged_runner"]
+        self.assertEqual(staged["realized_pnl"], .25)
+        self.assertEqual(staged["position"]["size_usdc"], .75)
+        self.assertNotIn("PRIVATE", path.read_text())
 
 
 if __name__ == "__main__":
