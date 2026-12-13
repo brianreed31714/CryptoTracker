@@ -4,6 +4,31 @@ import sync_proposals_to_git as publisher
 
 
 class Confirmation(unittest.TestCase):
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = patch.object(publisher, "ROOT", Path(tmp.name))
+        root.start()
+        self.addCleanup(root.stop)
+
+    def test_sanitized_diagnostics(self):
+        import subprocess
+        import json
+        ok = lambda value: subprocess.CompletedProcess([], 0, value)
+        failed = subprocess.CompletedProcess([], 128, "", "Authentication failed PRIVATE")
+        replies = [ok("child"), ok("parent"), ok("file"), ok("parent refs/heads/main"),
+                   failed, subprocess.TimeoutExpired(["git"], 25), ok("child refs/heads/main")]
+        with patch("subprocess.run", side_effect=replies), patch("time.sleep"):
+            publisher.publish_commit("parent", {"file"})
+        raw = (publisher.ROOT / "deploy/state/proposal_git.jsonl").read_text()
+        self.assertNotIn("PRIVATE", raw)
+        events = [(x["operation"], x["category"]) for x in map(json.loads, raw.splitlines())]
+        self.assertIn(("push", "authentication"), events)
+        self.assertIn(("ls-remote", "timeout"), events)
+        self.assertEqual(events[-1], ("readback", "confirmed"))
+
     def exercise(self, replies, count, allowed="file"):
         def git(argv, **kwargs):
             import subprocess
