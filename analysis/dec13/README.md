@@ -1,6 +1,6 @@
 # Paper evidence through December 9
 
-Run `python3 docs/dec13/reconcile.py` from this research commit. Input [daily tree](https://github.com/brianreed31714/CryptoTracker/tree/929020a9c87476bdfa7eb076c1b6f37afed48ce4/published/daily) `36ab6f0269224af977a9a6ac0faa30828aec2605`.
+Run `python3 analysis/dec13/reconcile.py` from this research commit. Input [daily tree](https://github.com/brianreed31714/CryptoTracker/tree/929020a9c87476bdfa7eb076c1b6f37afed48ce4/published/daily) `36ab6f0269224af977a9a6ac0faa30828aec2605`.
 
 ## Realized balances
 
@@ -75,3 +75,7 @@ shadow | xp_runner_confirm2 | 83 | 60 | 31.3 | -5.158 | -5.483 | -5.678 | -8.694
 shadow | xp_runner_confirm3 | 3 | 3 | 66.7 | +8.366 | +7.454 | -4.149 | -15.752 to +33.398
 shadow | xp_runner_control | 658 | 250 | 39.4 | +18.932 | -2.439 | -0.688 | -1.919 to +62.121
 shadow | xp_runner_early_trail | 662 | 250 | 40.2 | +18.858 | -2.355 | -0.643 | -1.773 to +64.081
+
+## Stop arithmetic replay
+
+Run `python -B analysis/dec13/replay_stops.py /path/to/clean/combined/checkout` against [the combined candidate](https://github.com/brianreed31714/CryptoTracker/commit/91c169381bbf24b44c76d79822aacfe5d9340757) and compare stdout to [stops.csv](stops.csv). Receipts cover replayed public-format extracts only. Original host watermarks cannot be recovered from these files. Historical rows use the candidate's configured thresholds for comparison. The published sample contains 201 STOP exits, 200 arithmetic matches and one without a positive quote label. Net losses exceeded those thresholds on 28/55 Balanced EV, 28/39 Runner Hunter and 90/107 DIY Whale exits. Missing timestamps prevent quote-age or execution attribution. Blank cells reflect unavailable coverage.

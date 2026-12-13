@@ -53,7 +53,7 @@ def balance(r):
 a,b=[sum(map(balance,data.values())) for data in (start,end)]
 print(f"""# Paper evidence through December 9
 
-Run `python3 docs/dec13/reconcile.py` from this research commit. Input [daily tree](https://github.com/brianreed31714/CryptoTracker/tree/929020a9c87476bdfa7eb076c1b6f37afed48ce4/published/daily) `{tree}`.
+Run `python3 analysis/dec13/reconcile.py` from this research commit. Input [daily tree](https://github.com/brianreed31714/CryptoTracker/tree/929020a9c87476bdfa7eb076c1b6f37afed48ce4/published/daily) `{tree}`.
 
 ## Realized balances
 
