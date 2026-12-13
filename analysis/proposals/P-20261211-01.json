@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261211-01",
+  "title": "Reconcile forward-outcome evidence before tuning entries",
+  "change_type": "RESEARCH",
+  "target": "SURGE_FOLLOWUP and missed-opportunity evaluation",
+  "current": "Follow-up collection is enabled and reports 72,460 rows, but no horizons or score bands are available; the missed-opportunity summary reports 46 usable rejected signals without outcome distributions.",
+  "proposed": "With human approval, run a shadow-only data-linkage audit that reconciles signal timestamps and token identifiers to 30-, 60-, and 120-minute outcomes, and reports sample sizes, hit rates, median MFE/MAE, and false-positive costs by accepted/rejected path. Do not change entry thresholds during this audit.",
+  "evidence": [
+    "followups.horizons_found is empty and followups.score_bands is empty despite 72,460 reported rows.",
+    "The missed-opportunity audit has 46 usable rejected signals, but the supplied metrics do not provide their outcome distribution or false-positive cost."
+  ],
+  "risk": "Linkage errors, survivorship, or duplicated signals could produce misleading outcome estimates; an audit result should be validated before it informs any trading change.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-11",
+  "created_at": "2026-12-12T17:07:27",
+  "updated_at": "2026-12-12T17:07:27",
+  "implementation": {},
+  "deployment": {}
+}
