@@ -1,0 +1,337 @@
+{
+  "version": 1,
+  "source": "https://github.com/brianreed31714/CryptoTracker/issues/54#issuecomment-7676991678",
+  "reference_commit": "929020a9c87476bdfa7eb076c1b6f37afed48ce4",
+  "status": "design_only",
+  "execution_enabled": false,
+  "paper_only": true,
+  "automatic_promotion": false,
+  "weight_order": [
+    "quant",
+    "whale",
+    "ai",
+    "social"
+  ],
+  "expected_whale_weights_pct": [
+    60,
+    18,
+    14,
+    8
+  ],
+  "checkpoints_closed_positions": [
+    30,
+    100
+  ],
+  "unchanged_separate_study": "Strategy16",
+  "arms": [
+    {
+      "id": "dec13.regime_filtered.breadth_pct.1",
+      "control": "Regime Filtered",
+      "change": {
+        "breadth_pct": 8
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.breadth_pct.2",
+      "control": "Regime Filtered",
+      "change": {
+        "breadth_pct": 12
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.breadth_pct.3",
+      "control": "Regime Filtered",
+      "change": {
+        "breadth_pct": 16
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.breadth_pct.4",
+      "control": "Regime Filtered",
+      "change": {
+        "breadth_pct": 20
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.consecutive_samples.1",
+      "control": "Regime Filtered",
+      "change": {
+        "consecutive_samples": 2
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.consecutive_samples.2",
+      "control": "Regime Filtered",
+      "change": {
+        "consecutive_samples": 3
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.strictly_rising.1",
+      "control": "Regime Filtered",
+      "change": {
+        "strictly_rising": true
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.score_floor.1",
+      "control": "Regime Filtered",
+      "change": {
+        "score_floor": 55
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.score_floor.2",
+      "control": "Regime Filtered",
+      "change": {
+        "score_floor": 60
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.score_floor.3",
+      "control": "Regime Filtered",
+      "change": {
+        "score_floor": 65
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.score_floor.4",
+      "control": "Regime Filtered",
+      "change": {
+        "score_floor": 70
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.liquidity_usd.1",
+      "control": "Regime Filtered",
+      "change": {
+        "liquidity_usd": 20000
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.liquidity_usd.2",
+      "control": "Regime Filtered",
+      "change": {
+        "liquidity_usd": 50000
+      }
+    },
+    {
+      "id": "dec13.regime_filtered.liquidity_usd.3",
+      "control": "Regime Filtered",
+      "change": {
+        "liquidity_usd": 100000
+      }
+    },
+    {
+      "id": "dec13.whale_luna.weights_pct.1",
+      "control": "Whale Luna",
+      "change": {
+        "weights_pct": [
+          50,
+          35,
+          10,
+          5
+        ]
+      }
+    },
+    {
+      "id": "dec13.whale_luna.weights_pct.2",
+      "control": "Whale Luna",
+      "change": {
+        "weights_pct": [
+          50,
+          15,
+          30,
+          5
+        ]
+      }
+    },
+    {
+      "id": "dec13.whale_luna.weights_pct.3",
+      "control": "Whale Luna",
+      "change": {
+        "weights_pct": [
+          70,
+          22,
+          0,
+          8
+        ]
+      }
+    },
+    {
+      "id": "dec13.whale_luna.weights_pct.4",
+      "control": "Whale Luna",
+      "change": {
+        "weights_pct": [
+          60,
+          25,
+          15,
+          0
+        ]
+      }
+    },
+    {
+      "id": "dec13.whale_luna.omit_and_renormalize.1",
+      "control": "Whale Luna",
+      "change": {
+        "omit_and_renormalize": "quant"
+      }
+    },
+    {
+      "id": "dec13.whale_luna.omit_and_renormalize.2",
+      "control": "Whale Luna",
+      "change": {
+        "omit_and_renormalize": "whale"
+      }
+    },
+    {
+      "id": "dec13.whale_luna.omit_and_renormalize.3",
+      "control": "Whale Luna",
+      "change": {
+        "omit_and_renormalize": "ai"
+      }
+    },
+    {
+      "id": "dec13.whale_luna.omit_and_renormalize.4",
+      "control": "Whale Luna",
+      "change": {
+        "omit_and_renormalize": "social"
+      }
+    },
+    {
+      "id": "dec13.early_breakout.confirmations.1",
+      "control": "Early Breakout",
+      "change": {
+        "confirmations": 2
+      }
+    },
+    {
+      "id": "dec13.early_breakout.score_floor.1",
+      "control": "Early Breakout",
+      "change": {
+        "score_floor": 62
+      }
+    },
+    {
+      "id": "dec13.early_breakout.score_floor.2",
+      "control": "Early Breakout",
+      "change": {
+        "score_floor": 68
+      }
+    },
+    {
+      "id": "dec13.early_breakout.score_floor.3",
+      "control": "Early Breakout",
+      "change": {
+        "score_floor": 74
+      }
+    },
+    {
+      "id": "dec13.early_breakout.stop_loss_pct.1",
+      "control": "Early Breakout",
+      "change": {
+        "stop_loss_pct": 4
+      }
+    },
+    {
+      "id": "dec13.early_breakout.stop_loss_pct.2",
+      "control": "Early Breakout",
+      "change": {
+        "stop_loss_pct": 5
+      }
+    },
+    {
+      "id": "dec13.early_breakout.stop_loss_pct.3",
+      "control": "Early Breakout",
+      "change": {
+        "stop_loss_pct": 6
+      }
+    },
+    {
+      "id": "dec13.early_breakout.max_hold_minutes.1",
+      "control": "Early Breakout",
+      "change": {
+        "max_hold_minutes": 30
+      }
+    },
+    {
+      "id": "dec13.early_breakout.max_hold_minutes.2",
+      "control": "Early Breakout",
+      "change": {
+        "max_hold_minutes": 45
+      }
+    },
+    {
+      "id": "dec13.early_breakout.max_hold_minutes.3",
+      "control": "Early Breakout",
+      "change": {
+        "max_hold_minutes": 60
+      }
+    },
+    {
+      "id": "dec13.early_breakout.risk_on_only.1",
+      "control": "Early Breakout",
+      "change": {
+        "risk_on_only": true
+      }
+    },
+    {
+      "id": "dec13.early_breakout.volume_ratio_floor.1",
+      "control": "Early Breakout",
+      "change": {
+        "volume_ratio_floor": 1.5
+      }
+    },
+    {
+      "id": "dec13.early_breakout.pullback_reacceleration.1",
+      "control": "Early Breakout",
+      "change": {
+        "pullback_reacceleration": true
+      }
+    },
+    {
+      "id": "dec13.consensus.2.gate0",
+      "control": "Strict Baseline",
+      "votes": [
+        "Regime Filtered",
+        "Whale Luna",
+        "Early Breakout"
+      ],
+      "min_votes": 2,
+      "require_risk_on": false
+    },
+    {
+      "id": "dec13.consensus.3.gate0",
+      "control": "Strict Baseline",
+      "votes": [
+        "Regime Filtered",
+        "Whale Luna",
+        "Early Breakout"
+      ],
+      "min_votes": 3,
+      "require_risk_on": false
+    },
+    {
+      "id": "dec13.consensus.2.gate1",
+      "control": "Strict Baseline",
+      "votes": [
+        "Regime Filtered",
+        "Whale Luna",
+        "Early Breakout"
+      ],
+      "min_votes": 2,
+      "require_risk_on": true
+    },
+    {
+      "id": "dec13.consensus.3.gate1",
+      "control": "Strict Baseline",
+      "votes": [
+        "Regime Filtered",
+        "Whale Luna",
+        "Early Breakout"
+      ],
+      "min_votes": 3,
+      "require_risk_on": true
+    }
+  ]
+}
