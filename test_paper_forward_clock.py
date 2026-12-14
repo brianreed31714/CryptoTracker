@@ -43,3 +43,28 @@ class ForwardClockTests(unittest.TestCase):
         self.assertRaises(ValueError, self.check, self.rows[:7] + rows[7:], later)
         mixed = [(book, 4, later) for book in MAIN_BOOKS]
         self.assertRaises(ValueError, self.check, self.rows[:7] + mixed[7:], later)
+
+    def test_midnight_belongs_to_new_day(self):
+        for day in (date(2026, 3, 8), self.day, date(2026, 12, 13)):
+            with self.subTest(day=day):
+                _, end = day_bounds(day)
+                next_day = day + timedelta(days=1)
+                self.assertEqual(day_bounds(next_day)[0], end)
+                before = (end - timedelta(microseconds=1)).isoformat()
+                midnight = end.isoformat()
+                closing = [(book, 7, before) for book in MAIN_BOOKS]
+                opening = [(book, 8, midnight) for book in MAIN_BOOKS]
+                prior = check_cycle(closing, observed_utc=before, day=day)
+                for wrong_rows, wrong_day in ((closing, day), (closing, next_day), (opening, day)):
+                    with self.assertRaises(ValueError):
+                        check_cycle(wrong_rows, observed_utc=midnight, day=wrong_day)
+                current = check_cycle(opening, observed_utc=midnight, day=next_day, previous=prior)
+                self.assertEqual(current, (8, end))
+                with self.assertRaises(ValueError):
+                    check_cycle(opening, observed_utc=midnight, day=next_day, previous=current)
+                later = (end + timedelta(seconds=1)).isoformat()
+                following = [(book, 9, later) for book in MAIN_BOOKS]
+                with self.assertRaises(ValueError):
+                    check_cycle(following, observed_utc=later, day=next_day, previous=prior)
+                self.assertEqual(check_cycle(following, observed_utc=later, day=next_day,
+                                             previous=current)[0], 9)
