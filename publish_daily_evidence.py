@@ -214,6 +214,17 @@ def _publication_phase(report_date: str, *, observed_utc: datetime) -> str:
     return "ELAPSED_PACIFIC_DAY_UNVERIFIED"
 
 
+def label_window_gaps(summary):
+    """Expose both daily comparisons while preserving the existing geometric gap."""
+    window = summary.get("trailing_seven_days")
+    if window is None:
+        return
+    for row in [window["portfolio"], *window["books"].values()]:
+        mean = row["mean_daily_pct"]
+        row["arithmetic_mean_daily_target_gap_pp"] = None if mean is None else 1.0 - mean
+        row["geometric_daily_target_gap_including_gaps_pp"] = row["target_gap_pp"]
+
+
 def publish_daily_evidence(report_date=None):
     if not _enabled():
         return {"status": "DISABLED"}
@@ -345,6 +356,7 @@ def publish_daily_evidence(report_date=None):
     main_books = publication_summary(
         PAPER_DIR, datetime.strptime(report_date, "%Y-%m-%d").date(), observed_utc,
     )
+    label_window_gaps(main_books)
     (destination / "main_book_equity.json").write_text(
         json.dumps(main_books, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8",
     )
