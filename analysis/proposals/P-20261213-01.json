@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261213-01",
+  "title": "Add a shadow outcome-completeness report",
+  "change_type": "RESEARCH",
+  "target": "Daily follow-up and missed-opportunity research reporting",
+  "current": "Follow-up metrics report no score bands or outcome horizons; missed-opportunity metrics report signal counts without outcome values; Luna outcomes are unlabeled.",
+  "proposed": "For SHADOW research only, report matched accepted and rejected candidate outcomes at fixed horizons, including MFE/MAE, net return where available, execution-cost observations, cohort counts, and missing-label rates. Break results out by entry path and Luna or smart-money cohort without changing eligibility or trade behavior.",
+  "evidence": [
+    "73,562 follow-up rows are present, but horizons_found is empty and score_bands is empty.",
+    "The missed-opportunity audit contains 46 usable rejected signals but supplies no outcome values in the daily metrics.",
+    "Luna has 7 reviewed rows and 0 labeled outcome rows; live trades and measured preflight round trips are also 0."
+  ],
+  "risk": "Incorrect token/time matching, survivorship bias, or incomplete quote coverage could misstate outcomes; keep the report non-voting and validate joins and missingness before interpreting results.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-13",
+  "created_at": "2026-12-14T17:07:22",
+  "updated_at": "2026-12-14T17:07:22",
+  "implementation": {},
+  "deployment": {}
+}

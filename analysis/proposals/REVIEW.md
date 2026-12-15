@@ -1,30 +1,30 @@
-# CryptoTracker Proposals — 2026-12-12
+# CryptoTracker Proposals — 2026-12-13
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261212-01 — Audit forward-outcome attribution before strategy changes
+## P-20261213-01 — Add a shadow outcome-completeness report
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `SURGE_FOLLOWUP outcome analysis (analysis-only; no runtime changes)`
-- **Current:** 72,744 follow-up rows are reported, but score_bands is empty and horizons_found is empty; path-level forward outcomes and MFE/MAE are unavailable.
-- **Proposed:** Run a deduplicated completeness and outcome analysis at available 30/60/120-minute horizons, grouped by NONE/NORMAL/EARLY_ACCEL and accepted/rejected status. Report sample sizes, medians, hit rates, MFE/MAE, and false-positive cost; make no trading or configuration change.
-- **Confidence:** LOW
+- **Target:** `Daily follow-up and missed-opportunity research reporting`
+- **Current:** Follow-up metrics report no score bands or outcome horizons; missed-opportunity metrics report signal counts without outcome values; Luna outcomes are unlabeled.
+- **Proposed:** For SHADOW research only, report matched accepted and rejected candidate outcomes at fixed horizons, including MFE/MAE, net return where available, execution-cost observations, cohort counts, and missing-label rates. Break results out by entry path and Luna or smart-money cohort without changing eligibility or trade behavior.
+- **Confidence:** MEDIUM
 - **Recommended mode:** SHADOW
-- **Risk:** Incomplete follow-up, duplicate token-time signals, or selection/survivorship effects could bias outcome and false-positive estimates; validate denominators and missingness before interpreting results.
+- **Risk:** Incorrect token/time matching, survivorship bias, or incomplete quote coverage could misstate outcomes; keep the report non-voting and validate joins and missingness before interpreting results.
 - **Evidence:**
-  - The follow-up summary reports 72,744 rows but no score bands and no horizons found.
-  - The missed-opportunity audit reports 46 usable rejected signals but provides no summarized outcome metrics.
-  - No live trades or live execution outcomes are available to independently assess entry or execution quality.
+  - 73,562 follow-up rows are present, but horizons_found is empty and score_bands is empty.
+  - The missed-opportunity audit contains 46 usable rejected signals but supplies no outcome values in the daily metrics.
+  - Luna has 7 reviewed rows and 0 labeled outcome rows; live trades and measured preflight round trips are also 0.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261212-01`
+`Approve P-20261213-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261212-01`
+`Decline P-20261213-01`
 
 ---
 
