@@ -321,6 +321,23 @@
       }
     },
     {
+      "id": "offline_report_scope",
+      "role": "library",
+      "entrypoint": "crypto_report_scope.py",
+      "managed_by": null,
+      "depends_on": [],
+      "deployment_component": null,
+      "script_pattern": null,
+      "source_files": [
+        "crypto_report_scope.py",
+        "research_appendix.py",
+        "test_crypto_report_scope.py"
+      ],
+      "health": {
+        "type": "not_applicable"
+      }
+    },
+    {
       "id": "runner_prototype",
       "role": "shadow_research_only",
       "entrypoint": "research/runner_sleeve.py",
