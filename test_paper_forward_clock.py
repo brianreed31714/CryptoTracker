@@ -1,10 +1,42 @@
+import hashlib
+import json
 import unittest
+from research.paper_forward_clock import verify_clock_bytes
 from datetime import date, timedelta
 
 from research.paper_forward_clock import MAIN_BOOKS, check_cycle, check_persisted_cycle, day_bounds, utc_stamp
 
 
 class ForwardClockTests(unittest.TestCase):
+    def test_persisted_chain_across_pacific_midnight(self):
+        def record(seq, stamp, prior):
+            return dict(runtime_sha256="a"*64, previous_sha256=prior, completed_utc=stamp,
+                        rows=[[name, seq, stamp] for name in MAIN_BOOKS])
+
+        def verify(doc, day, prev, *, raw=None, digest=None, runtime="a"*64):
+            if raw is None:
+                raw = json.dumps(doc).encode()
+            return verify_clock_bytes(raw, expected_sha256=digest or hashlib.sha256(raw).hexdigest(),
+                                      runtime_sha256=runtime, day=day, previous=prev,
+                                      persisted_utc=doc["completed_utc"], observed_utc=doc["completed_utc"])
+
+        first = record(0, "2026-12-16T07:59:59Z", None)
+        prior = verify(first, date(2026, 12, 15), None)
+        day = date(2026, 12, 16)
+        second = record(1, "2026-12-16T08:00:00Z", prior.digest)
+        self.assertEqual(verify(second, day, prior).sequence, 1)
+        for doc, prev, options in (
+                (second, prior, dict(digest="0"*64)),
+                (second, prior, dict(runtime="b"*64)),
+                (dict(second, runtime_sha256="b"*64), prior, dict(runtime="b"*64)),
+                (dict(second, previous_sha256="f"*64), prior, {}),
+                (second, None, {}),
+                (dict(second, previous_sha256=None), None, {}),
+                (dict(second, rows=second["rows"][:-1]), prior, {}),
+                (second, prior, dict(raw=b'{"rows":[],' + json.dumps(second).encode()[1:]))):
+            with self.assertRaises(ValueError):
+                verify(doc, day, prev, **options)
+
     def setUp(self):
         self.day = date(2026, 11, 1)
         self.rows = [(book, 4, "2026-11-01T08:00:00Z") for book in MAIN_BOOKS]

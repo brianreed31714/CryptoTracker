@@ -1,5 +1,8 @@
 """Prospective paper ledger clock checks only. No legacy conversion or activation."""
+import hashlib
+import json
 import re
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -64,3 +67,58 @@ def check_persisted_cycle(rows, *, day, completed_utc, persisted_utc, observed_u
     if not identity[1] <= completed <= persisted <= observed:
         raise ValueError("invalid cycle completion or persistence order")
     return identity
+
+
+@dataclass(frozen=True)
+class ClockReceipt:
+    sequence: int
+    started: datetime
+    digest: str
+    runtime_digest: str
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate clock field")
+        result[key] = value
+    return result
+
+
+def verify_clock_bytes(raw, *, expected_sha256, runtime_sha256, day, persisted_utc,
+                       observed_utc, previous):
+    """Verify a prospective clock record against independent receipts.
+
+    The caller must authenticate the digests, times and previous receipt.
+    None starts a new chain at sequence zero only. This does not attest the
+    process or validate accounting, inventory or liquidation quotes.
+    """
+    if not isinstance(raw, bytes) or hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("stored clock digest mismatch")
+    record = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+    fields = {"runtime_sha256", "previous_sha256", "completed_utc", "rows"}
+    if not isinstance(record, dict) or set(record) != fields:
+        raise ValueError("invalid clock record")
+    if (not isinstance(runtime_sha256, str) or not re.fullmatch("[0-9a-f]{64}", runtime_sha256)
+            or record["runtime_sha256"] != runtime_sha256):
+        raise ValueError("runtime identity mismatch")
+    prior = None
+    if previous is not None:
+        if (not isinstance(previous, ClockReceipt) or previous.runtime_digest != runtime_sha256
+                or previous.digest != record["previous_sha256"]):
+            raise ValueError("broken clock chain")
+        prior = previous.sequence, previous.started
+    elif record["previous_sha256"] is not None:
+        raise ValueError("missing previous receipt")
+    rows = record["rows"]
+    if not isinstance(rows, list) or any(
+            not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], str)
+            for row in rows):
+        raise ValueError("invalid clock rows")
+    sequence, started = check_persisted_cycle(
+        rows, day=day, completed_utc=record["completed_utc"], persisted_utc=persisted_utc,
+        observed_utc=observed_utc, previous=prior)
+    if previous is None and sequence != 0:
+        raise ValueError("missing chain origin")
+    return ClockReceipt(sequence, started, expected_sha256, runtime_sha256)
