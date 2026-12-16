@@ -25,7 +25,7 @@ jobs:
       - name: Install Smart Money test dependency
         run: python -m pip install requests python-dotenv
       - name: Check offline follow-up coverage
-        run: python -B -m unittest analysis.test_cryp7_followups
+        run: python -B -m unittest analysis.test_cryp7_followups analysis.test_cryp7_funnel
       - name: Validate credit-safe Smart Money observer
         run: |
           python -m py_compile SmartMoneyMonitor/solana_public_rpc_v23.py
