@@ -1,5 +1,5 @@
 import unittest
-from analysis.cryp7_followups import audit
+from analysis.cryp7_followups import audit, holder_timing
 
 
 class Coverage(unittest.TestCase):
@@ -14,6 +14,21 @@ class Coverage(unittest.TestCase):
         self.assertEqual(result["horizons"][30]["valid"], 1)
         self.assertEqual(result["horizons"][60]["unavailable"], 1)
         self.assertIsNone(result["executable_outcomes"])
+
+    def test_holder_age_is_separate_from_price_coverage(self):
+        for stamp, expected in [
+            ("2026-12-10T08:00:00Z", (False, False)),
+            ("2026-12-10T08:00:01Z", (True, False)),
+            ("2026-12-10T02:31:00Z", (False, False)),
+            ("2026-12-10T02:30:59Z", (False, True)),
+            ("2026-12-10T08:31:01Z", None),
+            ("2026-12-10T08:00:00", None),
+        ]:
+            row = dict(self.sample, sample_holder_observed_at=stamp)
+            self.assertEqual(holder_timing(row), expected)
+            result = audit(self.cohort, [self.signal, row])["horizons"][30]
+            self.assertEqual(result["valid"], 1)
+            self.assertEqual(result["holder_assuming_pacific"]["unknown"], int(expected is None))
 
     def test_fail_closed(self):
         for field, value in (("sample_status","MISSED"), ("return_pct","NaN"),

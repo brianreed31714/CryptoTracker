@@ -20,6 +20,26 @@ independence. The matched row SHA-256 was
 It covers matching CSV dictionaries in file order serialized as compact
 sorted-key JSON, including other horizons.
 
+## Holder observation timing
+
+For this December window only, interpreting naive signal and log labels as
+Pacific time (UTC−8) yields the counts below. The offset is an assumption.
+Only explicitly UTC holder timestamps at or before logging are compared.
+
+| Horizon in minutes | After signal | Over six hours old at logging | Unknown |
+|---|---:|---:|---:|
+| 30 | 9 | 6 | 0 |
+| 60 | 14 | 8 | 0 |
+| 120 | 21 | 20 | 0 |
+
+Each row covers the same 242 registrations. Later holder data cannot be used
+as a signal-time feature. Even an earlier timestamp does not establish when
+the producer received the information. Six hours is a comparison point,
+not evidence of the loaded cache policy. Holder age is independent of price
+coverage and does not measure RPC success.
+
+## Price coverage
+
 | Horizon in minutes | Valid samples / registered | Recorded elapsed minutes |
 |---|---|---|
 | 30 | 242 / 242 | 30.012–33.925 |

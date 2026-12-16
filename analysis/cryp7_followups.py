@@ -6,7 +6,7 @@ import io
 import json
 import subprocess
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -44,6 +44,26 @@ def usable(row, signal, horizon):
         return False
 
 
+def holder_timing(row):
+    """Diagnostic only. The pinned December window assumes Pacific UTC-8."""
+    try:
+        signal = datetime.fromisoformat(row["signal_time"])
+        logged = datetime.fromisoformat(row["logged_at"])
+        holder = datetime.fromisoformat(row["sample_holder_observed_at"])
+        if holder.utcoffset() != timedelta(0):
+            return None
+        if any(t.tzinfo is not None or (t.year, t.month) != (2026, 12) for t in (signal, logged)):
+            return None
+        pacific = timezone(timedelta(hours=-8))
+        signal = signal.replace(tzinfo=pacific)
+        logged = logged.replace(tzinfo=pacific)
+        if holder > logged or logged < signal:
+            return None
+        return holder > signal, logged - holder > timedelta(hours=6)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def audit(cohort, records):
     cohort = list(cohort)
     keys = set(cohort)
@@ -68,11 +88,19 @@ def audit(cohort, records):
         clusters.add((k[1], t.replace(minute=0, second=0, microsecond=0)))
     for h in HORIZONS:
         valid = []
+        timings = []
         for k in keys:
             matches = samples[k, str(h)]
             if len(signals[k]) == len(matches) == 1 and usable(matches[0], signals[k][0], h):
                 valid.append(Decimal(matches[0]["actual_elapsed_minutes"]))
+                timing = holder_timing(matches[0])
+                if timing is not None:
+                    timings.append(timing)
         counts[h] = dict(valid=len(valid), unavailable=len(keys)-len(valid),
+                         holder_assuming_pacific=dict(
+                             unknown=len(keys)-len(timings),
+                             after_signal=sum(t[0] for t in timings),
+                             older_than_six_hours_at_log=sum(t[1] for t in timings)),
                          elapsed_minutes=[str(min(valid)), str(max(valid))] if valid else None)
     digest = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode())
     return dict(registered=len(keys), distinct_mints=len({k[1] for k in keys}),
