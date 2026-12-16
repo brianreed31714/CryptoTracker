@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261214-01",
+  "title": "Reconcile forward-outcome coverage before signal judgments",
+  "change_type": "RESEARCH",
+  "target": "Daily follow-up and missed-opportunity outcome reporting",
+  "current": "74,265 follow-up rows with no reported horizons or score bands; 46 usable rejected signals without reported outcome distribution",
+  "proposed": "Conduct an analysis-only completeness and join audit for 30-, 60-, and 120-minute outcomes, including denominators, MFE/MAE, and rejected-signal labels; make no entry-rule change until coverage is verified",
+  "evidence": [
+    "The reported follow-up horizons_found and score_bands are empty.",
+    "The missed-opportunity audit reports 46 usable rejected signals but no later-outcome rates or MFE/MAE.",
+    "Live trade and preflight metrics provide no alternative realized evidence for entry quality."
+  ],
+  "risk": "Incorrect token/time joins, missing outcomes, or survivorship bias could make the resulting hit rates and false-positive costs misleading.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-14",
+  "created_at": "2026-12-15T17:07:24",
+  "updated_at": "2026-12-15T17:07:24",
+  "implementation": {},
+  "deployment": {}
+}
