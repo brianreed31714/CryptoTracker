@@ -111,6 +111,21 @@ def main():
 
     status = run("git", "diff", "--cached", "--name-only").stdout.strip()
     if not status:
+        # The following evidence step could otherwise push an unreviewed ancestor.
+        import os
+        if run("git", "branch", "--show-current").stdout.strip() != "main":
+            raise RuntimeError("Proposal publication requires main")
+        head = run("git", "rev-parse", "HEAD").stdout.strip()
+        try:
+            remote = subprocess.run(
+                ["git", "ls-remote", "--exit-code", "origin", "refs/heads/main"],
+                cwd=ROOT, text=True, capture_output=True, timeout=25,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "Never"},
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise RuntimeError("Cannot verify remote main before evidence publication") from None
+        if remote.returncode or not head or remote.stdout.split() != [head, "refs/heads/main"]:
+            raise RuntimeError("Unconfirmed main alignment. Stop before evidence publication")
         print("No proposal changes to push.")
         return
 

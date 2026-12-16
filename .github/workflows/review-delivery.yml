@@ -2,6 +2,8 @@ name: EOD review delivery regression
 on:
   pull_request:
     paths:
+      - sync_proposals_to_git.py
+      - test_publication_confirmation.py
       - daily_model_review.py
       - review_delivery.py
       - run_daily_model_review.bat
@@ -11,6 +13,8 @@ on:
   push:
     branches: [main]
     paths:
+      - sync_proposals_to_git.py
+      - test_publication_confirmation.py
       - daily_model_review.py
       - review_delivery.py
       - run_daily_model_review.bat
@@ -34,4 +38,5 @@ jobs:
           python-version: '3.11'
       - run: python -m pip install tzdata
       - run: python -m unittest -v test_review_delivery
+      - run: python -m unittest -v test_publication_confirmation
       - run: python -m py_compile daily_model_review.py review_delivery.py
