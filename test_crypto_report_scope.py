@@ -24,7 +24,7 @@ class ReportBoundary(unittest.TestCase):
         ids = list(MODELS) + ["strategy16"] + [row["id"] for row in entries]
         self.assertEqual(len(ids), 58)
         self.assertEqual(len(set(ids)), 58)
-        outputs = [study_table(self.facts, html) for html in (True, False)]
+        outputs = self.rendered()
         check_crypto_outputs(self.facts, *outputs)
         for output in outputs:
             for row in entries:
@@ -33,6 +33,26 @@ class ReportBoundary(unittest.TestCase):
         sample["spots"][0] = sample["spots"][1]
         with self.assertRaises(ValueError):
             check_crypto_outputs(self.facts, *outputs)
+
+    def rendered(self):
+        shadow = "Strategy 16 — Fixed Consensus Shadow"
+        body = "".join(f"<h3>{m}</h3>" for m in MODELS) + f"<h2>{shadow}</h2>"
+        md = "".join(f"### {m}\n" for m in (*MODELS, shadow))
+        return body + study_table(self.facts, True), md + study_table(self.facts, False)
+
+    def test_rendered_roster_is_required_in_each_format(self):
+        body, md = self.rendered()
+        spot = self.facts["research_snapshot"]["spots"][0]["id"]
+        for i, original in enumerate((body, md)):
+            for bad in ("", original.replace(MODELS[0], MODELS[1], 1),
+                        original.replace("Strategy 16", "Missing", 1),
+                        original.replace(spot, "other", 1),
+                        original.replace("No enrollment", "Enrolled", 1),
+                        original + (f"<tr><td>{spot}</td></tr>" if not i else f"\n| {spot} |")):
+                outputs = [body, md]
+                outputs[i] = bad
+                with self.subTest(format=i), self.assertRaises(ValueError):
+                    check_crypto_outputs(self.facts, *outputs)
 
     def test_cross_project_and_ambiguous_assets(self):
         for field, value in (("project", "StockTracker"), ("asset_class", "ETF"),

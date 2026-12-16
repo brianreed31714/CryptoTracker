@@ -60,3 +60,30 @@ def check_crypto_outputs(facts,body,markdown):
   if any(re.search(r"(?i)(?<![a-z0-9])(?:stocktracker|zpta|wmt|xon|xom|etfs?)(?![a-z0-9])",candidate)
          for candidate in (plain,re.sub(r"<[^>]+>","",plain),re.sub(r"<[^>]+>"," ",plain))):
    raise ValueError("Non-crypto report content")
+ # Collection and analysis use two empty strings before rendering.
+ if body or markdown:
+  check_rendered_roster(facts,body,markdown)
+
+
+def check_rendered_roster(facts, body, markdown):
+ """Check canonical report sections separately from comparative table references."""
+ import re
+ from collections import Counter
+ from research_appendix import study_table
+ shadow = "Strategy 16 — Fixed Consensus Shadow"
+ expected = Counter((*MODELS, shadow))
+ sample = facts["research_snapshot"]
+ studies = [row["id"] for row in sample["spots"] + sample["designs"]]
+ for rendered, is_html in ((body, True), (markdown, False)):
+  if is_html:
+   headings = re.findall(r"<h[23]>([^<]*)</h[23]>", rendered)
+   first_cells = re.findall(r"<tr><td>([^<]*)</td>", rendered)
+  else:
+   headings = re.findall(r"^### (.+)$", rendered, re.M)
+   first_cells = re.findall(r"^\| ([^|\n]+) \|", rendered, re.M)
+  if Counter(h for h in headings if h in expected) != expected:
+   raise ValueError("Missing or duplicate strategy section")
+  if any(first_cells.count(name) != 1 for name in studies):
+   raise ValueError("Missing or duplicate research row")
+  if rendered.count(study_table(facts, is_html)) != 1:
+   raise ValueError("Research appendix differs from report facts")
