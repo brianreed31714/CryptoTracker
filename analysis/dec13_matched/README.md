@@ -1,5 +1,19 @@
 # December 9 paper ledger cutoff
 
+## Private source verification
+
+Run `python -B analysis/dec13_matched/verify_source.py PATH_TO_PAPER_RESEARCH`
+from a full checkout with the original private CSVs available separately.
+The verifier reads only and prints aggregate counts. Through December 9 it
+matches BUY and ENTER multiplicities, checks each terminal sale against its
+entry, reconstructs the timestamp and mint ranks, and compares every frozen
+field including publication membership. Four entries have no terminal sale
+at cutoff. Partial sales are outside this projection.
+
+Matching the current files establishes consistency with the freeze. It cannot
+prove original collection completeness, clock accuracy, process identity or
+the absence of changes that leave the projection unchanged.
+
 Run `python -B analysis/dec13_matched/replay.py` from the repository root. Python 3.11 standard library only. The input is an LF-delimited ASCII CSV with SHA-256 `10a6ebabfdabb967c30d99cfac1472f13e47555571538c97b7e38c2ed7c5c219`.
 
 The Dec 13 archived paper ledger supplied 4,546 terminal sales through Dec 9 inclusive, including legacy winners. Each published flag matches a sale across 62 local daily exports by book, exact exit time, entry time, mint and decimal P&L. All 3,798 exported rows matched uniquely. The other 748 are retained. This extract supports downstream replay. Independent certification of private source completeness requires the original inputs.
