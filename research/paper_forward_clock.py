@@ -75,6 +75,9 @@ class ClockReceipt:
     started: datetime
     digest: str
     runtime_digest: str
+    completed: datetime
+    persisted: datetime
+    observed: datetime
 
 
 def _unique_fields(pairs):
@@ -121,4 +124,12 @@ def verify_clock_bytes(raw, *, expected_sha256, runtime_sha256, day, persisted_u
         observed_utc=observed_utc, previous=prior)
     if previous is None and sequence != 0:
         raise ValueError("missing chain origin")
-    return ClockReceipt(sequence, started, expected_sha256, runtime_sha256)
+    receipt = ClockReceipt(sequence, started, expected_sha256, runtime_sha256,
+                           utc_stamp(record["completed_utc"]), utc_stamp(persisted_utc),
+                           utc_stamp(observed_utc))
+    # A valid hash link alone cannot establish chronological receipt order.
+    if previous is not None and (receipt.completed < previous.completed
+                                 or receipt.persisted < previous.persisted
+                                 or receipt.observed < previous.observed):
+        raise ValueError("clock receipt time regression")
+    return receipt

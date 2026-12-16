@@ -8,6 +8,24 @@ from research.paper_forward_clock import MAIN_BOOKS, check_cycle, check_persiste
 
 
 class ForwardClockTests(unittest.TestCase):
+    def test_linked_receipts_cannot_move_backwards(self):
+        def verify(seq, prior, completed, persisted, observed):
+            def label(seconds):
+                return f"2026-12-15T09:00:{seconds:02d}Z"
+            raw = json.dumps(dict(runtime_sha256="a"*64,
+                                  previous_sha256=prior.digest if prior else None,
+                                  completed_utc=label(completed),
+                                  rows=[[name, seq, label(seq)] for name in MAIN_BOOKS])).encode()
+            return verify_clock_bytes(raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                                      runtime_sha256="a"*64, day=date(2026, 12, 15), previous=prior,
+                                      persisted_utc=label(persisted), observed_utc=label(observed))
+
+        first = verify(0, None, 10, 20, 30)
+        for times in ((9, 21, 31), (11, 19, 31), (11, 21, 29)):
+            with self.subTest(times=times), self.assertRaisesRegex(ValueError, "receipt time regression"):
+                verify(1, first, *times)
+        self.assertEqual(verify(1, first, 11, 21, 31).sequence, 1)
+
     def test_persisted_chain_across_pacific_midnight(self):
         def record(seq, stamp, prior):
             return dict(runtime_sha256="a"*64, previous_sha256=prior, completed_utc=stamp,
