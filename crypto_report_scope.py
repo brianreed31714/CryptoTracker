@@ -19,7 +19,7 @@ def check_crypto_row(row,trade=False):
    raise ValueError("Invalid mint encoding")
 
 def crypto_ledger(source,name):
- if name not in {"paper_trades.csv","model_equity.csv"}:
+ if name not in {"paper_trades.csv","model_equity.csv","model_decisions.csv"}:
   raise ValueError("Unexpected crypto ledger")
  expected=Path(source).resolve(strict=True)/"CryptoTracker"/"data"/"paper_research"/name
  if expected.resolve(strict=True)!=expected or not expected.is_file():
