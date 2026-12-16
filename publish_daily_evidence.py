@@ -184,6 +184,16 @@ def _extract_stop_input(source, destination, report_date):
         "rows": len(rows),
         "focus_rows": {m: sum(r["model"] == m for r in rows) for m in STOP_PCT},
     }
+    # Preserve the receipt bytes on both Git add and checkout. Scope these
+    # rules to this day's raw directory, leaving older evidence untouched.
+    attributes = destination.parent / ".gitattributes"
+    rules = b"/model_equity.csv -text\n/paper_trades.csv -text\n"
+    try:
+        with attributes.open("xb") as stream:
+            stream.write(rules)
+    except FileExistsError:
+        if attributes.read_bytes().replace(b"\r\n", b"\n") != rules:
+            raise ValueError("Conflicting stop extract Git attributes")
     destination.write_bytes(payload)
     return receipt
 
