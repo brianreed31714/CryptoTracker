@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-from research.paper_forward_clock import MAIN_BOOKS, check_cycle, day_bounds, utc_stamp
+from research.paper_forward_clock import MAIN_BOOKS, check_cycle, check_persisted_cycle, day_bounds, utc_stamp
 
 
 class ForwardClockTests(unittest.TestCase):
@@ -16,6 +16,24 @@ class ForwardClockTests(unittest.TestCase):
         for day, hours in [(self.day, 25), (date(2026, 3, 8), 23), (date(2026, 12, 13), 24)]:
             start, stop = day_bounds(day)
             self.assertEqual(stop - start, timedelta(hours=hours))
+
+    def test_persistence_does_not_refresh_old_cycle(self):
+        args = dict(day=self.day, completed_utc="2026-11-01T08:01:40Z",
+                    persisted_utc="2026-11-01T08:02:00Z", observed_utc="2026-11-01T08:02:00Z")
+        self.assertEqual(check_persisted_cycle(self.rows, **args), self.check(self.rows))
+        for changes in (
+            dict(completed_utc="2026-11-01T07:59:59Z"),
+            dict(persisted_utc="2026-11-01T08:01:39Z"),
+            dict(persisted_utc="2026-11-01T08:02:01Z"),
+            dict(completed_utc="2026-11-01T08:01:40"),
+            dict(persisted_utc="2026-11-01T01:02:00-07:00"),
+            dict(observed_utc="2026-11-01T08:02:00.000001Z"),
+            dict(previous=(2, utc_stamp("2026-11-01T07:59:59Z"))),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check_persisted_cycle(self.rows, **{**args, **changes})
+        with self.assertRaises(ValueError):
+            check_persisted_cycle(self.rows[:-1], **args)
 
     def test_utc_only(self):
         for label in ["2026-11-01T01:00:00", "2026-03-08T02:30:00", "2026-11-01",

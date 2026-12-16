@@ -49,3 +49,18 @@ def check_cycle(rows, *, observed_utc, day, previous=None):
         if sequence != prior_sequence + 1 or stamp <= prior_stamp:
             raise ValueError("sequence gap or clock regression")
     return identity
+
+
+def check_persisted_cycle(rows, *, day, completed_utc, persisted_utc, observed_utc, previous=None):
+    """Check timing only. Row labels must be authentic UTC cycle starts.
+
+    Completion and persistence cannot refresh an old observation. Callers must
+    verify the producer, stored bytes and quote provenance separately.
+    """
+    completed = utc_stamp(completed_utc)
+    persisted = utc_stamp(persisted_utc)
+    observed = utc_stamp(observed_utc)
+    identity = check_cycle(rows, day=day, observed_utc=observed_utc, previous=previous)
+    if not identity[1] <= completed <= persisted <= observed:
+        raise ValueError("invalid cycle completion or persistence order")
+    return identity
