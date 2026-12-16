@@ -146,7 +146,7 @@ def daily_history(day, model, records, events, length=30, *, combined=None):
             except (TypeError, ValueError, KeyError):
                 return False
         valid = usable(start, cutoff - timedelta(days=1)) and usable(end, cutoff)
-        result.append(dict(date=str(date), observed=observed_events(
+        result.append(dict(date=str(date), coverage="OBSERVED_ONLY", observed=observed_events(
             start, end, rows, combined=combined if offset == 0 else None) if valid else None))
     return result
 
@@ -158,11 +158,11 @@ def book_volume(models, roster, combined):
     if not all(rows) or not all(m.get("reconciled") for m in models):
         return None
     counts = {k: sum(row[k] for row in rows) for k in ("buys", "final_sells", "partial_sells")}
-    return dict(counts, mints=len({mint for mint, _ in combined}), entry_groups=len(combined))
+    return dict(counts, coverage="OBSERVED_ONLY", mints=len({mint for mint, _ in combined}), entry_groups=len(combined))
 
 
 def book_summary(row):
-    prefix = "Main 15 paper events across report intervals. "
+    prefix = "Main 15 observed paper events. Missing buys or partial sales may go undetected. "
     if row is None:
         return prefix + "N/A due to incomplete or unreconciled observations."
     return prefix + ("{buys} buys, {final_sells} final sells, {partial_sells} partial sells across "
@@ -173,6 +173,7 @@ def volume_summary(history):
     if not history:
         return "Paper event counts unavailable."
     parts = ["Recorded paper events between 16:00 samples (source timezone unverified, no real fills)."]
+    parts.append("Observed counts only. Final sale reconciliation cannot establish buy or partial sale completeness.")
     today = history[0]["observed"]
     parts.append(("Buys {buys}, final sells {final_sells}, partial sells {partial_sells}, "
                   "distinct mints {mints}, mint/entry-time groups {entry_groups}.").format(**today)

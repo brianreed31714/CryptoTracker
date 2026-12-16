@@ -72,7 +72,7 @@ class Volume(unittest.TestCase):
                                   [dict(self.sale,model=name)], combined=groups)
             models.append(dict(model=name, reconciled=True, paper_volume=[dict(observed=row)]))
         self.assertEqual(book_volume(models, ("a","b"), groups),
-                         dict(buys=0, final_sells=2, partial_sells=0, mints=1, entry_groups=1))
+                         dict(buys=0, final_sells=2, partial_sells=0, mints=1, entry_groups=1, coverage="OBSERVED_ONLY"))
         models[0]["reconciled"] = False
         self.assertIsNone(book_volume(models, ("a","b"), groups))
 
@@ -84,6 +84,18 @@ class Volume(unittest.TestCase):
         self.assertTrue(all(r["observed"] is None for r in rows[1:]))
         self.assertIn("N/A (1/7 intervals available)", volume_summary(rows))
         self.assertIn("N/A (1/30 intervals available)", volume_summary(rows))
+
+    def test_missing_buy_or_partial_can_preserve_final_count(self):
+        records = {(r["timestamp"][:10], "a"): r for r in (self.a, self.b)}
+        buy = dict(self.sale, action="BUY", timestamp=self.sale["entry_time"])
+        partial = dict(self.sale, action="PARTIAL_SELL", timestamp="2026-12-15T10:00:00")
+        for omitted, key in ((buy, "buys"), (partial, "partial_sells")):
+            events = [r for r in (buy, partial, self.sale) if r != omitted]
+            rows = daily_history(date(2026, 12, 15), "a", records, events)
+            self.assertEqual(rows[0]["observed"]["final_sells"], 1)
+            self.assertEqual(rows[0]["observed"][key], 0)
+            self.assertEqual(rows[0]["coverage"], "OBSERVED_ONLY")
+            self.assertIn("Observed counts only", volume_summary(rows))
 
     def test_cutoff_freshness_and_activity(self):
         for stamp, active, valid in [("15:50:00", True, True), ("15:49:59", True, False),
