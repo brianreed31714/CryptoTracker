@@ -39,10 +39,16 @@ def operator_readback(path):
     try:
         db.execute("BEGIN")
         rows = _manual_rows(db)
-        count = db.execute(
-            "SELECT count(*) FROM incidents WHERE status='OUTCOME_UNCERTAIN'"
-        ).fetchone()[0]
-        return dict(scope="LOCAL_ONLY", unresolved=count, manual_review=rows)
+        conflicts = {row["key"] for row in rows}
+        holds = []
+        for incident, attempt in db.execute(
+                "SELECT incident,attempt FROM incidents WHERE status='OUTCOME_UNCERTAIN' ORDER BY incident"):
+            if type(attempt) is not int or attempt < 1:
+                raise ValueError("Invalid held attempt")
+            key = sha256(incident.encode()).hexdigest()
+            holds.append(dict(key=key, attempt=attempt, status="OUTCOME_UNCERTAIN",
+                              action="MANUAL_REVIEW" if key in conflicts else "MANUAL_RECONCILIATION"))
+        return dict(scope="LOCAL_ONLY", unresolved=len(holds), holds=holds, manual_review=rows)
     finally:
         db.close()
 

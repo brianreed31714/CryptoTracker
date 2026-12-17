@@ -33,14 +33,33 @@ class Integration(unittest.TestCase):
         self.c.verify("A", 1, 2)
         self.c.reserve("private-other", 3)
         expected = self.c.manual_review()
+        ordinary = self.c._store.escalation_report(3)
         self.c.db.close()
         before = self.path.read_bytes()
         result = operator_readback(self.path)
-        self.assertEqual(result, dict(scope="LOCAL_ONLY", unresolved=1, manual_review=expected))
+        self.assertEqual(result, dict(scope="LOCAL_ONLY", unresolved=1, holds=ordinary, manual_review=expected))
         self.assertEqual(result["manual_review"][0]["status"], "CONFLICT")
         self.assertNotIn("private", str(result))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertIsNone(self.open().reserve("A", 900))
+
+    def test_multiple_holds_include_current_attempt_and_prior_conflict(self):
+        self.lookup.return_value = Evidence("A", 1, "REJECTED", "private")
+        self.assertTrue(self.c.verify("A", 1, 1))
+        self.assertEqual(self.c.reserve("A", 301), 2)
+        self.c.reserve("B", 302)
+        self.lookup.return_value = Evidence("A", 1, "ACCEPTED", "other")
+        self.assertEqual(self.c.verify("A", 1, 303).value, "CONFLICT")
+        snapshot = operator_readback(self.path)
+        self.assertEqual(snapshot["unresolved"], 2)
+        a, b = snapshot["holds"]
+        self.assertEqual((a["key"], a["attempt"], a["action"]),
+                         (snapshot["manual_review"][0]["key"], 2, "MANUAL_REVIEW"))
+        self.assertEqual(snapshot["manual_review"][0]["attempt"], 1)
+        self.assertEqual([b], self.c._store.escalation_report(304))
+        self.assertNotEqual(a["key"], b["key"])
+        self.assertIsNone(self.open().reserve("A", 900))
+        self.assertIsNone(self.open().reserve("B", 900))
 
     def test_missing_authority_or_malformed_receipt_keeps_hold(self):
         for receipt in (" secret", "secret\n", "secret\x00"):
