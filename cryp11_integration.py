@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
 import json
+from pathlib import Path
+import sqlite3
 from cryp11_alert_model import IncidentStore
 
 
@@ -25,6 +27,26 @@ class Evidence:
     receipt: str
 
 
+def _valid_receipt(value):
+    return (type(value) is str and bool(value) and value.isascii()
+            and value.isprintable() and value == value.strip())
+
+
+def operator_readback(path):
+    """Inspect committed holds without opening a writer or triggering a callback."""
+    uri = Path(path).resolve(strict=True).as_uri() + "?mode=ro"
+    db = sqlite3.connect(uri, uri=True)
+    try:
+        db.execute("BEGIN")
+        rows = _manual_rows(db)
+        count = db.execute(
+            "SELECT count(*) FROM incidents WHERE status='OUTCOME_UNCERTAIN'"
+        ).fetchone()[0]
+        return dict(scope="LOCAL_ONLY", unresolved=count, manual_review=rows)
+    finally:
+        db.close()
+
+
 class Coordinator:
     def __init__(self, path, authoritative_lookup):
         self._store = IncidentStore(path)
@@ -39,7 +61,7 @@ class Coordinator:
     def verify(self, incident, attempt, now):
         # Caller provides no outcome or receipt. Only the separately configured
         # read-only source can establish a definitive transport disposition.
-        if type(attempt) is not int or attempt < 1:
+        if not callable(self.lookup) or type(attempt) is not int or attempt < 1:
             return Verification.UNVERIFIED
         try:
             proof = self.lookup(incident, attempt)
@@ -48,20 +70,13 @@ class Coordinator:
         if (type(proof) is not Evidence or proof.incident != incident
                 or type(proof.attempt) is not int or proof.attempt != attempt
                 or proof.outcome not in ("ACCEPTED", "REJECTED")
-                or not isinstance(proof.receipt, str) or not proof.receipt.strip()):
+                or not _valid_receipt(proof.receipt)):
             return Verification.UNVERIFIED
         return Verification(self._store.reconcile(
             incident, attempt, proof.outcome, proof.receipt, now, classify=True))
 
     def manual_review(self):
-        return [dict(key=sha256(key.encode()).hexdigest(), attempt=attempt,
-                     current_attempt=current, current_status=status,
-                     status="CONFLICT" if known else "HISTORY_GAP", action="MANUAL_REVIEW", delivery="LOCAL_ONLY",
-                     operator="Compare authoritative receipts. Hold all retries.")
-                for key, attempt, current, status, known in self.db.execute(
-                    """SELECT c.incident,c.attempt,i.attempt,i.status,h.attempt FROM proof_conflicts c
-                       LEFT JOIN definitive_history h ON h.incident=c.incident AND h.attempt=c.attempt
-                       JOIN incidents i ON i.incident=c.incident ORDER BY c.incident,c.attempt""")]
+        return _manual_rows(self.db)
 
     def poll_callback(self, now, jira, attempts):
         dispositions = [self.verify(key, attempt, now).value for key, attempt in attempts]
@@ -103,6 +118,23 @@ class Coordinator:
         return pending + self.manual_review()
 
 
+def _manual_rows(db):
+    rows = []
+    for key, attempt, current, status, known in db.execute(
+            """SELECT c.incident,c.attempt,i.attempt,i.status,h.attempt FROM proof_conflicts c
+               LEFT JOIN definitive_history h ON h.incident=c.incident AND h.attempt=c.attempt
+               JOIN incidents i ON i.incident=c.incident ORDER BY c.incident,c.attempt"""):
+        if (type(attempt) is not int or type(current) is not int
+                or status not in ("OUTCOME_UNCERTAIN", "ACCEPTED", "REJECTED")):
+            raise ValueError("Invalid incident metadata")
+        rows.append(dict(key=sha256(key.encode()).hexdigest(), attempt=attempt,
+                         current_attempt=current, current_status=status,
+                         status="CONFLICT" if known else "HISTORY_GAP",
+                         action="MANUAL_REVIEW", delivery="LOCAL_ONLY",
+                         operator="Compare authoritative receipts. Hold all retries."))
+    return rows
+
+
 def legacy_plan(payload, lookup):
     """Produce a redacted preview only. No installed database or file writes."""
     coordinator = Coordinator(":memory:", lookup)
@@ -116,7 +148,7 @@ def legacy_plan(payload, lookup):
                 continue
             if (type(proof) is Evidence and proof.outcome == "ACCEPTED"
                     and proof.incident == key and type(proof.attempt) is int and proof.attempt == 1
-                    and isinstance(proof.receipt, str) and proof.receipt.strip()
+                    and _valid_receipt(proof.receipt)
                     and proof.receipt == records[key].get("receipt")):
                 coordinator._store.reconcile(key, 1, "ACCEPTED", proof.receipt, records[key]["attempt"])
         return dict(source_sha256=sha256(payload).hexdigest(), total=len(records),

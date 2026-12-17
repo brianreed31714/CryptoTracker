@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
-from cryp11_integration import Coordinator, Evidence, legacy_plan
+from cryp11_integration import Coordinator, Evidence, legacy_plan, operator_readback
 
 
 class Integration(unittest.TestCase):
@@ -21,6 +21,34 @@ class Integration(unittest.TestCase):
         owner = Coordinator(self.path, self.lookup)
         self.addCleanup(owner.db.close)
         return owner
+
+    def test_readback_is_local_redacted_and_non_mutating(self):
+        missing = self.path.with_name("missing.db")
+        with self.assertRaises(FileNotFoundError):
+            operator_readback(missing)
+        self.assertFalse(missing.exists())
+        self.lookup.side_effect = [Evidence("A", 1, "ACCEPTED", "private-one"),
+                                   Evidence("A", 1, "REJECTED", "private-two")]
+        self.c.verify("A", 1, 1)
+        self.c.verify("A", 1, 2)
+        self.c.reserve("private-other", 3)
+        expected = self.c.manual_review()
+        self.c.db.close()
+        before = self.path.read_bytes()
+        result = operator_readback(self.path)
+        self.assertEqual(result, dict(scope="LOCAL_ONLY", unresolved=1, manual_review=expected))
+        self.assertEqual(result["manual_review"][0]["status"], "CONFLICT")
+        self.assertNotIn("private", str(result))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertIsNone(self.open().reserve("A", 900))
+
+    def test_missing_authority_or_malformed_receipt_keeps_hold(self):
+        for receipt in (" secret", "secret\n", "secret\x00"):
+            self.lookup.return_value = Evidence("A", 1, "REJECTED", receipt)
+            self.assertEqual(self.c.verify("A", 1, 3).value, "UNVERIFIED")
+        self.c.lookup = None
+        self.assertEqual(self.c.verify("A", 1, 4).value, "UNVERIFIED")
+        self.assertIsNone(self.open().reserve("A", 900))
 
     def test_exact_authority_only(self):
         for proof in (None, "ACCEPTED", Evidence("B", 1, "ACCEPTED", "r"),
