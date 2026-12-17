@@ -80,6 +80,49 @@ class ClockReceipt:
     observed: datetime
 
 
+@dataclass(frozen=True)
+class SnapshotReceipt:
+    digest: str
+    clock: ClockReceipt
+
+
+def verify_snapshot_bytes(binding, *, expected_sha256, clock, state, ledger,
+                          runtime_sha256, day, observed_utc, previous):
+    """Offline companion v1. The caller supplies a trusted digest, observation
+    at quote completion, runtime identity and the last committed receipt.
+    Persist the returned head atomically before accepting another snapshot.
+    This binds bytes only. Accounting and quote validity need separate checks.
+    """
+    if not all(type(raw) is bytes and raw for raw in (binding, clock, state, ledger)):
+        raise ValueError("missing immutable snapshot bytes")
+    if hashlib.sha256(binding).hexdigest() != expected_sha256:
+        raise ValueError("snapshot digest mismatch")
+    doc = json.loads(binding.decode("utf-8"), object_pairs_hook=_unique_fields)
+    fields = {"version", "previous_snapshot_sha256", "clock_sha256", "state_sha256",
+              "ledger_sha256", "persisted_utc"}
+    if (type(doc) is not dict or set(doc) != fields or type(doc["version"]) is not int
+            or doc["version"] != 1):
+        raise ValueError("invalid snapshot format")
+    if previous is not None and type(previous) is not SnapshotReceipt:
+        raise ValueError("missing trusted snapshot head")
+    if doc["previous_snapshot_sha256"] != (previous.digest if previous else None):
+        raise ValueError("broken snapshot chain")
+    for name, raw in (("state", state), ("ledger", ledger)):
+        if hashlib.sha256(raw).hexdigest() != doc[name + "_sha256"]:
+            raise ValueError(name + " digest mismatch")
+    receipt = verify_clock_bytes(
+        clock, expected_sha256=doc["clock_sha256"], runtime_sha256=runtime_sha256,
+        day=day, persisted_utc=doc["persisted_utc"], observed_utc=observed_utc,
+        previous=previous.clock if previous else None)
+    snapshot = json.loads(state.decode("utf-8-sig"), object_pairs_hook=_unique_fields)
+    local = receipt.started.astimezone(PACIFIC).replace(tzinfo=None)
+    if (not isinstance(snapshot, dict) or snapshot.get("last_cycle_at") != local.isoformat()
+            or not isinstance(snapshot.get("models"), dict)
+            or set(snapshot["models"]) != set(MAIN_BOOKS)):
+        raise ValueError("snapshot cycle or book mismatch")
+    return SnapshotReceipt(expected_sha256, receipt)
+
+
 def _unique_fields(pairs):
     result = {}
     for key, value in pairs:

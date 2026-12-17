@@ -1,10 +1,64 @@
 import hashlib
 import json
 import unittest
-from research.paper_forward_clock import verify_clock_bytes
+from research.paper_forward_clock import verify_clock_bytes, verify_snapshot_bytes
 from datetime import date, timedelta
 
 from research.paper_forward_clock import MAIN_BOOKS, check_cycle, check_persisted_cycle, day_bounds, utc_stamp
+
+
+class SnapshotTests(unittest.TestCase):
+    def fixture(self, stamp="2026-12-18T07:59:30Z", local="2026-12-17T23:59:30",
+                previous=None, day=date(2026, 12, 17)):
+        runtime = "a" * 64
+        seq = previous.clock.sequence + 1 if previous else 0
+        clock = json.dumps(dict(runtime_sha256=runtime, completed_utc=stamp,
+                                previous_sha256=previous.clock.digest if previous else None,
+                                rows=[[name, seq, stamp] for name in MAIN_BOOKS])).encode()
+        state = json.dumps(dict(last_cycle_at=local, models=dict.fromkeys(MAIN_BOOKS, {}))).encode()
+        ledger = b"synthetic ledger"
+        binding = json.dumps(dict(version=1, persisted_utc=stamp,
+                                  previous_snapshot_sha256=previous.digest if previous else None,
+                                  clock_sha256=hashlib.sha256(clock).hexdigest(),
+                                  state_sha256=hashlib.sha256(state).hexdigest(),
+                                  ledger_sha256=hashlib.sha256(ledger).hexdigest())).encode()
+        return dict(binding=binding, expected_sha256=hashlib.sha256(binding).hexdigest(),
+                    clock=clock, state=state, ledger=ledger, runtime_sha256=runtime,
+                    day=day, observed_utc=stamp, previous=previous)
+
+    def test_swaps_replay_and_quote_crossing_midnight(self):
+        args = self.fixture()
+        first = verify_snapshot_bytes(**args)
+        for key in ("clock", "state", "ledger", "binding"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_snapshot_bytes(**{**args, key: args[key] + b" "})
+        with self.assertRaisesRegex(ValueError, "snapshot chain"):
+            verify_snapshot_bytes(**dict(args, previous=first))
+        with self.assertRaisesRegex(ValueError, "outside day"):
+            verify_snapshot_bytes(**dict(args, observed_utc="2026-12-18T08:00:00Z"))
+        with self.assertRaisesRegex(ValueError, "cycle or book"):
+            verify_snapshot_bytes(**self.fixture(local="2026-12-17T23:59:29"))
+        next_day = self.fixture("2026-12-18T08:00:00Z", "2026-12-18T00:00:00", first,
+                                date(2026, 12, 18))
+        self.assertEqual(verify_snapshot_bytes(**next_day).clock.sequence, 1)
+
+    def test_distinct_folds_same_wall_time(self):
+        day = date(2026, 11, 1)
+        wall = "2026-11-01T01:30:00"
+        first = verify_snapshot_bytes(**self.fixture("2026-11-01T08:30:00Z", wall, day=day))
+        second = verify_snapshot_bytes(**self.fixture("2026-11-01T09:30:00Z", wall, first, day))
+        self.assertEqual(second.clock.started - first.clock.started, timedelta(hours=1))
+        self.assertNotEqual(first.digest, second.digest)
+
+    def test_quote_expiry_and_unsupported_version(self):
+        args = self.fixture("2026-12-17T08:00:00Z", "2026-12-17T00:00:00")
+        verify_snapshot_bytes(**dict(args, observed_utc="2026-12-17T08:02:00Z"))
+        with self.assertRaisesRegex(ValueError, "stale"):
+            verify_snapshot_bytes(**dict(args, observed_utc="2026-12-17T08:02:00.000001Z"))
+        for version in (True, 2):
+            raw = json.dumps(dict(json.loads(args["binding"]), version=version)).encode()
+            with self.assertRaisesRegex(ValueError, "snapshot format"):
+                verify_snapshot_bytes(**dict(args, binding=raw, expected_sha256=hashlib.sha256(raw).hexdigest()))
 
 
 class ForwardClockTests(unittest.TestCase):
