@@ -8,7 +8,28 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-from publish_daily_evidence import _publication_phase, main
+from publish_daily_evidence import _publication_phase, label_window_gaps, main
+
+
+class TargetGapTests(unittest.TestCase):
+    def test_distinct_daily_metrics(self):
+        row = dict(mean_daily_pct=1.25, target_gap_pp=0.5, window_target_gap_pp=3.2)
+        window = dict(portfolio=row.copy(), books={"example": row.copy()})
+        label_window_gaps({"trailing_seven_days": window})
+        for item in (window["portfolio"], window["books"]["example"]):
+            self.assertEqual(item["arithmetic_mean_daily_target_gap_pp"], -0.25)
+            self.assertEqual(item["geometric_daily_target_gap_including_gaps_pp"], 0.5)
+            for key, value in row.items():
+                self.assertEqual(item[key], value)
+
+    def test_missing_returns_stay_unavailable(self):
+        summary = {"trailing_seven_days": None}
+        label_window_gaps(summary)
+        self.assertEqual(summary, {"trailing_seven_days": None})
+        row = dict(mean_daily_pct=None, target_gap_pp=None)
+        label_window_gaps({"trailing_seven_days": dict(portfolio=row, books={})})
+        self.assertIsNone(row["arithmetic_mean_daily_target_gap_pp"])
+        self.assertIsNone(row["geometric_daily_target_gap_including_gaps_pp"])
 
 
 class PublicationPhaseTests(unittest.TestCase):
