@@ -1,0 +1,135 @@
+"""Prospective paper ledger clock checks only. No legacy conversion or activation."""
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from research.paper_main_books import MAIN_BOOKS
+
+UTC = timezone.utc
+PACIFIC = ZoneInfo("America/Los_Angeles")
+STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)")
+
+
+def utc_stamp(label):
+    if not isinstance(label, str) or not STAMP.fullmatch(label):
+        raise ValueError("explicit UTC timestamp required")
+    return datetime.fromisoformat(label.replace("Z", "+00:00"))
+
+
+def day_bounds(day):
+    return tuple(datetime.combine(d, time.min, PACIFIC).astimezone(UTC)
+                 for d in (day, day + timedelta(days=1)))
+
+
+def check_cycle(rows, *, observed_utc, day, previous=None):
+    """Check a complete batch. Caller must independently authenticate source and clock."""
+    observed = utc_stamp(observed_utc)
+    lower, upper = day_bounds(day)
+    seen = set()
+    identity = None
+    for book, sequence, label in rows:
+        if book not in MAIN_BOOKS or book in seen:
+            raise ValueError("duplicate or unknown book")
+        if type(sequence) is not int or sequence < 0:
+            raise ValueError("invalid sequence")
+        current = (sequence, utc_stamp(label))
+        if identity is not None and identity != current:
+            raise ValueError("mixed cycles")
+        identity = current
+        seen.add(book)
+    if seen != set(MAIN_BOOKS):
+        raise ValueError("incomplete cycle")
+    sequence, stamp = identity
+    if not lower <= stamp <= observed < upper:
+        raise ValueError("future or outside day")
+    if observed - stamp > timedelta(seconds=120):
+        raise ValueError("stale cycle")
+    if previous is not None:
+        prior_sequence, prior_stamp = previous
+        if sequence != prior_sequence + 1 or stamp <= prior_stamp:
+            raise ValueError("sequence gap or clock regression")
+    return identity
+
+
+def check_persisted_cycle(rows, *, day, completed_utc, persisted_utc, observed_utc, previous=None):
+    """Check timing only. Row labels must be authentic UTC cycle starts.
+
+    Completion and persistence cannot refresh an old observation. Callers must
+    verify the producer, stored bytes and quote provenance separately.
+    """
+    completed = utc_stamp(completed_utc)
+    persisted = utc_stamp(persisted_utc)
+    observed = utc_stamp(observed_utc)
+    identity = check_cycle(rows, day=day, observed_utc=observed_utc, previous=previous)
+    if not identity[1] <= completed <= persisted <= observed:
+        raise ValueError("invalid cycle completion or persistence order")
+    return identity
+
+
+@dataclass(frozen=True)
+class ClockReceipt:
+    sequence: int
+    started: datetime
+    digest: str
+    runtime_digest: str
+    completed: datetime
+    persisted: datetime
+    observed: datetime
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate clock field")
+        result[key] = value
+    return result
+
+
+def verify_clock_bytes(raw, *, expected_sha256, runtime_sha256, day, persisted_utc,
+                       observed_utc, previous):
+    """Verify a prospective clock record against independent receipts.
+
+    The caller must authenticate the digests, times and previous receipt.
+    None starts a new chain at sequence zero only. This does not attest the
+    process or validate accounting, inventory or liquidation quotes.
+    """
+    if not isinstance(raw, bytes) or hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("stored clock digest mismatch")
+    record = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+    fields = {"runtime_sha256", "previous_sha256", "completed_utc", "rows"}
+    if not isinstance(record, dict) or set(record) != fields:
+        raise ValueError("invalid clock record")
+    if (not isinstance(runtime_sha256, str) or not re.fullmatch("[0-9a-f]{64}", runtime_sha256)
+            or record["runtime_sha256"] != runtime_sha256):
+        raise ValueError("runtime identity mismatch")
+    prior = None
+    if previous is not None:
+        if (not isinstance(previous, ClockReceipt) or previous.runtime_digest != runtime_sha256
+                or previous.digest != record["previous_sha256"]):
+            raise ValueError("broken clock chain")
+        prior = previous.sequence, previous.started
+    elif record["previous_sha256"] is not None:
+        raise ValueError("missing previous receipt")
+    rows = record["rows"]
+    if not isinstance(rows, list) or any(
+            not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], str)
+            for row in rows):
+        raise ValueError("invalid clock rows")
+    sequence, started = check_persisted_cycle(
+        rows, day=day, completed_utc=record["completed_utc"], persisted_utc=persisted_utc,
+        observed_utc=observed_utc, previous=prior)
+    if previous is None and sequence != 0:
+        raise ValueError("missing chain origin")
+    receipt = ClockReceipt(sequence, started, expected_sha256, runtime_sha256,
+                           utc_stamp(record["completed_utc"]), utc_stamp(persisted_utc),
+                           utc_stamp(observed_utc))
+    # A valid hash link alone cannot establish chronological receipt order.
+    if previous is not None and (receipt.completed < previous.completed
+                                 or receipt.persisted < previous.persisted
+                                 or receipt.observed < previous.observed):
+        raise ValueError("clock receipt time regression")
+    return receipt
