@@ -43,7 +43,8 @@ def validate_crypto_scope(facts):
  sample=facts.get("research_snapshot") or {}
  if sample.get("registry_commit")!=REGISTRY_COMMIT or sample.get("registry_blob")!=REGISTRY_BLOB:
   raise ValueError("Crypto registry identity mismatch")
- if any(row.get("enrolled") is not False or row.get("status")!="Design only"
+ if any(set(row)!={"id","control","status","enrolled"}
+        or row.get("enrolled") is not False or row.get("status")!="Design only"
         for row in sample.get("designs",[])):
   raise ValueError("Unexpected design lifecycle")
  if (sorted(x["model"] for x in facts["models"])!=sorted(MODELS)
@@ -76,11 +77,21 @@ def check_rendered_roster(facts, body, markdown):
  studies = [row["id"] for row in sample["spots"] + sample["designs"]]
  for rendered, is_html in ((body, True), (markdown, False)):
   if is_html:
+   balances = re.findall(
+    r"<table><tr><th>Strategy</th>(?:<th>Daily realized%</th><th>Daily\$</th>)?"
+    r"<th>Balance\$</th><th>From recorded seed</th></tr>(.*?)</table>", rendered, re.S)
+   rows = re.findall(r"<tr><td>([^<]*)</td>", balances[0]) if balances else []
    headings = re.findall(r"<h[23]>([^<]*)</h[23]>", rendered)
    first_cells = re.findall(r"<tr><td>([^<]*)</td>", rendered)
   else:
+   balances = re.findall(
+    r"^\| Strategy \| (?:Daily % \| Daily USD \| )?Balance USD \| From seed \|\n"
+    r"\|[-:|]+\n((?:\|[^\n]*(?:\n|$))+)", rendered, re.M)
+   rows = [line.split("|")[1].strip() for line in balances[0].splitlines()] if balances else []
    headings = re.findall(r"^### (.+)$", rendered, re.M)
    first_cells = re.findall(r"^\| ([^|\n]+) \|", rendered, re.M)
+  if len(balances) != 1 or Counter(rows) != Counter(MODELS):
+   raise ValueError("Missing or duplicate baseline balance row")
   if Counter(h for h in headings if h in expected) != expected:
    raise ValueError("Missing or duplicate strategy section")
   if any(first_cells.count(name) != 1 for name in studies):

@@ -38,7 +38,37 @@ class ReportBoundary(unittest.TestCase):
         shadow = "Strategy 16 — Fixed Consensus Shadow"
         body = "".join(f"<h3>{m}</h3>" for m in MODELS) + f"<h2>{shadow}</h2>"
         md = "".join(f"### {m}\n" for m in (*MODELS, shadow))
-        return body + study_table(self.facts, True), md + study_table(self.facts, False)
+        html_table = ("<table><tr><th>Strategy</th><th>Balance$</th><th>From recorded seed</th></tr>"
+                      + "".join(f"<tr><td>{m}</td><td>1</td><td>0%</td></tr>" for m in MODELS)
+                      + "</table>")
+        md_table = ("| Strategy | Balance USD | From seed |\n|---|---:|---:|\n"
+                    + "".join(f"| {m} | 1 | 0% |\n" for m in MODELS) + "\n")
+        return html_table + body + study_table(self.facts, True), md_table + md + study_table(self.facts, False)
+
+    def test_duplicate_or_missing_balance_with_intact_headings(self):
+        for index, row in enumerate(("<tr><td>anti_chase</td><td>1</td><td>0%</td></tr>",
+                                     "| anti_chase | 1 | 0% |\n")):
+            for count in (0, 2):
+                outputs = list(self.rendered())
+                outputs[index] = outputs[index].replace(row, row * count, 1)
+                with self.subTest(index=index, count=count), self.assertRaisesRegex(ValueError, "baseline"):
+                    check_crypto_outputs(self.facts, *outputs)
+
+    def test_history_is_separate_from_daily_balances(self):
+        body, md = self.rendered()
+        body = body.replace("<th>Balance$", "<th>Daily realized%</th><th>Daily$</th><th>Balance$")
+        body = body.replace("<td>1</td><td>0%</td>", "<td>0%</td><td>0</td><td>1</td><td>0%</td>")
+        md = md.replace("| Balance USD", "| Daily % | Daily USD | Balance USD")
+        md = md.replace("|---|---:|---:|", "|---|---:|---:|---:|---:|").replace("| 1 | 0% |", "| 0% | 0 | 1 | 0% |")
+        check_crypto_outputs(self.facts, body + "<table><tr><td>anti_chase</td></tr></table>",
+                             md + "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n| anti_chase | 1 | 2 |\n")
+
+    def test_fabricated_design_return_even_when_renderers_hide_it(self):
+        outputs = self.rendered()
+        self.facts["research_snapshot"]["designs"][0]["return_pct"] = 1.0
+        for pair in (("", ""), outputs):
+            with self.assertRaisesRegex(ValueError, "lifecycle"):
+                check_crypto_outputs(self.facts, *pair)
 
     def test_rendered_roster_is_required_in_each_format(self):
         body, md = self.rendered()
