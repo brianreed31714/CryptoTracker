@@ -2,13 +2,49 @@
 import unittest
 import json
 from hashlib import sha256
-from report_artifacts import frozen_manifest, verify_frozen_review
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest.mock import Mock
+from report_artifacts import claim, frozen_manifest, verify_frozen_review
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from crypto_report_scope import MODELS, check_crypto_outputs, check_crypto_row
 from research_appendix import research_snapshot, study_table
+
+
+def fixture_owner(root, lookup, **bundle):
+    """Disposable integration only. The injected reader models authenticated Jira."""
+    day = bundle["day"]
+    digest = sha256(frozen_manifest(**bundle)).hexdigest()
+
+    def review():
+        row = lookup("CRYP-5", day)
+        if (type(row) is not dict or row.get("issue") != "CRYP-5"
+                or row.get("reviewer") != "fixture-independent-account"
+                or row.get("date") != day or row.get("decision") != "APPROVE_FROZEN_CONTENT"
+                or row.get("manifest") != digest
+                or any(type(row.get(k)) is not str or not row[k].strip() for k in ("comment", "revision"))):
+            raise ValueError("No trusted disposition")
+        return row["comment"], row["revision"], row["manifest"]
+
+    def create_receipt(path, record):
+        with path.open("x", encoding="utf-8") as stream:
+            json.dump(record, stream)
+
+    pin = review()
+    approved = verify_frozen_review(**bundle, independently_reviewed_sha256=pin[2])
+    if review() != pin:
+        raise ValueError("Disposition changed before claim")
+    claim(root, day, dict(date=day, review=pin, manifest=digest), create_receipt)
+    files = [root / (day + suffix) for suffix in (".html", ".json", ".md")]
+    for path, raw in zip(files, approved):
+        with path.open("xb") as stream:
+            stream.write(raw)
+    if review() != pin or tuple(p.read_bytes() for p in files) != approved:
+        raise RuntimeError("Hold claimed date")
+    return approved
 
 
 class ReportBoundary(unittest.TestCase):
@@ -30,6 +66,79 @@ class ReportBoundary(unittest.TestCase):
         return dict(day=facts["date"], html=html, data=json.dumps(facts).encode(),
                     markdown=md.replace("\n", "\r\n").encode(), source_commit="c"*40,
                     assembly_sha256="d"*64)
+
+    def fixture_review(self, args):
+        return dict(issue="CRYP-5", date=args["day"], reviewer="fixture-independent-account",
+                    decision="APPROVE_FROZEN_CONTENT", comment="fixture", revision="1",
+                    manifest=sha256(frozen_manifest(**args)).hexdigest())
+
+    def test_before_claim_rejects_authorization_and_byte_drift(self):
+        args = self.frozen()
+        good = self.fixture_review(args)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for bad in (None, dict(good, issue="other"), dict(good, reviewer="Codex"),
+                        dict(good, decision="REVOKED"), dict(good, manifest="0"*64),
+                        dict(good, date="2026-12-14"), dict(good, revision="2")):
+                with self.assertRaises(ValueError):
+                    fixture_owner(root, Mock(side_effect=[good, bad]), **args)
+            for name in ("html", "data", "markdown"):
+                with self.assertRaises(ValueError):
+                    fixture_owner(root, Mock(return_value=good), **{**args, name: args[name] + b" "})
+            with self.assertRaises(TimeoutError):
+                fixture_owner(root, Mock(side_effect=TimeoutError), **args)
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_exact_bytes_one_owner_no_rerender(self):
+        args = self.frozen()
+        good = self.fixture_review(args)
+        barrier = Barrier(2, timeout=10)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def contender(_):
+                reads = 0
+
+                def lookup(key, day):
+                    nonlocal reads
+                    reads += 1
+                    if reads == 2:
+                        barrier.wait()
+                    return good
+
+                try:
+                    return fixture_owner(root, lookup, **args)
+                except (FileExistsError, RuntimeError) as exc:
+                    if not isinstance(exc, FileExistsError):
+                        self.assertIn("no takeover", str(exc))
+                    return None
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(contender, range(2)))
+            self.assertEqual(results.count(None), 1)
+            self.assertIn((args["html"], args["data"], args["markdown"]), results)
+
+    def test_post_claim_revocation_or_file_drift_preserves_hold(self):
+        args = self.frozen()
+        good = self.fixture_review(args)
+        for mode in ("revoked", "html", "json", "md"):
+            with self.subTest(mode=mode), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+
+                def lookup(key, day):
+                    if (root / (day + "-email-send.lock")).exists():
+                        if mode == "revoked":
+                            return dict(good, decision="REVOKED")
+                        (root / (day + "." + mode)).write_bytes(b"changed")
+                    return good
+
+                with self.assertRaises((ValueError, RuntimeError)):
+                    fixture_owner(root, lookup, **args)
+                before = {p: p.read_bytes() for p in root.iterdir()}
+                self.assertTrue((root / (args["day"] + "-email-send.lock")).exists())
+                with self.assertRaisesRegex(RuntimeError, "no takeover"):
+                    fixture_owner(root, Mock(return_value=good), **args)
+                self.assertEqual(before, {p: p.read_bytes() for p in root.iterdir()})
 
     def test_review_is_specific_to_frozen_content_and_provenance(self):
         args = self.frozen()
