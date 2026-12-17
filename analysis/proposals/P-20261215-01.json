@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261215-01",
+  "title": "Prospectively validate shadow cooldown variants",
+  "change_type": "RESEARCH",
+  "target": "paper_research cooldown comparison",
+  "current": "Shadow cooldown variants have approximately 29\u201333 completions each; xp_balanced_cd60 leads on reported average return and profit factor, but its median return is 0% and max drawdown is 33.0024%.",
+  "proposed": "Continue a prospective SHADOW-only comparison of cooldown 0/30/60/120 with other model settings held fixed; report independent token-level sample counts, net returns after costs, MFE/MAE, and drawdown before considering any setting change.",
+  "evidence": [
+    "xp_balanced_cd60: n=30, average net return 1.1765%, median 0%, profit factor 1.5879.",
+    "xp_balanced_cd0: n=33, average 1.0185%, median 0%, profit factor 1.4949; cd30: n=31, average 1.0141%, profit factor 1.4920; cd120: n=29, average 0.3643%, profit factor 1.1759.",
+    "No variant has 12 or more clearly independent observations established here, and cooldown-60's reported max drawdown is 33.0024%."
+  ],
+  "risk": "Overlapping or market-regime-correlated observations and multiple model comparisons may create a spurious apparent leader; drawdown may remain unacceptable despite positive average return.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-15",
+  "created_at": "2026-12-16T17:06:53",
+  "updated_at": "2026-12-16T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}

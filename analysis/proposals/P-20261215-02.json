@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261215-02",
+  "title": "Complete forward-outcome and rejection-cost coverage",
+  "change_type": "RESEARCH",
+  "target": "surge follow-up and missed-opportunity outcome audit",
+  "current": "The follow-up log contains 74,875 rows but reports no horizons found; the missed-opportunity audit lists 46 usable rejected signals without summarized forward outcomes.",
+  "proposed": "Audit signal-to-outcome joins and collect fixed-horizon 30/60/120-minute outcomes, including MFE, MAE, net return after estimated execution costs, and accepted/rejected status; use the resulting evidence before changing entry thresholds.",
+  "evidence": [
+    "The daily metrics report horizons_found as empty despite the large follow-up row count.",
+    "The missed-opportunity audit reports 53 signal rows and 46 usable rejected signals, but no rejection outcome or false-positive-cost summary.",
+    "No live trades occurred, so actual fill costs cannot currently validate the estimated cost measure."
+  ],
+  "risk": "Incorrect token/time joins, survivorship bias, or incomplete price sampling could produce misleading rejected-signal outcomes and encourage harmful threshold changes.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-15",
+  "created_at": "2026-12-16T17:06:53",
+  "updated_at": "2026-12-16T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}

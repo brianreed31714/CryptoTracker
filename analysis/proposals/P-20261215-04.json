@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261215-04",
+  "title": "Validate smart-money strength and scorecard evidence",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor campaign strength and wallet scorecard",
+  "current": "Campaign data has 30 rows across 18 unique campaigns, median strength 0, zero multi-wallet convergence, and an empty wallet scorecard; latest feed status is OK with 100% coverage.",
+  "proposed": "Audit campaign-strength and wallet-scorecard population, and compare validated campaign features with subsequent token outcomes in SHADOW before changing any smart-money signal weight.",
+  "evidence": [
+    "The campaign metrics report median strength 0 and no multi-wallet convergence.",
+    "The wallet scorecard contains zero rows.",
+    "Feed health also reports 2,430 failed wallet checks, although latest status is OK and latest coverage is 100%."
+  ],
+  "risk": "A metric or coverage artifact could be mistaken for genuine absence of smart-money activity; adding weight before validating it could increase false positives.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-15",
+  "created_at": "2026-12-16T17:06:53",
+  "updated_at": "2026-12-16T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}
