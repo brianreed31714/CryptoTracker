@@ -14,7 +14,7 @@ class ReportBoundary(unittest.TestCase):
             snapshot = research_snapshot(Path(tmp), "2026-12-15",
                                          datetime(2026, 12, 16, tzinfo=timezone.utc))
         self.facts = dict(project="CryptoTracker", asset_class="crypto", paper_only=True,
-                          models=[dict(model=name) for name in MODELS],
+                          models=[dict(model=name, daily_pct=None, pnl=None, balance=1, seed_pct=0) for name in MODELS],
                           strategy16={"status": "Awaiting first paper cycle"},
                           research_snapshot=snapshot)
 
@@ -39,27 +39,42 @@ class ReportBoundary(unittest.TestCase):
         body = "".join(f"<h3>{m}</h3>" for m in MODELS) + f"<h2>{shadow}</h2>"
         md = "".join(f"### {m}\n" for m in (*MODELS, shadow))
         html_table = ("<table><tr><th>Strategy</th><th>Balance$</th><th>From recorded seed</th></tr>"
-                      + "".join(f"<tr><td>{m}</td><td>1</td><td>0%</td></tr>" for m in MODELS)
+                      + "".join(f"<tr><td>{m}</td><td>1.0000</td><td>+0.000%</td></tr>" for m in MODELS)
                       + "</table>")
         md_table = ("| Strategy | Balance USD | From seed |\n|---|---:|---:|\n"
-                    + "".join(f"| {m} | 1 | 0% |\n" for m in MODELS) + "\n")
+                    + "".join(f"| {m} | 1.0000 | +0.000% |\n" for m in MODELS) + "\n")
         return html_table + body + study_table(self.facts, True), md_table + md + study_table(self.facts, False)
 
     def test_duplicate_or_missing_balance_with_intact_headings(self):
-        for index, row in enumerate(("<tr><td>anti_chase</td><td>1</td><td>0%</td></tr>",
-                                     "| anti_chase | 1 | 0% |\n")):
+        for index, row in enumerate(("<tr><td>anti_chase</td><td>1.0000</td><td>+0.000%</td></tr>",
+                                     "| anti_chase | 1.0000 | +0.000% |\n")):
             for count in (0, 2):
                 outputs = list(self.rendered())
                 outputs[index] = outputs[index].replace(row, row * count, 1)
                 with self.subTest(index=index, count=count), self.assertRaisesRegex(ValueError, "baseline"):
                     check_crypto_outputs(self.facts, *outputs)
 
+    def test_baseline_cell_must_match_facts(self):
+        body, md = self.rendered()
+        for index in range(2):
+            for original, changed in (("1.0000", "999999"), ("+0.000%", "+9.999%"),
+                                      ("1.0000", "—")):
+                outputs = [body, md]
+                outputs[index] = outputs[index].replace(original, changed, 1)
+                with self.assertRaisesRegex(ValueError, "baseline"):
+                    check_crypto_outputs(self.facts, *outputs)
+        self.facts["models"][0]["balance"] = None
+        with self.assertRaisesRegex(ValueError, "baseline"):
+            check_crypto_outputs(self.facts, body, md)
+
     def test_history_is_separate_from_daily_balances(self):
+        for row in self.facts["models"]:
+            row.update(daily_pct=0, pnl=0)
         body, md = self.rendered()
         body = body.replace("<th>Balance$", "<th>Daily realized%</th><th>Daily$</th><th>Balance$")
-        body = body.replace("<td>1</td><td>0%</td>", "<td>0%</td><td>0</td><td>1</td><td>0%</td>")
+        body = body.replace("<td>1.0000</td><td>+0.000%</td>", "<td>+0.000%</td><td>+0.0000</td><td>1.0000</td><td>+0.000%</td>")
         md = md.replace("| Balance USD", "| Daily % | Daily USD | Balance USD")
-        md = md.replace("|---|---:|---:|", "|---|---:|---:|---:|---:|").replace("| 1 | 0% |", "| 0% | 0 | 1 | 0% |")
+        md = md.replace("|---|---:|---:|", "|---|---:|---:|---:|---:|").replace("| 1.0000 | +0.000% |", "| +0.000% | +0.0000 | 1.0000 | +0.000% |")
         check_crypto_outputs(self.facts, body + "<table><tr><td>anti_chase</td></tr></table>",
                              md + "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n| anti_chase | 1 | 2 |\n")
 

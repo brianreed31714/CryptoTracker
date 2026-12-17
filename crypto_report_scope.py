@@ -66,6 +66,39 @@ def check_crypto_outputs(facts,body,markdown):
   check_rendered_roster(facts,body,markdown)
 
 
+def _baseline(models, is_html):
+ import math
+ def fmt(value, spec):
+  if value is None:
+   return "—"
+  if type(value) not in (float, int) or not math.isfinite(value):
+   raise ValueError("Invalid baseline metric")
+  return format(value, spec)
+ def pct(value):
+  return fmt(value, "+.3f") + ("%" if value is not None else "")
+ if any(not {"daily_pct", "balance", "pnl", "seed_pct"} <= row.keys() for row in models):
+  raise ValueError("Incomplete baseline facts")
+ daily = any(row["daily_pct"] is not None for row in models)
+ headers = ["Strategy"]
+ if daily:
+  headers += ["Daily realized%", "Daily$"] if is_html else ["Daily %", "Daily USD"]
+ headers += ["Balance$", "From recorded seed"] if is_html else ["Balance USD", "From seed"]
+ rows = []
+ for row in models:
+  cells = [row["model"]]
+  if daily:
+   cells += [pct(row["daily_pct"]), fmt(row["pnl"], "+.4f")]
+  rows.append(cells + [fmt(row["balance"], ".4f"), pct(row["seed_pct"])])
+ returns = {m["model"]: m["daily_pct"] if m["daily_pct"] is not None else -math.inf for m in models}
+ rows.sort(key=lambda cells: returns[cells[0]], reverse=True)
+ if is_html:
+  return ("<table><tr><th>" + "</th><th>".join(headers) + "</th></tr>"
+          + "".join("<tr><td>" + "</td><td>".join(row) + "</td></tr>" for row in rows)
+          + "</table>")
+ return ("| " + " | ".join(headers) + " |\n|---|" + "---:|" * (len(headers)-1) + "\n"
+         + "".join("| " + " | ".join(row) + " |\n" for row in rows))
+
+
 def check_rendered_roster(facts, body, markdown):
  """Check canonical report sections separately from comparative table references."""
  import re
@@ -90,8 +123,9 @@ def check_rendered_roster(facts, body, markdown):
    rows = [line.split("|")[1].strip() for line in balances[0].splitlines()] if balances else []
    headings = re.findall(r"^### (.+)$", rendered, re.M)
    first_cells = re.findall(r"^\| ([^|\n]+) \|", rendered, re.M)
-  if len(balances) != 1 or Counter(rows) != Counter(MODELS):
-   raise ValueError("Missing or duplicate baseline balance row")
+  if (len(balances) != 1 or Counter(rows) != Counter(MODELS)
+      or rendered.count(_baseline(facts["models"], is_html)) != 1):
+   raise ValueError("Missing, duplicate or inconsistent baseline balance row")
   if Counter(h for h in headings if h in expected) != expected:
    raise ValueError("Missing or duplicate strategy section")
   if any(first_cells.count(name) != 1 for name in studies):
