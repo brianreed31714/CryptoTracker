@@ -87,6 +87,14 @@ def validate_crypto_scope(facts):
  for period in facts.get("periods", []):
   if set(period["models"]) - set(MODELS):
    raise ValueError("Unexpected comparison model")
+  for values in period["models"].values():
+   import math
+   value = values["return_pct"]
+   if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+    raise ValueError("Invalid comparison return")
+   if (type(values["coverage"]) is not int or type(values["expected"]) is not int
+       or not 0 <= values["coverage"] <= values["expected"] or values["expected"] < 1):
+    raise ValueError("Invalid comparison coverage")
  def audit(value):
   if isinstance(value,dict):
    if any(str(k).casefold() in {"stock","stocks","stocktracker","zpta","etf","equities"} for k in value):
@@ -185,9 +193,27 @@ def _check_other_tables(facts, rendered, is_html, appendix):
             "<th>Change pp</th><th>Four-week endpoint</th><th>Positive/available weeks</th></tr>")
   before, sep, tail = remaining.partition(header)
   weekly, end, after = tail.partition("</table>")
-  row = r"<tr><td>([^<]*)</td>(?:<td>[^<]*</td>){5}</tr>"
-  if (not sep or not end or sorted(re.findall(row, weekly)) != sorted(MODELS)
-      or re.sub(row, "", weekly)):
+  import math
+  def metric(value, suffix="%"):
+   if value is None:
+    return "—"
+   if not math.isfinite(value):
+    raise ValueError("Nonfinite weekly metric")
+   return f"{value:+.3f}" + suffix
+  if ([p["period"] for p in weeks] != ["latest_week", "prior_week", "week_3", "week_4"]
+      or any(set(p["models"]) != set(MODELS) for p in weeks)):
+   raise ValueError("Invalid weekly periods")
+  expected = []
+  for model in sorted(facts["models"], key=lambda m: m["daily_pct"] if m["daily_pct"] is not None else -math.inf, reverse=True):
+   name = model["model"]
+   values = [p["models"][name]["return_pct"] for p in weeks]
+   available = [v for v in values if v is not None]
+   delta = None if None in values[:2] else values[0] - values[1]
+   endpoint = 100 * (math.prod(1 + v / 100 for v in available) - 1) if len(available) == 4 else None
+   cells = [name, metric(values[0]), metric(values[1]), metric(delta, ""), metric(endpoint),
+            f"{sum(v > 0 for v in available)}/{len(available)}"]
+   expected.append("<tr><td>" + "</td><td>".join(cells) + "</td></tr>")
+  if not sep or not end or weekly != "".join(expected):
    raise ValueError("Unexpected weekly rows")
   remaining = before + after
  if re.search(r"(?i)</?(?:table|tr|td|th)\b", remaining) or (not is_html and "|" in remaining):

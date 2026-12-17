@@ -117,6 +117,37 @@ class ReportBoundary(unittest.TestCase):
                              "<td>2/7</td></tr></table>",
                              md + "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n| anti_chase | +1.000% | 2/7 |\n")
 
+    def test_weekly_scorecard_reconciles_every_cell(self):
+        body, md = self.rendered()
+        periods = self.facts["periods"] = []
+        body += ("<table><tr><th>Strategy</th><th>Latest week</th><th>Prior week</th>"
+                 "<th>Change pp</th><th>Four-week endpoint</th><th>Positive/available weeks</th></tr>")
+        for m in MODELS:
+            cells = ("+1.000%", "—", "—", "—", "1/3") if m == MODELS[0] else (
+                "+1.000%", "-1.000%", "+2.000", "-0.010%", "1/4")
+            body += "<tr><td>" + "</td><td>".join((m, *cells)) + "</td></tr>"
+        body += "</table>"
+        for label, value in zip(("latest_week", "prior_week", "week_3", "week_4"), (1, -1, 0, 0)):
+            models = {m: dict(return_pct=value, coverage=8, expected=8) for m in MODELS}
+            if label == "prior_week":
+                models[MODELS[0]].update(return_pct=None, coverage=0)
+            periods.append(dict(period=label, models=models))
+            body += "<table><tr><th>Strategy</th><th>Realized change</th><th>Dated observations</th></tr>"
+            md += "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n"
+            for m, v in models.items():
+                if v["return_pct"] is not None:
+                    body += f"<tr><td>{m}</td><td>{value:+.3f}%</td><td>8/8</td></tr>"
+                    md += f"| {m} | {value:+.3f}% | 8/8 |\n"
+            body += "</table>"
+        check_crypto_outputs(self.facts, body, md)
+        for cell in ("+1.000%", "-1.000%", "—", "+2.000", "-0.010%", "1/3", "1/4"):
+            with self.subTest(cell=cell), self.assertRaisesRegex(ValueError, "weekly"):
+                check_crypto_outputs(self.facts, body.replace(f">{cell}<", ">999<", 1), md)
+        for bad in (float("nan"), float("inf"), True):
+            periods[0]["models"][MODELS[0]]["return_pct"] = bad
+            with self.assertRaisesRegex(ValueError, "comparison return"):
+                check_crypto_outputs(self.facts, "", "")
+
     def test_stray_stock_rows_outside_valid_tables(self):
         body, md = self.rendered()
         for html, markdown in ((body + "<TR><TD>MSFT</TD></TR>", md),
