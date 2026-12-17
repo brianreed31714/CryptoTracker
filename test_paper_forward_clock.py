@@ -1,6 +1,15 @@
 import hashlib
 import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+from research.paper_forward_clock import advance_snapshot_head
 from research.paper_forward_clock import verify_clock_bytes, verify_snapshot_bytes
 from datetime import date, timedelta
 
@@ -25,6 +34,74 @@ class SnapshotTests(unittest.TestCase):
         return dict(binding=binding, expected_sha256=hashlib.sha256(binding).hexdigest(),
                     clock=clock, state=state, ledger=ledger, runtime_sha256=runtime,
                     day=day, observed_utc=stamp, previous=previous)
+
+    def anchored(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "head.db"
+        prior = verify_snapshot_bytes(**self.fixture())
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("CREATE TABLE snapshot_head(slot INTEGER PRIMARY KEY CHECK(slot=1), digest TEXT NOT NULL)")
+            db.execute("INSERT INTO snapshot_head VALUES(1,?)", (prior.digest,))
+        return path, self.fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", prior)
+
+    def test_missing_head_never_bootstraps(self):
+        path, args = self.anchored()
+        missing = path.with_name("missing.db")
+        with self.assertRaises(FileNotFoundError):
+            advance_snapshot_head(missing, **args)
+        self.assertFalse(missing.exists())
+        with self.assertRaisesRegex(ValueError, "previous receipt"):
+            advance_snapshot_head(path, **self.fixture())
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("DELETE FROM snapshot_head")
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, **args)
+
+    def test_one_winner_across_connections(self):
+        path, args = self.anchored()
+        competing = self.fixture("2026-12-18T07:59:46Z", "2026-12-17T23:59:46", args["previous"])
+        barrier = threading.Barrier(2, timeout=10)
+
+        def advance(candidate):
+            barrier.wait()
+            try:
+                return advance_snapshot_head(path, **candidate).digest
+            except ValueError as exc:
+                self.assertEqual(str(exc), "untrusted snapshot head")
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(advance, (args, competing)))
+        self.assertEqual(results.count(None), 1)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT digest FROM snapshot_head").fetchall(),
+                             [(digest,) for digest in results if digest])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, **args)
+
+    def test_process_exit_before_commit_recovers_original_head(self):
+        path, args = self.anchored()
+        code = """
+import os, sqlite3, sys
+from test_paper_forward_clock import SnapshotTests, verify_snapshot_bytes, advance_snapshot_head
+fixture = SnapshotTests().fixture
+args = fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", verify_snapshot_bytes(**fixture()))
+connect = sqlite3.connect
+def instrument(*a, **kw):
+    db = connect(*a, **kw)
+    def crash(sql):
+        if sql == "COMMIT":
+            os._exit(72)
+    db.set_trace_callback(crash)
+    return db
+sqlite3.connect = instrument
+advance_snapshot_head(sys.argv[1], **args)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", code, str(path)],
+                                cwd=Path(__file__).resolve().parent, timeout=20)
+        self.assertEqual(result.returncode, 72)
+        self.assertEqual(advance_snapshot_head(path, **args).digest, args["expected_sha256"])
 
     def test_swaps_replay_and_quote_crossing_midnight(self):
         args = self.fixture()

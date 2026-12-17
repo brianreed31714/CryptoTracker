@@ -2,6 +2,9 @@
 import hashlib
 import json
 import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -121,6 +124,33 @@ def verify_snapshot_bytes(binding, *, expected_sha256, clock, state, ledger,
             or set(snapshot["models"]) != set(MAIN_BOOKS)):
         raise ValueError("snapshot cycle or book mismatch")
     return SnapshotReceipt(expected_sha256, receipt)
+
+
+def advance_snapshot_head(path, binding, *, previous, **evidence):
+    """Offline consumer of an already anchored chain. Never bootstrap on loss.
+
+    A separate trusted custodian supplies the last accepted receipt and
+    authenticated evidence. The only stored pointer is the binding digest.
+    Keep immutable input bytes available for recovery before committing.
+    """
+    if type(previous) is not SnapshotReceipt:
+        raise ValueError("independent previous receipt required")
+    candidate = verify_snapshot_bytes(binding, previous=previous, **evidence)
+    uri = Path(path).resolve(strict=True).as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+        if db.execute("PRAGMA journal_mode").fetchone()[0] not in ("delete", "truncate", "persist", "wal"):
+            raise ValueError("unsafe journal mode")
+        db.execute("PRAGMA synchronous=FULL")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT slot,digest FROM snapshot_head").fetchall() != [(1, previous.digest)]:
+                raise ValueError("untrusted snapshot head")
+            updated = db.execute("UPDATE snapshot_head SET digest=? WHERE slot=1 AND digest=?",
+                                 (candidate.digest, previous.digest))
+            if updated.rowcount != 1 or db.execute(
+                    "SELECT slot,digest FROM snapshot_head").fetchall() != [(1, candidate.digest)]:
+                raise ValueError("snapshot head update failed")
+    return candidate
 
 
 def _unique_fields(pairs):
