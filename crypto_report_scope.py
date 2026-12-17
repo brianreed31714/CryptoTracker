@@ -26,6 +26,56 @@ def crypto_ledger(source,name):
   raise ValueError("Redirected crypto ledger")
  return expected
 
+def shadow_text(facts):
+ from datetime import date, datetime, time, timedelta
+ from zoneinfo import ZoneInfo
+ import math, re
+ s = facts.get("strategy16")
+ if not isinstance(s, dict) or s.get("id") != "strategy16":
+  raise ValueError("Invalid Strategy 16 identity")
+ status = s.get("status")
+ if status in ("Paper activation could not be verified", "Awaiting the first paper cycle",
+               "No recorded paper cycle by cutoff", "Paper activation manifest missing",
+               "Paper study data unavailable") and set(s) == {"id", "status"}:
+  return status + ". Balance, returns and trade metrics N/A."
+ fields = {"id", "status", "as_of_utc", "activation_file_sha256", "opening_as_of_utc",
+           "opening_sample_fresh", "realized_balance_usd", "marked_equity_usd",
+           "daily_marked_pct", "daily_closes", "completed", "wins", "losses"}
+ if set(s) != fields or not re.fullmatch("[0-9a-f]{64}", s["activation_file_sha256"] or ""):
+  raise ValueError("Incomplete Strategy 16 evidence")
+ end = datetime.combine(date.fromisoformat(facts["date"]), time(16), ZoneInfo("America/Los_Angeles"))
+ def fresh(stamp, cutoff):
+  dt = datetime.fromisoformat(stamp)
+  if dt.utcoffset() != timedelta(0) or dt > cutoff:
+   raise ValueError("Invalid Strategy 16 cutoff")
+  return cutoff - dt <= timedelta(minutes=10)
+ recent = fresh(s["as_of_utc"], end)
+ opening = s["opening_as_of_utc"]
+ prior = opening is not None and fresh(opening, end - timedelta(days=1))
+ suffix = "" if recent else " · last sample more than 10 minutes before cutoff"
+ if status not in ("Study halted"+suffix, "Paper study collecting"+suffix) or s["opening_sample_fresh"] is not prior:
+  raise ValueError("Invalid Strategy 16 freshness")
+ marked, daily, closes = s["marked_equity_usd"], s["daily_marked_pct"], s["daily_closes"]
+ for v in [s["realized_balance_usd"]] + [x for x in (marked, daily) if x is not None]:
+  if type(v) not in (float, int) or not math.isfinite(v):
+   raise ValueError("Invalid Strategy 16 metric")
+ if (any(type(s[k]) is not int or s[k] < 0 for k in ("completed", "wins", "losses"))
+     or s["wins"] + s["losses"] > s["completed"]
+     or (closes is not None and (type(closes) is not int or not 0 <= closes <= s["completed"]))
+     or (closes is not None) != (prior and recent)
+     or (daily is not None and (closes is None or marked is None))):
+  raise ValueError("Unsupported Strategy 16 metrics")
+ text = f"{status}. Last sample {s['as_of_utc']}. Realized paper balance ${s['realized_balance_usd']:.4f}."
+ if marked is not None:
+  text += f" Simulated liquidation equity ${marked:.4f}."
+ if daily is not None:
+  text += f" Daily marked return {daily:+.3f}%."
+ if closes is not None:
+  text += f" Daily closes {closes}."
+ return (text + f" Study closes {s['completed']}, with {s['wins']} wins and {s['losses']} losses."
+         + f" Activation file SHA-256 {s['activation_file_sha256']}.")
+
+
 def validate_crypto_scope(facts):
  from research_appendix import SPOT_IDS,DESIGNS,REGISTRY_COMMIT,REGISTRY_BLOB
  sections = {"evidence_gaps", "project", "asset_class", "date", "collected_at_utc",
@@ -49,6 +99,7 @@ def validate_crypto_scope(facts):
  if facts.get("project")!="CryptoTracker" or facts.get("asset_class")!="crypto" or facts.get("paper_only") is not True:
   raise ValueError("Missing crypto provenance")
  audit(facts)
+ shadow_text(facts)
  sample=facts.get("research_snapshot") or {}
  if sample.get("registry_commit")!=REGISTRY_COMMIT or sample.get("registry_blob")!=REGISTRY_BLOB:
   raise ValueError("Crypto registry identity mismatch")
@@ -114,6 +165,10 @@ def check_rendered_roster(facts, body, markdown):
  from collections import Counter
  from research_appendix import study_table
  shadow = "Strategy 16 — Fixed Consensus Shadow"
+ summary = shadow_text(facts)
+ if (body.count(f"<h2>{shadow}</h2><p>{html.escape(summary)}</p>") != 1
+     or markdown.count(f"### {shadow}\n\n{summary}\n") != 1):
+  raise ValueError("Strategy 16 metrics differ from facts")
  expected = Counter((*MODELS, shadow))
  sample = facts["research_snapshot"]
  studies = [row["id"] for row in sample["spots"] + sample["designs"]]

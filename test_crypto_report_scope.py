@@ -15,7 +15,8 @@ class ReportBoundary(unittest.TestCase):
                                          datetime(2026, 12, 16, tzinfo=timezone.utc))
         self.facts = dict(project="CryptoTracker", asset_class="crypto", paper_only=True,
                           models=[dict(model=name, daily_pct=None, pnl=None, balance=1, seed_pct=0) for name in MODELS],
-                          strategy16={"status": "Awaiting first paper cycle"},
+                          date="2026-12-15",
+                          strategy16={"id": "strategy16", "status": "Awaiting the first paper cycle"},
                           research_snapshot=snapshot)
 
     def test_roster_and_inactive_metrics(self):
@@ -34,10 +35,44 @@ class ReportBoundary(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_crypto_outputs(self.facts, *outputs)
 
-    def rendered(self):
+    def test_shadow_identity_and_unavailable_metrics(self):
+        outputs = self.rendered()
+        for patch in ({"id": "other"}, {"daily_marked_pct": 2}, {"status": "bogus"}):
+            facts = dict(self.facts, strategy16={**self.facts["strategy16"], **patch})
+            with self.assertRaisesRegex(ValueError, "Strategy 16"):
+                check_crypto_outputs(facts, "", "")
+        for i in range(2):
+            bad = list(outputs)
+            bad[i] = bad[i].replace("trade metrics N/A.", "trade metrics +9%.")
+            with self.assertRaisesRegex(ValueError, "Strategy 16"):
+                check_crypto_outputs(self.facts, *bad)
+
+    def test_shadow_daily_return_requires_fresh_pair_and_exact_render(self):
+        study = dict(id="strategy16", status="Paper study collecting", activation_file_sha256="a"*64,
+                     as_of_utc="2026-12-16T00:00:00+00:00", opening_as_of_utc="2026-12-15T00:00:00+00:00",
+                     opening_sample_fresh=True, daily_closes=0, daily_marked_pct=1,
+                     marked_equity_usd=101, realized_balance_usd=100, completed=0, wins=0, losses=0)
+        self.facts["strategy16"] = study
+        outputs = self.rendered("Paper study collecting. Last sample 2026-12-16T00:00:00+00:00. "
+                                "Realized paper balance $100.0000. Simulated liquidation equity $101.0000. "
+                                "Daily marked return +1.000%. Daily closes 0. Study closes 0, with 0 wins "
+                                "and 0 losses. Activation file SHA-256 " + "a"*64 + ".")
+        check_crypto_outputs(self.facts, *outputs)
+        for i in range(2):
+            bad = list(outputs)
+            bad[i] = bad[i].replace("+1.000%", "+9.000%")
+            with self.assertRaisesRegex(ValueError, "Strategy 16"):
+                check_crypto_outputs(self.facts, *bad)
+        study.update(opening_as_of_utc=None, opening_sample_fresh=False)
+        with self.assertRaisesRegex(ValueError, "Strategy 16"):
+            check_crypto_outputs(self.facts, "", "")
+
+    def rendered(self, summary="Awaiting the first paper cycle. Balance, returns and trade metrics N/A."):
         shadow = "Strategy 16 — Fixed Consensus Shadow"
         body = "".join(f"<h3>{m}</h3>" for m in MODELS) + f"<h2>{shadow}</h2>"
         md = "".join(f"### {m}\n" for m in (*MODELS, shadow))
+        body += f"<p>{summary}</p>"
+        md += f"\n{summary}\n\n"
         html_table = ("<table><tr><th>Strategy</th><th>Balance$</th><th>From recorded seed</th></tr>"
                       + "".join(f"<tr><td>{m}</td><td>1.0000</td><td>+0.000%</td></tr>" for m in MODELS)
                       + "</table>")
