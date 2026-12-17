@@ -2,6 +2,44 @@
 from datetime import date
 from hashlib import sha256
 import json
+import re
+
+
+def frozen_manifest(day, html, data, markdown, *, source_commit, assembly_sha256):
+    """Return canonical review bytes only. Never claim a date or send a report."""
+    from crypto_report_scope import check_crypto_outputs
+
+    if not all(type(raw) is bytes and raw for raw in (html, data, markdown)):
+        raise ValueError("Three nonempty immutable artifacts required")
+    if (date.fromisoformat(day).isoformat() != day
+            or not re.fullmatch("[0-9a-f]{40}", source_commit)
+            or not re.fullmatch("[0-9a-f]{64}", assembly_sha256)):
+        raise ValueError("Invalid report identity")
+    facts = _parse_record(data.decode("utf-8-sig"))
+    hashes = {key: sha256(raw).hexdigest() for key, raw in
+              (("html", html), ("json", data), ("markdown", markdown))}
+    if facts.get("date") != day or facts.get("html_sha256") != hashes["html"]:
+        raise ValueError("Report identity mismatch")
+    sources = facts.get("source_hashes")
+    if (not isinstance(sources, dict) or set(sources) != {"equity", "trades", "decisions"}
+            or any(not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)
+                   for key, value in sources.items() if key != "decisions" or value is not None)):
+        raise ValueError("Invalid ledger hashes")
+    check_crypto_outputs(facts, html.decode("utf-8"), markdown.decode("utf-8").replace("\r\n", "\n"))
+    record = dict(version=1, date=day, cutoff="16:00 America/Los_Angeles",
+                  source_commit=source_commit, assembly_sha256=assembly_sha256,
+                  source_hashes=sources, artifact_sha256=hashes)
+    return json.dumps(record, sort_keys=True, separators=(",", ":")).encode("ascii")
+
+
+def verify_frozen_review(day, html, data, markdown, *, source_commit, assembly_sha256,
+                         independently_reviewed_sha256):
+    """Caller must authenticate the independent review and its digest separately."""
+    current = frozen_manifest(day, html, data, markdown, source_commit=source_commit,
+                              assembly_sha256=assembly_sha256)
+    if type(independently_reviewed_sha256) is not str or sha256(current).hexdigest() != independently_reviewed_sha256:
+        raise ValueError("Missing or mismatched independent content review")
+    return html, data, markdown
 
 
 def claim(eod, day, attempt, write):
@@ -49,7 +87,7 @@ def prepare_artifacts(root, day, body, facts, markdown, *, acquire, write, verif
     write(receipt, attempt)
     return attempt
 
-def _read_record(path):
+def _parse_record(text):
     def unique(items):
         if len(dict(items)) != len(items):
             raise ValueError("Duplicate field")
@@ -58,12 +96,15 @@ def _read_record(path):
     def invalid(_):
         raise ValueError("Invalid JSON number")
 
+    record = json.loads(text, object_pairs_hook=unique, parse_constant=invalid)
+    if not isinstance(record, dict):
+        raise ValueError("Invalid record")
+    return record
+
+
+def _read_record(path):
     try:
-        record = json.loads(path.read_text(encoding="utf-8-sig"),
-                            object_pairs_hook=unique, parse_constant=invalid)
-        if not isinstance(record, dict):
-            raise ValueError("Invalid record")
-        return record
+        return _parse_record(path.read_text(encoding="utf-8-sig"))
     except (ValueError, OSError, RecursionError) as exc:
         raise RuntimeError("Invalid delivery evidence") from exc
 

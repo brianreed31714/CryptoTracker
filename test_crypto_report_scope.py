@@ -1,5 +1,8 @@
 """Provider-free report boundary tests."""
 import unittest
+import json
+from hashlib import sha256
+from report_artifacts import frozen_manifest, verify_frozen_review
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,6 +21,38 @@ class ReportBoundary(unittest.TestCase):
                           date="2026-12-15",
                           strategy16={"id": "strategy16", "status": "Awaiting the first paper cycle"},
                           research_snapshot=snapshot)
+
+    def frozen(self):
+        body, md = self.rendered()
+        html = (body + "<p>Reviewed analysis</p>").encode()
+        facts = dict(self.facts, html_sha256=sha256(html).hexdigest(),
+                     source_hashes=dict(equity="a"*64, trades="b"*64, decisions=None))
+        return dict(day=facts["date"], html=html, data=json.dumps(facts).encode(),
+                    markdown=md.replace("\n", "\r\n").encode(), source_commit="c"*40,
+                    assembly_sha256="d"*64)
+
+    def test_review_is_specific_to_frozen_content_and_provenance(self):
+        args = self.frozen()
+        digest = sha256(frozen_manifest(**args)).hexdigest()
+        args["independently_reviewed_sha256"] = digest
+        self.assertEqual(verify_frozen_review(**args), (args["html"], args["data"], args["markdown"]))
+        changed = args["html"].replace(b"Reviewed analysis", b"Unreviewed MSFT analysis")
+        data = json.loads(args["data"])
+        data["html_sha256"] = sha256(changed).hexdigest()
+        for patch in (dict(html=changed, data=json.dumps(data).encode()),
+                      dict(markdown=args["markdown"].replace(b"\r\n", b"\n")),
+                      dict(data=args["data"] + b" "), dict(source_commit="f"*40),
+                      dict(assembly_sha256="e"*64), dict(independently_reviewed_sha256=None)):
+            with self.assertRaisesRegex(ValueError, "independent content review"):
+                verify_frozen_review(**{**args, **patch})
+
+    def test_invalid_frozen_bundle_cannot_enter_review(self):
+        args = self.frozen()
+        for patch in (dict(day="2026-12-16"), dict(markdown=b""), dict(html=args["html"] + b" "),
+                      dict(data=b'{"date":"other",' + args["data"][1:]),
+                      dict(data=args["data"].replace(b"a"*64, b"missing"))):
+            with self.assertRaises(ValueError):
+                frozen_manifest(**{**args, **patch})
 
     def test_roster_and_inactive_metrics(self):
         sample = self.facts["research_snapshot"]
