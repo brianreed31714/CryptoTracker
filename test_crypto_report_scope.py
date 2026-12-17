@@ -110,8 +110,21 @@ class ReportBoundary(unittest.TestCase):
         body = body.replace("<td>1.0000</td><td>+0.000%</td>", "<td>+0.000%</td><td>+0.0000</td><td>1.0000</td><td>+0.000%</td>")
         md = md.replace("| Balance USD", "| Daily % | Daily USD | Balance USD")
         md = md.replace("|---|---:|---:|", "|---|---:|---:|---:|---:|").replace("| 1.0000 | +0.000% |", "| +0.000% | +0.0000 | 1.0000 | +0.000% |")
-        check_crypto_outputs(self.facts, body + "<table><tr><td>anti_chase</td></tr></table>",
-                             md + "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n| anti_chase | 1 | 2 |\n")
+        self.facts["periods"] = [dict(period="latest_week", models={
+            "anti_chase": dict(return_pct=1, coverage=2, expected=7)})]
+        check_crypto_outputs(self.facts, body + "<table><tr><th>Strategy</th><th>Realized change</th>"
+                             "<th>Dated observations</th></tr><tr><td>anti_chase</td><td>+1.000%</td>"
+                             "<td>2/7</td></tr></table>",
+                             md + "\n| Strategy | Realized change | Coverage |\n|---|---:|---:|\n| anti_chase | +1.000% | 2/7 |\n")
+
+    def test_stray_stock_rows_outside_valid_tables(self):
+        body, md = self.rendered()
+        for html, markdown in ((body + "<TR><TD>MSFT</TD></TR>", md),
+                               (body, md + "\n MSFT | 123\n"),
+                               (body, md + "\n| MSFT | 123 |\n"),
+                               (body, md + "\n<table><tr><td>MSFT</td></tr></table>")):
+            with self.assertRaisesRegex(ValueError, "Unexpected report"):
+                check_crypto_outputs(self.facts, html, markdown)
 
     def test_fabricated_design_return_even_when_renderers_hide_it(self):
         outputs = self.rendered()

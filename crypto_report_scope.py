@@ -159,6 +159,41 @@ def _baseline(models, is_html):
          + "".join("| " + " | ".join(row) + " |\n" for row in rows))
 
 
+def _check_other_tables(facts, rendered, is_html, appendix):
+ """Remove each evidenced table once, then reject stray cells and rows."""
+ import re
+ remaining = rendered.replace(appendix, "", 1).replace(_baseline(facts["models"], is_html), "", 1)
+ periods = facts.get("periods", [])
+ for period in periods:
+  rows = [(name, f"{v['return_pct']:+.3f}%", f"{v['coverage']}/{v['expected']}")
+          for name, v in period["models"].items() if v["return_pct"] is not None]
+  if not rows:
+   continue
+  if is_html:
+   table = ("<table><tr><th>Strategy</th><th>Realized change</th><th>Dated observations</th></tr>"
+            + "".join("<tr><td>" + "</td><td>".join(row) + "</td></tr>" for row in rows)
+            + "</table>")
+  else:
+   table = ("| Strategy | Realized change | Coverage |\n|---|---:|---:|\n"
+            + "".join("| " + " | ".join(row) + " |\n" for row in rows))
+  if table not in remaining:
+   raise ValueError("Unexpected comparison rows")
+  remaining = remaining.replace(table, "", 1)
+ weeks = [p for p in periods if p["period"] in ("latest_week", "prior_week", "week_3", "week_4")]
+ if is_html and len(weeks) == 4 and any(v["return_pct"] is not None for v in weeks[0]["models"].values()):
+  header = ("<table><tr><th>Strategy</th><th>Latest week</th><th>Prior week</th>"
+            "<th>Change pp</th><th>Four-week endpoint</th><th>Positive/available weeks</th></tr>")
+  before, sep, tail = remaining.partition(header)
+  weekly, end, after = tail.partition("</table>")
+  row = r"<tr><td>([^<]*)</td>(?:<td>[^<]*</td>){5}</tr>"
+  if (not sep or not end or sorted(re.findall(row, weekly)) != sorted(MODELS)
+      or re.sub(row, "", weekly)):
+   raise ValueError("Unexpected weekly rows")
+  remaining = before + after
+ if re.search(r"(?i)</?(?:table|tr|td|th)\b", remaining) or (not is_html and "|" in remaining):
+  raise ValueError("Unexpected report table or row")
+
+
 def check_rendered_roster(facts, body, markdown):
  """Check canonical report sections separately from comparative table references."""
  import re
@@ -196,3 +231,4 @@ def check_rendered_roster(facts, body, markdown):
    raise ValueError("Missing or duplicate research row")
   if rendered.count(study_table(facts, is_html)) != 1:
    raise ValueError("Research appendix differs from report facts")
+  _check_other_tables(facts, rendered, is_html, study_table(facts, is_html))
