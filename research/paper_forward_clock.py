@@ -126,7 +126,62 @@ def verify_snapshot_bytes(binding, *, expected_sha256, clock, state, ledger,
     return SnapshotReceipt(expected_sha256, receipt)
 
 
-def advance_snapshot_head(path, binding, *, previous, **evidence):
+HEAD_SCHEMA = (
+    "CREATE TABLE snapshot_head(slot INTEGER PRIMARY KEY CHECK(slot=1), digest TEXT NOT NULL)",
+    "CREATE TABLE retained(digest TEXT PRIMARY KEY NOT NULL, binding BLOB NOT NULL, "
+    "clock BLOB NOT NULL, state BLOB NOT NULL, ledger BLOB NOT NULL)",
+    "CREATE TRIGGER no_update BEFORE UPDATE ON retained BEGIN SELECT RAISE(ABORT,'immutable'); END",
+    "CREATE TRIGGER no_delete BEFORE DELETE ON retained BEGIN SELECT RAISE(ABORT,'immutable'); END",
+    "CREATE TRIGGER no_replace BEFORE INSERT ON retained WHEN EXISTS "
+    "(SELECT 1 FROM retained WHERE digest=NEW.digest) BEGIN SELECT RAISE(ABORT,'immutable'); END",
+)
+
+
+def storage_identity(path):
+    """For independent enrollment only. Do not self-enroll on each invocation."""
+    path = Path(path).resolve(strict=True)
+    stat = path.stat()
+    if not path.is_file() or not stat.st_ino or stat.st_nlink != 1:
+        raise ValueError("invalid snapshot storage")
+    return path, stat.st_dev, stat.st_ino
+
+
+def _attest(db, path, storage):
+    if storage_identity(path) != storage:
+        raise ValueError("snapshot storage changed")
+    schema = db.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL").fetchall()
+    if sorted(sql for sql, in schema) != sorted(HEAD_SCHEMA):
+        raise ValueError("unexpected snapshot schema")
+
+
+def reconcile_snapshot(path, *, storage, previous, expected, day):
+    """Reverify a committed candidate against an independent pending receipt.
+
+    Never write, replay, or acknowledge on behalf of the witness.
+    """
+    if type(previous) is not SnapshotReceipt or type(expected) is not SnapshotReceipt:
+        raise ValueError("missing independent receipts")
+    if storage_identity(path) != storage:
+        raise ValueError("snapshot storage changed")
+    with closing(sqlite3.connect(storage[0].as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("BEGIN")
+        _attest(db, path, storage)
+        if db.execute("SELECT slot,digest FROM snapshot_head").fetchall() != [(1, expected.digest)]:
+            raise ValueError("witness and head disagree")
+        row = db.execute("SELECT binding,clock,state,ledger FROM retained WHERE digest=?",
+                         (expected.digest,)).fetchone()
+        if not row:
+            raise ValueError("missing retained snapshot")
+        recovered = verify_snapshot_bytes(
+            row[0], clock=row[1], state=row[2], ledger=row[3], previous=previous,
+            expected_sha256=expected.digest, runtime_sha256=expected.clock.runtime_digest,
+            observed_utc=expected.clock.observed.isoformat(), day=day)
+        if recovered != expected:
+            raise ValueError("witness receipt mismatch")
+        return recovered
+
+
+def advance_snapshot_head(path, binding, *, storage, previous, **evidence):
     """Offline consumer of an already anchored chain. Never bootstrap on loss.
 
     A separate trusted custodian supplies the last accepted receipt and
@@ -136,15 +191,20 @@ def advance_snapshot_head(path, binding, *, previous, **evidence):
     if type(previous) is not SnapshotReceipt:
         raise ValueError("independent previous receipt required")
     candidate = verify_snapshot_bytes(binding, previous=previous, **evidence)
-    uri = Path(path).resolve(strict=True).as_uri() + "?mode=rw"
+    if storage_identity(path) != storage:
+        raise ValueError("snapshot storage changed")
+    uri = storage[0].as_uri() + "?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
         if db.execute("PRAGMA journal_mode").fetchone()[0] not in ("delete", "truncate", "persist", "wal"):
             raise ValueError("unsafe journal mode")
         db.execute("PRAGMA synchronous=FULL")
         with db:
             db.execute("BEGIN IMMEDIATE")
+            _attest(db, path, storage)
             if db.execute("SELECT slot,digest FROM snapshot_head").fetchall() != [(1, previous.digest)]:
                 raise ValueError("untrusted snapshot head")
+            db.execute("INSERT INTO retained VALUES(?,?,?,?,?)",
+                       (candidate.digest, binding, evidence["clock"], evidence["state"], evidence["ledger"]))
             updated = db.execute("UPDATE snapshot_head SET digest=? WHERE slot=1 AND digest=?",
                                  (candidate.digest, previous.digest))
             if updated.rowcount != 1 or db.execute(

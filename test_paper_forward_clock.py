@@ -9,7 +9,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
-from research.paper_forward_clock import advance_snapshot_head
+from research.paper_forward_clock import HEAD_SCHEMA, advance_snapshot_head, reconcile_snapshot, storage_identity
 from research.paper_forward_clock import verify_clock_bytes, verify_snapshot_bytes
 from datetime import date, timedelta
 
@@ -41,9 +41,11 @@ class SnapshotTests(unittest.TestCase):
         path = Path(tmp.name) / "head.db"
         prior = verify_snapshot_bytes(**self.fixture())
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute("CREATE TABLE snapshot_head(slot INTEGER PRIMARY KEY CHECK(slot=1), digest TEXT NOT NULL)")
+            for sql in HEAD_SCHEMA:
+                db.execute(sql)
             db.execute("INSERT INTO snapshot_head VALUES(1,?)", (prior.digest,))
-        return path, self.fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", prior)
+        return path, dict(self.fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", prior),
+                          storage=storage_identity(path))
 
     def test_missing_head_never_bootstraps(self):
         path, args = self.anchored()
@@ -52,7 +54,7 @@ class SnapshotTests(unittest.TestCase):
             advance_snapshot_head(missing, **args)
         self.assertFalse(missing.exists())
         with self.assertRaisesRegex(ValueError, "previous receipt"):
-            advance_snapshot_head(path, **self.fixture())
+            advance_snapshot_head(path, storage=args["storage"], **self.fixture())
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("DELETE FROM snapshot_head")
         with self.assertRaisesRegex(ValueError, "untrusted"):
@@ -61,6 +63,7 @@ class SnapshotTests(unittest.TestCase):
     def test_one_winner_across_connections(self):
         path, args = self.anchored()
         competing = self.fixture("2026-12-18T07:59:46Z", "2026-12-17T23:59:46", args["previous"])
+        competing["storage"] = args["storage"]
         barrier = threading.Barrier(2, timeout=10)
 
         def advance(candidate):
@@ -80,6 +83,54 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "untrusted"):
             advance_snapshot_head(path, **args)
 
+    def test_storage_and_schema_drift(self):
+        path, args = self.anchored()
+        other, _ = self.anchored()
+        with self.assertRaisesRegex(ValueError, "storage changed"):
+            advance_snapshot_head(other, **args)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("DROP TRIGGER no_delete")
+        with self.assertRaisesRegex(ValueError, "schema"):
+            advance_snapshot_head(path, **args)
+
+    def test_exit_after_commit_before_acknowledgment(self):
+        path, args = self.anchored()
+        storage = args.pop("storage")
+        expected = verify_snapshot_bytes(**args)
+        code = """
+import os, sys
+from test_paper_forward_clock import SnapshotTests, verify_snapshot_bytes, advance_snapshot_head, storage_identity
+fixture = SnapshotTests().fixture
+args = fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", verify_snapshot_bytes(**fixture()))
+advance_snapshot_head(sys.argv[1], storage=storage_identity(sys.argv[1]), **args)
+os._exit(73)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", code, str(path)],
+                                cwd=Path(__file__).resolve().parent, timeout=20)
+        self.assertEqual(result.returncode, 73)
+        before = path.read_bytes()
+        for _ in range(2):
+            self.assertEqual(reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                                                expected=expected, day=args["day"]), expected)
+        self.assertEqual(before, path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                               expected=args["previous"], day=args["day"])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, storage=storage, **args)
+        with closing(sqlite3.connect(path)) as db:
+            for sql in ("DELETE FROM retained", "UPDATE retained SET ledger=x'01'",
+                        "INSERT OR REPLACE INTO retained SELECT * FROM retained"):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                    db.execute(sql)
+            db.execute("DROP TRIGGER no_update")
+            db.execute("UPDATE retained SET ledger=x'01'")
+            db.execute(HEAD_SCHEMA[2])
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "ledger digest"):
+            reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                               expected=expected, day=args["day"])
+
     def test_process_exit_before_commit_recovers_original_head(self):
         path, args = self.anchored()
         code = """
@@ -96,7 +147,8 @@ def instrument(*a, **kw):
     db.set_trace_callback(crash)
     return db
 sqlite3.connect = instrument
-advance_snapshot_head(sys.argv[1], **args)
+from research.paper_forward_clock import storage_identity
+advance_snapshot_head(sys.argv[1], storage=storage_identity(sys.argv[1]), **args)
 """
         result = subprocess.run([sys.executable, "-B", "-c", code, str(path)],
                                 cwd=Path(__file__).resolve().parent, timeout=20)

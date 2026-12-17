@@ -13,11 +13,13 @@ Offline design only. No producer, bootstrap, provider call or scheduled job is e
 
 Before advancing, separately verify cash replay, fills, inventory, quote identity, size, freshness, stop traces and archive completeness. The verifier checks byte binding, book names and timing only. Pointer advancement cannot establish valuation.
 
-Use one controlled local SQLite database per chain. An independent custodian must provision and attest the origin separately. The fixture table snapshot_head has a single slot constrained to 1 and a non-null digest identifying the retained immutable companion. Never initialize automatically after loss.
+Use one controlled local SQLite database per chain. An independent custodian must provision and attest the origin separately. The fixture schema HEAD_SCHEMA has a single pointer slot and an append-only table retaining the binding, clock, state and ledger bytes in the same transaction. Never initialize automatically after loss.
+
+Enroll the canonical path, device and file identity independently. Keep this enrollment outside the database. Verify directory ownership, access controls, trusted local filesystem and exclusive write permissions before opening. The helper compares file identity and exact schema. It cannot prevent privileged filesystem substitution or guarantee write-once storage. Keep a separately protected immutable archive and apply a storage capacity limit before production use.
 
 Supply the authenticated last accepted receipt. An immediate transaction, full synchronization and a conditional update allow one winner. Publish nothing until the committed pointer and independent witness agree.
 
-After a crash, read the committed pointer. If the candidate committed, reconcile the retained evidence without replay. If the prior head remains, revalidate freshness before advancement. Missing, corrupt, stale or divergent state requires reconciliation against the independently retained chain. Restoring both database and witness to a stale copy defeats replay protection.
+Before advancement the witness must durably register the expected candidate against the last acknowledged receipt. Do not accept another candidate while one is unresolved. After a crash, read the committed pointer. If the candidate committed, use reconcile_snapshot with the independently retained pending receipt and prior head. It revalidates retained bytes using the original observation time and never refreshes or replays them. The witness must separately acknowledge the exact digest once and confirm by readback. If the prior head remains, revalidate freshness before advancement. Missing, corrupt, stale or divergent state requires reconciliation against the independently retained chain. Restoring both database and witness to a stale copy defeats replay protection.
 
 ## Outstanding release evidence
 
