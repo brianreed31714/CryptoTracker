@@ -109,6 +109,12 @@ class ReportBoundary(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_crypto_outputs(dict(self.facts, detail=[row]), "", "")
 
+    def test_unlisted_portfolio_and_comparison_row(self):
+        for extra in (dict(portfolio=[{"symbol": "MSFT"}]),
+                      dict(periods=[{"models": {"MSFT": {"return_pct": 4}}}])):
+            with self.assertRaisesRegex(ValueError, "Unexpected"):
+                check_crypto_outputs(dict(self.facts, **extra), "", "")
+
     def test_contamination_in_each_format(self):
         for label in ("ZPTA", "WMT", "XON", "XOM", "StockTracker", "X&#79;M"):
             for facts, html, md in ((dict(self.facts, text=label), "", ""),

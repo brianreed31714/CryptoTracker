@@ -28,6 +28,15 @@ def crypto_ledger(source,name):
 
 def validate_crypto_scope(facts):
  from research_appendix import SPOT_IDS,DESIGNS,REGISTRY_COMMIT,REGISTRY_BLOB
+ sections = {"evidence_gaps", "project", "asset_class", "date", "collected_at_utc",
+             "models", "periods", "checks", "source_hashes", "distinct_token_entry_groups",
+             "paper_only", "strategy16", "research_snapshot", "book_volume", "analysis_notes",
+             "compiled_at_utc", "html_sha256", "analysis_status", "analysis_ai_models"}
+ if set(facts) - sections:
+  raise ValueError("Unexpected report section")
+ for period in facts.get("periods", []):
+  if set(period["models"]) - set(MODELS):
+   raise ValueError("Unexpected comparison model")
  def audit(value):
   if isinstance(value,dict):
    if any(str(k).casefold() in {"stock","stocks","stocktracker","zpta","etf","equities"} for k in value):
