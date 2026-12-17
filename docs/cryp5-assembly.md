@@ -4,7 +4,7 @@ These listings are review material only. No deployment or dispatch is authorized
 
 ## Candidate SHA-256 inventory
 
-Hashes cover original bytes before redaction. The four repository files are Git contents at c6d229be5e18b099494b89aba1dcd3cbee850879. The three local listings below omit the recipient, connector identifier and machine-specific paths. The assembly is not a deployed identity.
+Hashes cover original bytes before redaction. The four repository files are Git contents at b6596b382fea9f09ad6638b874b663cc20e01bda. The three local listings below omit the recipient, connector identifier and machine-specific paths. The assembly is not a deployed identity.
 
 | File | SHA-256 |
 | --- | --- |
@@ -12,7 +12,7 @@ Hashes cover original bytes before redaction. The four repository files are Git 
 | crypto_report_scope.py | 7076baa072ee5f44da5162cd20a86fd1584d2b24fa904fd7e87055da542f7099 |
 | crypto_weekly_scorecard.py | fe75bea900657b0f3a93986cc1444fabb5543e85da501599d352445974e01caf |
 | paper_volume.py | 0e236783f7478624700d4a1308ab683de5eefd5d5cf53bcd3b793533a0d4c6c7 |
-| report_artifacts.py | c20932ffd58deacd9dec147ca63d6faf450ea77168f8bd7be36e69ec015487ee |
+| report_artifacts.py | b9f110e7133b8226969f1d882cb89f9c44711b1d90ae152f1aa987253949fa66 |
 | report_delivery_runner.py | a3180c001fddab91a580d9be9952a039598bd0f7c6bae097a1fe56011f10b3d9 |
 | research_appendix.py | c7aff95c84ed209eb7e5ad5e16486463e38f7ed543b8bad72be20a5911e3dbd1 |
 
