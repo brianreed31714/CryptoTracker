@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261215-03",
+  "title": "Collect labeled Luna outcomes before calibration",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation evaluation",
+  "current": "There are 16 reviewed signals with median confidence 77, but zero labeled outcome rows; the largest setup groups each have 7 observations.",
+  "proposed": "Keep Luna in its existing confirmation role and prospectively link reviewed signals to fixed-horizon outcomes by setup type; evaluate calibration only after adequate labeled observations accrue.",
+  "evidence": [
+    "Setup counts are 7 REACCELERATION, 7 EARLY_ACCELERATION, and 2 CONFLICTING_SIGNAL.",
+    "luna_outcomes reports 0 signals and 0 labeled rows.",
+    "No hit rate, false-positive cost, or MFE/MAE by confidence or setup is available."
+  ],
+  "risk": "Small or selectively labeled samples may misstate calibration and lead to inappropriate confirmation or sizing changes.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-15",
+  "created_at": "2026-12-16T17:06:53",
+  "updated_at": "2026-12-16T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}
