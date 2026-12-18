@@ -40,14 +40,19 @@ def flag(x):
     return x
 
 
-def score_whale(change, obs):
+def whale_weights(change):
     names = ("quant", "whale", "ai", "social")
     weights = list(change.get("weights_pct", WHALE_BASE))
     if "omit_and_renormalize" in change:
         weights[names.index(change["omit_and_renormalize"])] = 0
+    return dict(zip(names,weights))
+
+
+def score_whale(change, obs):
+    weights = whale_weights(change)
     total = sum(w * min(1, max(0, number(obs[k])/scale))
-                for k, scale, w in zip(names, WHALE_SCALE, weights) if w)
-    return 100 * total / sum(weights)
+                for (k,w),scale in zip(weights.items(),WHALE_SCALE) if w)
+    return 100 * total / sum(weights.values())
 
 
 def signal(arm, obs):
