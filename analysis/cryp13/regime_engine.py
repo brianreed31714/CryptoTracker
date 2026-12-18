@@ -267,6 +267,14 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         require(price_lookup is None)
         return current_price(position,candidates,None)
 
+    # A present but rejected mark must never enter via the raw score path.
+    from analysis.cryp13.scan_evidence import check_indicative
+    by_mint = {row["token_address"]:row for row in rows}
+    for mint,row in by_mint.items():
+        check_indicative(row)
+        price,candidate = candidate_only({"token_address":mint},by_mint,None)
+        require(candidate is row and type(price) in (int,float) and price==row["price_usd"] and price>0)
+
     lab._current_price = candidate_only
     manage = lab._manage_position
     def manage_pending(name, model, spec, candidates, price_lookup, exit_lookup, now):
@@ -279,14 +287,17 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         expiry = entered + timedelta(minutes=spec.max_hold_minutes)
         p["expiry"] = expiry.isoformat()
         price, _ = lab._current_price(p,candidates,None)
-        if not p.get("pending_reason") and (price > 0 or now < expiry):
+        # The original lab uses zero for a missing mint. A nullable lab uses None.
+        marked = price is not None and price > 0
+        require(marked == (p["token_address"] in candidates))
+        if not p.get("pending_reason") and (marked or now < expiry):
             return manage(name,model,spec,candidates,None,exit_lookup,now)
         remember(p,"MAX_HOLD",now)
         try:
             value = exit_lookup(p)
         except (ValueError,KeyError,TypeError,ArithmeticError):
             return
-        settle(name,model,p,price if price > 0 else None,p["pending_reason"],now,
+        settle(name,model,p,price if marked else None,p["pending_reason"],now,
                exit_value_usdc=value,exit_quote_status="EXECUTABLE_JUPITER")
 
     lab._load_state = lambda equity: state

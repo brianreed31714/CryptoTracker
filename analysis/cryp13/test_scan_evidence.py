@@ -114,6 +114,23 @@ class Scans(unittest.TestCase):
         for changes in (dict(token_address=d),dict(pair_address=e),dict(price_usd=2),dict(liquidity=2)):
             self.assertRaises(ValueError,check,candidate=dict(row,**changes))
 
+    def test_indicative_fields_survive_capture_and_must_match_the_pool(self):
+        from analysis.cryp13.producer_capture import snapshot
+        from analysis.cryp13.scan_evidence import check_pools
+        base,quote,pool,other = ("1"*31+n for n in "2345")
+        pair = dict(chain="solana",base=base,quote=quote,pool=pool,usd=1.25,liquidity=50000)
+        trace = dict(outcomes=[dict(status="candidate",address=base,mint=base,pair=pair)])
+        row = dict(token_address=base,liquidity=50000,price_usd=1.25,pair_address=pool,
+                   mark_status="INDICATIVE",chain="solana",base_mint=base,quote_mint=quote,
+                   source_price_usd="1.25",price_unit="USD_PER_BASE_TOKEN")
+        captured = snapshot(dict(row,provider_note="omit"))
+        self.assertEqual(captured,dict(row,ai_confirmation_detail={}))
+        self.assertEqual(len(check_pools(trace,[captured],enriched=True)),64)
+        for key,value in (("mark_status","UNAVAILABLE"),("chain","ethereum"),("base_mint",other),
+                          ("quote_mint",other),("price_unit","NATIVE"),("source_price_usd","9")):
+            self.assertRaises(ValueError,check_pools,trace,[dict(row,**{key:value})],enriched=True)
+            self.assertRaises(ValueError,check_pools,trace,[{k:v for k,v in row.items() if k!=key}],enriched=True)
+
     def test_frozen_filter_detects_transient_policy_and_result_divergence(self):
         from unittest.mock import patch
         import market_scanner_2 as ms

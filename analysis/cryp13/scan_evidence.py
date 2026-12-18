@@ -42,6 +42,19 @@ def capture_pool(pairs, chosen):
                 usd=_usd(chosen["priceUsd"]),liquidity=_usd(chosen["liquidity"]["usd"]))
 
 
+def check_indicative(row, selected_quote=None):
+    """Legacy snapshots lack indicative metadata. Never accept partial claims."""
+    if not any(k in row for k in ("mark_status","chain","base_mint","quote_mint",
+                                 "source_price_usd","price_unit")):
+        return
+    require(row.get("mark_status")=="INDICATIVE" and row.get("chain")=="solana")
+    require(row.get("price_unit")=="USD_PER_BASE_TOKEN")
+    base,quote,pool = (_key(row.get(k)) for k in ("base_mint","quote_mint","pair_address"))
+    require(base==row["token_address"] and len({base,quote,pool})==3)
+    require(selected_quote is None or selected_quote==quote)
+    require(_usd(row.get("source_price_usd"))==_usd(row["price_usd"]))
+
+
 def check_pools(trace, rows, *, enriched):
     """Check both filtered and accepted identities. Expose only a digest in reports."""
     expected = {}
@@ -59,13 +72,14 @@ def check_pools(trace, rows, *, enriched):
         price,liquidity = _usd(item["usd"]),_usd(item["liquidity"])
         if outcome["status"]=="candidate":
             require(base==outcome["mint"] and base not in expected)
-            expected[base] = (pool,price,liquidity)
+            expected[base] = (pool,quote,price,liquidity)
         evidence.append(item)
     require(len(expected)==len(rows))
     for row in rows:
         mint = row["token_address"]
         require(mint in expected)
-        pool,price,liquidity = expected.pop(mint)
+        pool,quote,price,liquidity = expected.pop(mint)
+        check_indicative(row,quote)
         require(_usd(row["price_usd"])==price and _usd(row["liquidity"])==liquidity)
         if enriched:
             require(row.get("pair_address")==pool)

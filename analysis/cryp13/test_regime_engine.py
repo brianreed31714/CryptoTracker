@@ -204,6 +204,47 @@ class Engine(unittest.TestCase):
         finally:
             db.close()
 
+    def test_nullable_absent_mark_uses_only_sized_sale(self):
+        from datetime import datetime, timedelta
+        import regime_engine
+        key = "dec13.regime_filtered.score_floor.1"
+        first = self.cycle(1)
+        pos = first["models"][key]["position"]
+        pos["entry_time"] = (datetime.now()-timedelta(minutes=46)).isoformat()
+        original = regime_engine._cycle
+        def nullable(lab,*args,**kwargs):
+            current = lab._current_price
+            def mark(position,candidates,lookup):
+                self.assertIsNone(lookup)
+                if position["token_address"] not in candidates:
+                    return None,None
+                return current(position,candidates,lookup)
+            lab._current_price = mark
+            return original(lab,*args,**kwargs)
+        for model in first["models"].values():
+            if model.get("position"):
+                model["position"]["entry_time"] = pos["entry_time"]
+        with patch.object(regime_engine,"_cycle",side_effect=nullable):
+            pending = self.cycle(1,first,missing=True)
+            self.assertEqual(pending["models"][key]["position"]["pending_reason"],"MAX_HOLD")
+            wrong = self.cycle(1,pending,True,missing=True,raw=101)
+            self.assertEqual(wrong["models"][key]["completed"],0)
+            final = self.cycle(1,wrong,True,missing=True)
+        self.assertAlmostEqual(final["models"][key]["realized_pnl"],-0.07)
+        sale, = [t for _,t in final["events"] if t.get("model")==key and t.get("action")=="SELL"]
+        for field in ("exit_price","raw_return_pct","estimated_cost_pct"):
+            self.assertIsNone(sale[field])
+        json.dumps(final,allow_nan=False)
+
+    def test_rejected_present_mark_cannot_open_a_pilot(self):
+        import regime_engine
+        original = regime_engine._cycle
+        def reject(lab,*args,**kwargs):
+            lab._current_price = lambda *_:(None,None)
+            return original(lab,*args,**kwargs)
+        with patch.object(regime_engine,"_cycle",side_effect=reject):
+            self.assertRaises(ValueError,self.cycle,1)
+
     def test_absent_mint_expiry(self):
         from datetime import datetime, timedelta
         key = "dec13.regime_filtered.score_floor.1"

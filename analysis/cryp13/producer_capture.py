@@ -6,7 +6,8 @@ import json
 
 FIELDS = """token_address momentum_state liquidity price_5m quant_score_raw price_usd
 buys_5m sells_5m score_delta volume_5m volume_acceleration buy_sell_ratio_5m
-price_1h whale_score_bonus birdeye_smart_bonus token_social_bonus""".split()
+price_1h whale_score_bonus birdeye_smart_bonus token_social_bonus
+pair_address mark_status chain base_mint quote_mint source_price_usd price_unit""".split()
 
 
 _regime_exit = ContextVar("disposable_regime_exit",default=None)
