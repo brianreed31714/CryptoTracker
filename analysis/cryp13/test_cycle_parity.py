@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 import csv
+import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -25,10 +27,13 @@ CANDIDATE = """
 
 
 _pending = {}
+_written = {}
 
 
 def flush_fixture():
     from analysis.cryp13.csv_candidate import append_batch
+    _written.clear()
+    _written.update(_pending)
     for path, rows in _pending.items():
         append_batch(path, rows)
     _pending.clear()
@@ -63,7 +68,10 @@ def isolated(folder, batched):
         sys.modules.pop(spec.name,None)
 
 
-def run(lab):
+SETTINGS = {"NORMAL_TRADE_SIZE_USDC":1}
+
+
+def run(lab,enrollment=None):
     class Clock(datetime):
         @classmethod
         def now(cls,tz=None):
@@ -88,6 +96,13 @@ def run(lab):
         offsets["observer"] = perf_counter()-start
         if inputs.pop("source_sha256") != source:
             raise ValueError("Wrong observer source")
+        if enrollment is not None:
+            payload = dict(sequence=step+1,source=source,cohort=enrollment[1],status="FIXTURE",
+                           tokens=[row["token_address"] for row in inputs["candidates"]])
+            with (lab.DATA_DIR/f"observer-{step+1}.receipt").open("x",encoding="utf-8") as stream:
+                json.dump(payload,stream)
+                stream.flush()
+                os.fsync(stream.fileno())
         votes.append(inputs)
         return {"status":"FIXTURE"}
 
@@ -97,8 +112,8 @@ def run(lab):
                      liquidity=70000 if i==0 else 10000) for i in range(5)]
         offsets = {}
         start = perf_counter()
-        invoke = partial(run_trial,lab,step+1) if hasattr(lab,"_pending") else lab.run_paper_research
-        result = invoke(rows,{"NORMAL_TRADE_SIZE_USDC":1},
+        invoke = partial(run_trial,lab,step+1,enrollment=enrollment) if hasattr(lab,"_pending") else lab.run_paper_research
+        result = invoke(rows,dict(SETTINGS),
             integrity_lookup=integrity,exit_value_lookup=sell,strategy16_observer=observer,
             data_quality={"helius_status":"AVAILABLE","flags":""})
         timings.append(dict(offsets,cycle=perf_counter()-start))
@@ -118,8 +133,7 @@ def seed_files(lab,template,history,batched):
             w.writerows([["fixture"]*len(fields)]*history)
         if batched and name != "signal_actions.csv":
             prepare_copy(path)
-    if batched:
-        prepare_trial(lab)
+
 
 
 def compare(history):
@@ -136,9 +150,13 @@ def compare(history):
             folder = root/str(batched)
             folder.mkdir()
             with isolated(folder,batched) as lab:
-                lab.DATA_DIR.mkdir(parents=True)
-                seed_files(lab,template,history,batched)
-                data,times,source = run(lab)
+                enrollment = None
+                if batched:
+                    enrollment = prepare_trial(lab,SETTINGS,lambda:seed_files(lab,template,history,True))
+                else:
+                    lab.DATA_DIR.mkdir(parents=True)
+                    seed_files(lab,template,history,False)
+                data,times,source = run(lab,enrollment)
                 metrics.append(times)
                 if not batched:
                     expected, identity = data, source
@@ -178,8 +196,7 @@ class CycleParity(unittest.TestCase):
             folder = root/"trial"
             folder.mkdir()
             with isolated(folder,True) as lab:
-                lab.DATA_DIR.mkdir(parents=True)
-                seed_files(lab,template,0,True)
+                enrollment = prepare_trial(lab,SETTINGS,lambda:seed_files(lab,template,0,True))
                 commit = csv_candidate.append_batch
                 sent = []
                 def interrupt(file,rows):
@@ -189,7 +206,7 @@ class CycleParity(unittest.TestCase):
                     sent.append(file)
                 with patch.object(csv_candidate,"append_batch",interrupt):
                     with self.assertRaisesRegex(OSError,"second batch"):
-                        run(lab)
+                        run(lab,enrollment)
                 self.assertEqual(sent,[lab.OBS_FILE])
                 self.assertFalse(lab.STATE_FILE.exists())
                 with lab.OBS_FILE.open(newline="",encoding="utf-8") as stream:
@@ -200,33 +217,80 @@ class CycleParity(unittest.TestCase):
                 restarted.run_paper_research = Mock()
                 for sequence in (1,2):
                     with self.assertRaisesRegex(ValueError,"Incomplete"):
-                        run_trial(restarted,sequence,[],{})
+                        run_trial(restarted,sequence,[],SETTINGS,enrollment=enrollment)
                 restarted.run_paper_research.assert_not_called()
                 self.assertEqual(restarted.OBS_FILE.read_bytes(),retained)
-                self.assertRaises(FileExistsError,prepare_trial,restarted)
+                self.assertRaises(FileExistsError,prepare_trial,restarted,SETTINGS,lambda:None)
 
-    def test_reentry_and_duplicate_blocked(self):
+    @contextmanager
+    def trial(self):
         with TemporaryDirectory() as tmp, isolated(Path(tmp).resolve(),True) as lab:
-            lab.DATA_DIR.mkdir(parents=True)
-            prepare_trial(lab)
+            template = {p.name:["test"] for p in (lab.OBS_FILE,lab.TRADE_FILE,lab.DECISION_FILE,
+                        lab.SHADOW_TRADE_FILE,lab.EQUITY_FILE,lab.DATA_DIR/"signal_actions.csv")}
+            enrollment = prepare_trial(lab,SETTINGS,lambda:seed_files(lab,template,0,True))
+            lab.run_paper_research = Mock()
+            yield lab,partial(run_trial,lab,enrollment=enrollment)
+
+    def test_reentry_and_incomplete_result_blocked(self):
+        with self.trial() as (lab,invoke):
             def op(*args,**kwargs):
                 with self.assertRaisesRegex(ValueError,"Incomplete"):
-                    run_trial(lab,2,[],{})
+                    invoke(2,[],SETTINGS)
                 return {"models":lab.MODEL_SPECS}
-            lab.run_paper_research = Mock(side_effect=op)
-            run_trial(lab,1,[],{})
-            for seq in (1,3):
-                self.assertRaises(ValueError,run_trial,lab,seq,[],{})
+            lab.run_paper_research.side_effect = op
+            with self.assertRaisesRegex(ValueError,"Incomplete lab result"):
+                invoke(1,[],SETTINGS)
+            for seq in (1,2,3):
+                self.assertRaises(ValueError,invoke,seq,[],SETTINGS)
             lab.run_paper_research.assert_called_once()
 
-    def test_observer_failure_and_missing_journal(self):
-        with TemporaryDirectory() as tmp, isolated(Path(tmp).resolve(),True) as lab:
-            lab.DATA_DIR.mkdir(parents=True)
-            lab.run_paper_research = Mock(return_value={
-                "models":lab.MODEL_SPECS,"strategy16":{"status":"OBSERVER_FAILED"}})
-            self.assertRaises(ValueError,run_trial,lab,1,[],{})
+    def test_lost_or_replaced_journal_cannot_bootstrap(self):
+        with self.trial() as (lab,invoke):
+            journal = lab.DATA_DIR/"fixture_cycles.sqlite3"
+            saved = journal.with_suffix(".original")
+            journal.rename(saved)
+            self.assertRaises(ValueError,invoke,1,[],SETTINGS)
+            self.assertRaises(FileExistsError,prepare_trial,lab,SETTINGS,lambda:None)
+            journal.write_bytes(saved.read_bytes())
+            self.assertRaises(ValueError,invoke,1,[],SETTINGS)
             lab.run_paper_research.assert_not_called()
-            prepare_trial(lab)
-            self.assertRaises(ValueError,run_trial,lab,1,[],{})
-            self.assertRaises(ValueError,run_trial,lab,2,[],{})
+
+    def test_setting_and_ledger_drift_stop_before_effects(self):
+        with self.trial() as (lab,invoke):
+            self.assertRaises(ValueError,invoke,1,[],dict(NORMAL_TRADE_SIZE_USDC=2))
+            with patch.dict("os.environ",{"PAPER_EXIT_CONFIRMATIONS":"999"}):
+                self.assertRaises(ValueError,invoke,1,[],SETTINGS)
+            with lab.OBS_FILE.open("ab") as stream:
+                stream.write(b"unexpected\n")
+            self.assertRaises(ValueError,invoke,1,[],SETTINGS)
+            lab.run_paper_research.assert_not_called()
+
+    def test_observer_failure(self):
+        with self.trial() as (lab,invoke):
+            lab.run_paper_research.return_value = {
+                "models":lab.MODEL_SPECS,"strategy16":{"status":"OBSERVER_FAILED"}}
+            self.assertRaises(ValueError,invoke,1,[],SETTINGS)
+            self.assertRaises(ValueError,invoke,2,[],SETTINGS)
             lab.run_paper_research.assert_called_once()
+
+    def test_success_label_alone_cannot_complete(self):
+        with self.trial() as (lab,invoke):
+            lab.run_paper_research.return_value = {
+                "models":lab.MODEL_SPECS,"strategy16":{"status":"FIXTURE"}}
+            with self.assertRaisesRegex(ValueError,"Missing observer receipt"):
+                invoke(1,[],SETTINGS)
+            self.assertRaises(ValueError,invoke,2,[],SETTINGS)
+            lab.run_paper_research.assert_called_once()
+
+    def test_same_length_corruption_before_commit_is_rejected(self):
+        from analysis.cryp13 import csv_candidate
+        commit = csv_candidate.append_batch
+        def changed(path,rows):
+            commit(path,rows)
+            if path.name == "model_equity.csv":
+                with path.open("r+b") as file:
+                    file.seek(-3,2)
+                    file.write(b"!")
+        with patch.object(csv_candidate,"append_batch",changed):
+            with self.assertRaisesRegex(ValueError,"Appended bytes"):
+                compare(0)
