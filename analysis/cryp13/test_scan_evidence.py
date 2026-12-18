@@ -217,15 +217,26 @@ class Scans(unittest.TestCase):
         def read():
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
         self.assertFalse(read()["roster_fresh"])
+        faults = {
+            "timeout": None,
+            "mapping": {},
+            "missing_address": [dict(chainId="solana")],
+            "padded_chain": [dict(chainId="solana ", tokenAddress="omitted")],
+            "case_alias": [dict(chainId="Solana", tokenAddress="omitted")],
+            "padded_address": [dict(chainId="solana", tokenAddress=" padded")],
+            "mixed": [dict(chainId="solana", tokenAddress="accepted"),
+                      dict(chainId=" SOLANA", tokenAddress="omitted")],
+        }
         for failed in (None,*DEX_FEEDS):
-            for fault in ("timeout","mapping","missing_address"):
+            for fault, malformed in faults.items():
                 def fake(url,**kwargs):
                     if failed and url.endswith(failed):
                         if fault=="timeout":
                             raise TimeoutError("untrusted response")
-                        payload = {} if fault=="mapping" else [dict(chainId="solana")]
+                        payload = malformed
                     else:
                         payload = [] if url.endswith(DEX_FEEDS[0]) else [
+                            dict(chainId="ethereum",tokenAddress="other"),
                             dict(chainId="solana",tokenAddress="accepted")]
                     return SimpleNamespace(raise_for_status=lambda:None,json=lambda:payload)
 
@@ -237,7 +248,7 @@ class Scans(unittest.TestCase):
                     self.assertEqual(get.call_args_list,before+before)
                     self.assertEqual(len(before),3)
                 report = read()
-                self.assertEqual(report["complete"],failed is None)
+                self.assertEqual(report["complete"],failed is None, (failed, fault))
                 self.assertEqual(report["consecutive_rosters"],2 if failed is None else 0)
                 self.assertNotIn("untrusted",json.dumps(report))
                 counts = report["selected_diagnostic"]["dex_feeds"]
