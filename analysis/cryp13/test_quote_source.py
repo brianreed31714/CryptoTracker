@@ -121,3 +121,37 @@ class ProducerQuotes(unittest.TestCase):
                 else:
                     self.assertEqual(route(fixture.c,changed),"EARLY_ACCEL")
         self.assertEqual(baseline,coverage_manifest("a"*64,base.lab,dict(config,unrelated="omit")))
+
+    def test_transient_quote_policy_change_is_observed_without_overriding_controls(self):
+        from analysis.cryp13.coverage_binding import observe_quote_settings, quote_policy
+
+        def exercise(watch,change):
+            settings = dict(EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT=2.0)
+            trace = {}
+            policy = quote_policy(settings)[1]
+            view = observe_quote_settings(settings,trace) if watch else settings
+            calls = []
+            def transport(url,*,headers,timeout,params=None):
+                calls.append(params)
+                if params is None:
+                    data = {"data":{"attributes":{"price_usd":"1"}}}
+                else:
+                    if change:
+                        settings["EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT"] = 0.5
+                    value = "100" if params["inputMint"]=="unit" else "990000" if len(calls)==3 else "1000000"
+                    data = dict(outAmount=value)
+                return SimpleNamespace(ok=True,json=lambda:data)
+            env = producer(transport)
+            fixture = base.Inputs()
+            fixture.setUp()
+            result = env["execution_integrity_check"](fixture.c,None,1,view)
+            settings["EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT"] = 2.0
+            self.assertEqual(quote_policy(settings)[1],policy)
+            self.assertEqual(len(calls),5)
+            self.assertEqual(result["passed"],not change)
+            if watch:
+                self.assertEqual(trace,dict(quote_policy_sha256=policy,quote_drift=change))
+            return result,calls
+
+        for change in (False,True):
+            self.assertEqual(exercise(True,change),exercise(False,change))

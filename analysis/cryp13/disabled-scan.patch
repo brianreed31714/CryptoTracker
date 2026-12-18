@@ -93,16 +93,24 @@
 +    scan_trace=None,
  ):
      print()
-@@ -8408,5 +8451,5 @@
+@@ -8408,5 +8451,12 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
++    quote_settings = settings
++    if scan_trace is not None:
++        try:
++            from analysis.cryp13.coverage_binding import observe_quote_settings
++            quote_settings = observe_quote_settings(settings, scan_trace)
++        except Exception:
++            scan_trace["quote_drift"] = True
 +    candidates = scan_candidates(settings, scan_trace=scan_trace)
      candidates = apply_social_scores(candidates, settings)
      candidates = apply_whale_scores(candidates, settings)
-@@ -8460,4 +8503,12 @@
+@@ -8460,4 +8510,12 @@
          for candidate in candidates:
-             candidate["research_entry_path"] = surge_entry_path(candidate, settings)
+-            candidate["research_entry_path"] = surge_entry_path(candidate, settings)
++            candidate["research_entry_path"] = surge_entry_path(candidate, quote_settings)
 +        if scan_trace is not None:
 +            scan_trace["enriched"] = time.time_ns()
 +            try:
@@ -113,14 +121,21 @@
 +                scan_trace["enriched_sha256"] = None
          try:
              strategy16_observer = None
-@@ -8480,5 +8531,5 @@
+@@ -8480,5 +8538,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -9003,6 +9054,12 @@
+@@ -8491,5 +8549,5 @@
+                     api_key,
+                     size,
+-                    settings,
++                    quote_settings,
+                 ),
+                 exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
+@@ -9003,6 +9061,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -133,7 +148,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9069,6 @@
+@@ -9012,5 +9076,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,

@@ -114,6 +114,51 @@ ENTRY_PATH_KEYS = (
 )
 
 
+INTEGRITY_KEYS = (
+    "EXECUTION_INTEGRITY_ENABLED","GECKOTERMINAL_ENABLED",
+    "EARLY_MIN_ROUNDTRIP_RETURN_PCT","NORMAL_MIN_ROUNDTRIP_RETURN_PCT",
+    "MIN_ROUNDTRIP_RETURN_PCT","EXEC_MAX_DEX_GECKO_DIVERGENCE_PCT",
+    "EXEC_REQUIRE_GECKO_PRICE","EXEC_ROUNDTRIP_SAMPLES",
+    "EXEC_ROUNDTRIP_SAMPLE_DELAY_SECONDS","EXEC_MAX_ROUNDTRIP_RETURN_PCT",
+    "EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT","EXEC_MAX_JUPITER_CONSENSUS_DIVERGENCE_PCT",
+    "EXEC_REQUIRE_JUPITER_PRICE_CONSENSUS",
+)
+
+
+def quote_policy(settings):
+    values = {k:settings[k] for k in ENTRY_PATH_KEYS+INTEGRITY_KEYS if k in settings}
+    require(all(type(v) in (int,float,bool,str) for v in values.values()))
+    return MappingProxyType(values),digest(values)
+
+
+def observe_quote_settings(settings,trace):
+    """Compare every control read against the frozen policy. Never override a control value."""
+    frozen,trace["quote_policy_sha256"] = quote_policy(settings)
+    trace["quote_drift"] = False
+    missing = object()
+
+    class Reads:
+        def __getitem__(self,key):
+            try:
+                value = settings[key]
+            except KeyError:
+                if key in frozen or key not in ENTRY_PATH_KEYS+INTEGRITY_KEYS:
+                    trace["quote_drift"] = True
+                raise
+            expected = frozen.get(key,missing)
+            if type(value) is not type(expected) or value!=expected:
+                trace["quote_drift"] = True
+            return value
+
+        def get(self,key,default=None):
+            try:
+                return self[key]
+            except KeyError:
+                return default
+
+    return Reads()
+
+
 def coverage_manifest(producer,lab,settings):
     """Compare the scoring functions actually used with the supplied lab bytes."""
     require(type(producer) is str and re.fullmatch("[0-9a-f]{64}",producer))
@@ -129,17 +174,9 @@ def coverage_manifest(producer,lab,settings):
     names = set(re.findall(r'["\'](PAPER_[A-Z0-9_]+)["\']',raw.decode("utf-8-sig")))
     scan = scanner_binding(import_module("market_scanner_2"),settings)
     inputs = dict(scanner_sha256=scan,
-                  entry_path={k:settings[k] for k in ENTRY_PATH_KEYS if k in settings},
+                  quote_policy_sha256=quote_policy(settings)[1],
                   environment={k:os.getenv(k) for k in names},
                   models={k:asdict(v) for k,v in lab.MODEL_SPECS.items()},
-                  integrity={k:settings.get(k) for k in (
-                      "EXECUTION_INTEGRITY_ENABLED","GECKOTERMINAL_ENABLED",
-                      "EARLY_MIN_ROUNDTRIP_RETURN_PCT","NORMAL_MIN_ROUNDTRIP_RETURN_PCT",
-                      "MIN_ROUNDTRIP_RETURN_PCT","EXEC_MAX_DEX_GECKO_DIVERGENCE_PCT",
-                      "EXEC_REQUIRE_GECKO_PRICE","EXEC_ROUNDTRIP_SAMPLES",
-                      "EXEC_ROUNDTRIP_SAMPLE_DELAY_SECONDS","EXEC_MAX_ROUNDTRIP_RETURN_PCT",
-                      "EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT","EXEC_MAX_JUPITER_CONSENSUS_DIVERGENCE_PCT",
-                      "EXEC_REQUIRE_JUPITER_PRICE_CONSENSUS")},
                   sizes={k:settings.get(k) for k in ("NORMAL_TRADE_SIZE_USDC","EARLY_ACCEL_TRADE_SIZE_USDC")})
     modules = ("coverage_binding","cycle_guard","paper_hook","producer_capture","quote_coverage","scan_evidence",
                "regime_engine","regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")

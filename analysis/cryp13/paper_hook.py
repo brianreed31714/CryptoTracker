@@ -142,8 +142,10 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
             if scanner is not None or (scan_trace is not None and run is lab.run_paper_research):
                 require(scanner is market_scanner_2)
                 require(scan_trace is not None)
-                from analysis.cryp13.coverage_binding import check_selection
+                from analysis.cryp13.coverage_binding import check_selection, quote_policy
                 check_selection(scan_trace,scanner,settings,candidates)
+                require(scan_trace["quote_drift"] is False)
+                require(scan_trace["quote_policy_sha256"] == quote_policy(settings)[1])
                 for stage in ("before_discovery","after_selection","after_scan"):
                     require(scan_trace[stage] == expected["scanner_sha256"])
             if (files != (_file_id(path),_file_id(manifest)) or
