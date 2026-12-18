@@ -163,7 +163,7 @@ class ObservedTrial(unittest.TestCase):
 
     def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
                       restart=False,interrupt=False,resume=False,omit_trace=False,flat=False,scan_cases=None,
-                      fallback=None):
+                      fallback=None,forged=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -266,6 +266,8 @@ class ObservedTrial(unittest.TestCase):
                     trace["outcomes"][0].update(address="other",mint="other")
                 if scan_cases:
                     trace,rows = self.scanned_rows(code,session,sequence,scan_cases[sequence-1],rows[0],Clock)
+                if forged and sequence==2:
+                    trace["before_discovery"] = "f"*64
                 if omit_trace and sequence==2:
                     trace = None
                 if tamper and sequence==2:
@@ -294,6 +296,7 @@ class ObservedTrial(unittest.TestCase):
                     self.assertEqual(item["cycle"],cycle)
                     caller = item["binding"].pop("caller")
                     self.assertEqual(caller["kind"],"disposable_trial")
+                    self.assertEqual(item["evidence_scope"],"disposable_fixture" if scan else "disposable_callback_only")
                     self.assertEqual(caller["sequence"],len(reports)+1)
                     self.assertEqual(item["binding"],manifest)
                     self.assertEqual(len(item["receipt_digests"]),len(item["timings"]))
@@ -479,6 +482,13 @@ class ObservedTrial(unittest.TestCase):
             _,reports = self.paired_cycles(True,scan=True,attribute_exit=True,omit_trace=True)
             warning.assert_any_call("CRYP13 disposable trial held: missing scan trace")
             warning.assert_any_call("CRYP13 disposable trial held: control sequence 2, pilot rows 1")
+        self.assertEqual(len(reports),1)
+        self.assertEqual(self.phase(),(3,"complete"))
+
+    def test_fixture_with_scanner_claim_is_held(self):
+        control,_ = self.paired_cycles(False,scan=True)
+        observed,reports = self.paired_cycles(True,scan=True,forged=True)
+        self.assertEqual(control,observed)
         self.assertEqual(len(reports),1)
         self.assertEqual(self.phase(),(3,"complete"))
 

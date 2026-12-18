@@ -91,6 +91,35 @@ class Hook(unittest.TestCase):
                 self.assertFalse(path.exists())
                 self.assertEqual(run.call_count,6)
 
+    def test_direct_caller_cannot_append_to_disposable_history(self):
+        from analysis.cryp13.paper_hook import configured_run
+        producer = "a"*64
+        lab = base.lab
+        settings = {"LIVE_TRADING":False}
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            for attr in ("DATA_DIR","STATE_FILE","OBS_FILE","DECISION_FILE","TRADE_FILE",
+                         "SHADOW_TRADE_FILE","EQUITY_FILE","SUMMARY_DIR"):
+                stack.enter_context(patch.object(lab,attr,Path(tmp)/getattr(lab,attr).name))
+            folder = Path(tmp)/"data"/"cryp13"
+            folder.mkdir(parents=True)
+            expected = coverage_manifest(producer,lab,settings)
+            (folder/"activation.json").write_text(json.dumps(expected))
+            ledger = folder/"regime.sqlite3"
+            fixture = dict(binding=dict(expected,caller=dict(kind="disposable_trial",sequence=1)),
+                           evidence_scope="disposable_fixture",fixture_trial={},cycle="original")
+            with closing(sqlite3.connect(ledger)) as db, db:
+                db.execute("PRAGMA application_id=0x43523133")
+                db.execute("CREATE TABLE cryp13_quote_coverage (cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
+                db.execute("INSERT INTO cryp13_quote_coverage VALUES (?,?)",("original",json.dumps(fixture)))
+            observer = Mock(return_value={})
+            result = configured_run(tmp,lab.run_paper_research,producer,lab)(
+                [],settings,strategy16_observer=observer)
+            self.assertEqual(set(result["models"]),set(lab.MODEL_SPECS))
+            observer.assert_called_once()
+            with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                self.assertEqual(db.execute("SELECT cycle FROM cryp13_quote_coverage").fetchall(),[("original",)])
+                self.assertEqual(json.loads(db.execute("SELECT payload FROM cryp13_quote_coverage").fetchone()[0]),fixture)
+
     def test_matching_scanner_and_mid_cycle_drift(self):
         import market_scanner_2 as scanner
         from time import time_ns
@@ -180,6 +209,7 @@ class Hook(unittest.TestCase):
                 self.assertEqual([r["scan"]["attempt"] for r in records],
                                  [1] if attempt<12 else [1,12])
                 for record in records:
+                    self.assertEqual(record["evidence_scope"],"scanner_coverage")
                     self.assertEqual(record["binding"],dict(expected,caller=dict(kind="paper_lab")))
                     self.assertEqual(record["scan"]["consecutive_rosters"],1)
                     diagnostic = record["scan"]["selected_diagnostic"]

@@ -61,6 +61,7 @@ def trial_stop_snapshot(lab, settings, policy, enrollment, binding, config_hash)
                 "SELECT rowid,cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"),1):
             report = json.loads(payload)
             caller = dict(kind="disposable_trial",sequence=n,trial_sha256=trial)
+            require(report.get("evidence_scope")=="disposable_fixture")
             require(idx==n and report["binding"]==dict(binding,caller=caller))
             require(report["order_allowed"] is False and report["paper_execution_eligible"] is False)
             books = report["fixture_trial"]

@@ -37,6 +37,26 @@ def _trial_hold(lab, db, binding, traced, schema):
     return None
 
 
+def _check_scope(db, binding, traced):
+    """Keep each configured ledger in its original scope, including on restart."""
+    from analysis.cryp13.quote_coverage import evidence_scope
+    scope = evidence_scope(binding,traced)
+    # Check endpoints under the writer lock. Full trial replay belongs to stop review.
+    for order in ("ASC","DESC"):
+        row = db.execute("SELECT cycle,payload FROM cryp13_quote_coverage "
+                         "ORDER BY rowid "+order+" LIMIT 1").fetchone()
+        if row is None:
+            return
+        prior = json.loads(row[1])
+        require(prior["cycle"]==row[0] and prior["evidence_scope"]==scope)
+        require(("fixture_trial" in prior)==(scope=="disposable_fixture"))
+        require(("scan" in prior)==traced)
+        expected = binding
+        if binding["caller"]["kind"]=="disposable_trial":
+            expected = dict(binding,caller=dict(binding["caller"],sequence=prior["binding"]["caller"]["sequence"]))
+        require(prior["binding"]==expected)
+
+
 def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=None,
               validate=None, scan_trace=None, **kwargs):
     if pilot_db is None or type(candidates) not in (list,tuple):
@@ -94,6 +114,8 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             require(schema in ([],[("table","cryp13_quote_coverage")]))
             if disposable:
                 hold = _trial_hold(lab,pilot_db,binding,scan_trace is not None,schema)
+            if schema and not hold:
+                _check_scope(pilot_db,binding,scan_trace is not None)
     except Exception:
         pilot_db.rollback()
         print("CRYP13 paper cycle unavailable")
@@ -139,7 +161,13 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
 
         def validate():
             import market_scanner_2
-            if scanner is not None or (scan_trace is not None and run is lab.run_paper_research):
+            caller = caller_identity(run,lab)
+            if caller["kind"]=="disposable_trial":
+                require(scanner is None)
+                if scan_trace is not None:
+                    for key in ("before_discovery","after_selection","after_scan","selection","quote_policy_sha256"):
+                        require(scan_trace.get(key) is None)
+            elif scanner is not None or scan_trace is not None:
                 require(scanner is market_scanner_2)
                 require(scan_trace is not None)
                 from analysis.cryp13.coverage_binding import check_selection, quote_policy
@@ -155,7 +183,7 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
                     settings.get("LIVE_TRADING") is not False or
                     coverage_manifest(producer,lab,settings) != expected):
                 raise ValueError("Coverage binding changed")
-            return dict(expected,caller=caller_identity(run,lab))
+            return dict(expected,caller=caller)
 
         try:
             validate()

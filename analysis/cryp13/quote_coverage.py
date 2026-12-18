@@ -167,6 +167,15 @@ def summarize(record, settings, ttl, *, lab):
     return report
 
 
+def evidence_scope(binding, traced):
+    kind = (binding or {}).get("caller",{}).get("kind")
+    if kind=="paper_lab":
+        return "scanner_coverage" if traced else "paper_callback_only"
+    if kind=="disposable_trial":
+        return "disposable_fixture" if traced else "disposable_callback_only"
+    return "unbound_diagnostic"
+
+
 def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck, scan="null"):
     """Stage one row. Only the caller that reserved the writer can commit."""
     require(db.in_transaction)
@@ -183,6 +192,7 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("
                    "cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
         trace = json.loads(scan)
+        report["evidence_scope"] = evidence_scope(binding,trace is not None)
         if trace is not None:
             from analysis.cryp13.scan_evidence import inspect_scan
             last = db.execute("SELECT payload FROM cryp13_quote_coverage ORDER BY rowid DESC LIMIT 1").fetchone()
