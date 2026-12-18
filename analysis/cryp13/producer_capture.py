@@ -10,16 +10,16 @@ price_1h whale_score_bonus birdeye_smart_bonus token_social_bonus
 pair_address mark_status chain base_mint quote_mint source_price_usd price_unit""".split()
 
 
-_regime_exit = ContextVar("disposable_regime_exit",default=None)
+_trial_exit = ContextVar("disposable_exit",default=(None,None))
 
 
 def trial_exit(lookup, model, position):
     """Used only in the disposable lab, before the original callback runs."""
-    context = _regime_exit.set(position if model=="regime_filtered" else None)
+    context = _trial_exit.set((model,position))
     try:
         return lookup(position)
     finally:
-        _regime_exit.reset(context)
+        _trial_exit.reset(context)
 
 
 def position_id(position):
@@ -36,23 +36,27 @@ def position_id(position):
 
 def parent_request(event):
     from analysis.cryp13.fixture_evidence import digest
-    return digest([event[k] for k in ("cycle","request_sequence","owner","regime_position",
+    field = "early_position" if event["owner"]=="early_breakout" else "regime_position"
+    return digest([event[k] for k in ("cycle","request_sequence","owner",field,
                    "kind","mint","token_raw","input_unit","output_unit","requested_utc_ns","offset_ns")])
 
 
-def parent_entry(result):
+def parent_entry(result, owner="regime_filtered"):
     buys = [t for t in result["trade_events"]
-            if t["model"]=="regime_filtered" and t["action"]=="BUY"]
+            if t["model"]==owner and t["action"]=="BUY"]
     if len(buys)!=1:
         return None
     trade = buys[0]
-    position = result["models"]["regime_filtered"].get("position")
+    position = result["models"][owner].get("position")
     if not position or any(position[k]!=trade[k] for k in (
             "token_address","entry_time","entry_price","size_usdc")):
         return None
     if trade["roundtrip_preflight_pct"]!=position["roundtrip_pct"]:
         return None
-    return dict(owner="regime_filtered",position=position_id(position),entry_time=position["entry_time"])
+    entry = dict(owner=owner,position=position_id(position),entry_time=position["entry_time"])
+    if owner=="early_breakout":
+        entry["mint"] = position["token_address"]
+    return entry
 
 
 def scalar(value):
@@ -84,10 +88,13 @@ def legs(check):
                          for s in check["samples"]])
 
 
-def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, capture_parent=False, **kwargs):
+def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, capture_parent=False, early_fixture=False, **kwargs):
     if sink is None or type(candidates) not in (list, tuple):
         return run(candidates, settings, **kwargs)
     try:
+        owner = "early_breakout" if early_fixture else "regime_filtered"
+        prefix_name = "early" if early_fixture else "regime"
+        field = prefix_name+"_position"
         start = monotonic_ns()
         prior = [row.get('paper_model_scores') for row in candidates]
         events = []
@@ -120,8 +127,10 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                              requested_utc_ns=time_ns())
                 if sell:
                     event["token_raw"] = int(row.get("entry_token_raw") or 0)
-                    if _regime_exit.get() is row:
-                        event.update(regime_position=position_id(row),owner="regime_filtered",
+                    model, position = _trial_exit.get()
+                    if model==owner and position is row:
+                        event[field] = position_id(row)
+                        event.update(owner=owner,
                                      request_sequence=issued,input_unit="token_raw",output_unit="USDC")
                         event["request_sha256"] = parent_request(event)
                 else:
@@ -132,12 +141,19 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
             try:
                 result = callback(row, *args)
             except Exception:
-                record["invalid"] = True
+                # Preserve a failed Early sell as unavailable. The control still
+                # receives the original exception and applies its own policy.
+                if early_fixture and sell:
+                    event.update(received_utc_ns=time_ns(), end_offset_ns=monotonic_ns()-start,
+                                 result=None)
+                    events.append(event)
+                else:
+                    record["invalid"] = True
                 raise
             try:
                 event.update(received_utc_ns=time_ns(), end_offset_ns=monotonic_ns()-start)
                 event["result"] = scalar(result) if sell else legs(result)
-                if "regime_position" in event and position_id(row)!=event["regime_position"]:
+                if field in event and position_id(row)!=event[field]:
                     record["invalid"] = True
                 events.append(event)
                 if at_receipt is not None and not sell:
@@ -162,12 +178,12 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
     try:
         if not record.get("invalid"):
             if capture_parent:
-                record["regime_entry"] = parent_entry(result)
-            if any("regime_position" in e for e in events):
-                record["regime_sales"] = [select(t,("entry_time","entry_price","size_usdc",
+                record[prefix_name+"_entry"] = parent_entry(result,owner)
+            if any(field in e for e in events):
+                record[prefix_name+"_sales"] = [select(t,("entry_time","entry_price","size_usdc",
                     "roundtrip_preflight_pct","token_address","exit_quote_status","exit_value_usdc"))
                     for t in result["trade_events"]
-                    if t["model"]=="regime_filtered" and t["action"]=="SELL"]
+                    if t["model"]==owner and t["action"]=="SELL"]
             record["scored"] = current_scores()
             record["end_utc_ns"] = time_ns()
             record["elapsed_ns"] = monotonic_ns()-start

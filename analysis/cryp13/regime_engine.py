@@ -122,38 +122,45 @@ def stage_disposable(lab, record, settings, report, previous, ttl):
     require(lab._STRATEGY16_LAB_SOURCE_SHA256 == binding["lab_sha256"])
     trial = _trial_lab(lab)
     result = _cycle(trial,record,settings,prior,ttl,None,allowed)
+    _link_entries(lab,result,record,record["regime_entry"],"regime_filtered")
+    result.update(source="synthetic_callbacks",lab_sha256=binding["lab_sha256"],
+                  entry_receipts=allowed,states=_states(result))
+    return result
+
+
+def _link_entries(lab,result,record,entry,owner):
     # Only a BUY from this very cycle can establish a link. Do not adopt a
     # different control position later, even if its mint and size are identical.
     from analysis.cryp13.producer_capture import position_id
-    entry = record["regime_entry"]
-    if entry is not None and entry["owner"]=="regime_filtered":
+    if entry is not None and entry["owner"]==owner:
         for path,trade in result["events"]:
             if path!=lab.TRADE_FILE.name or trade.get("action")!="BUY":
                 continue
             p = result["models"][trade["model"]]["position"]
             if position_id(dict(p,entry_time=entry["entry_time"]))==entry["position"]:
                 p["parent_link"] = dict(entry,cycle=record["cycle"],pilot=position_id(p))
-    result.update(source="synthetic_callbacks",lab_sha256=binding["lab_sha256"],
-                  entry_receipts=allowed,states=_states(result))
-    return result
 
 
-def parent_receipt(record, position, now, ttl):
+def parent_receipt(record, position, now, ttl, *, owner="regime_filtered"):
     """Select by owner and exact position before examining any proceeds."""
     from analysis.cryp13.producer_capture import position_id, parent_request
+    require(owner in ("early_breakout","regime_filtered"))
+    prefix = "early" if owner=="early_breakout" else "regime"
+    field = prefix+"_position"
     link = position.get("parent_link")
-    require(link and link["owner"]=="regime_filtered" and link["pilot"]==position_id(position))
+    require(link and link["owner"]==owner and link["pilot"]==position_id(position))
     require(link["cycle"] and link["cycle"]!=record["cycle"])
-    tagged = [(i,e) for i,e in enumerate(record["events"]) if "regime_position" in e]
+    tagged = [(i,e) for i,e in enumerate(record["events"]) if field in e]
     require(len(tagged)==1)
     index,event = tagged[0]
-    require(event["owner"]==link["owner"] and event["regime_position"]==link["position"])
+    require(event["owner"]==link["owner"] and event[field]==link["position"])
     require(position_id(dict(position,entry_time=link["entry_time"]))==link["position"])
     require(type(event["request_sequence"]) is int and event["request_sequence"]==index+1)
     require(event["input_unit"]=="token_raw" and event["output_unit"]=="USDC")
     require(event["request_sha256"]==parent_request(event))
-    require(len(record["regime_sales"])==1)
-    sale = record["regime_sales"][0]
+    sales = record[prefix+"_sales"]
+    require(len(sales)==1)
+    sale = sales[0]
     require(sale["entry_time"]==link["entry_time"])
     require(all(sale[k]==position[k] for k in ("entry_price","size_usdc","token_address")))
     require(sale["roundtrip_preflight_pct"]==position["roundtrip_pct"])
@@ -185,7 +192,37 @@ def simulate_fixture(record, settings, prior, *, freshness_ns, breadth_sample=No
         sys.modules.pop(spec.name, None)
 
 
-def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
+def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
+    """Offline only. Follow a new Early entry, never a previously held position."""
+    from analysis.cryp13.cycle_inputs import measures
+    require(settings.get("LIVE_TRADING") is False and record["order_allowed"] is False)
+    require(type(freshness_ns) is int and 0 < freshness_ns <= 30_000_000_000)
+    entry = record["early_entry"]
+    owner = "early_breakout"
+    arms = {k:v for k,v in pilot_rows().items() if k.startswith((
+        "dec13.early_breakout.score_floor.","dec13.early_breakout.risk_on_only."))}
+    require(len(arms)==4)
+    regime = checked_regime(lab,record)
+    spec = lab.MODEL_SPECS[owner]
+    require(spec.size_key=="EARLY" and spec.roundtrip_floor==99 and spec.threshold==62)
+    require(spec.stop_pct==-4 and spec.max_hold_minutes==30)
+    allowed = {}
+    for row,actual in zip(record["candidates"],record["scored"]):
+        measures(actual["scores"],(owner,))
+        require(actual["scores"][owner]==lab._model_score(row,spec,regime))
+        if entry is not None and entry["owner"]==owner and row["token_address"]==entry["mint"]:
+            allowed = dict.fromkeys(arms,entry["mint"])
+    result = _cycle(_trial_lab(lab),record,settings,prior,freshness_ns,None,allowed,early=arms)
+    _link_entries(lab,result,record,entry,owner)
+    for key,model in result["models"].items():
+        if model.get("position") and not (prior and prior["models"][key].get("position")):
+            require("parent_link" in model["position"])
+    result.update(source="synthetic_callbacks",states=_states(result),order_allowed=False,
+                  paper_execution_eligible=False)
+    return result
+
+
+def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=None):
     require(type(ttl) is int and ttl > 0)
     require(time_ns()-ttl <= record["start_utc_ns"] <= record["end_utc_ns"] <= time_ns())
     regime = checked_regime(lab,record)
@@ -194,21 +231,28 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
     require(len(arms)==7 and len(BREADTH)==7)
     if sample is not None:
         arms.update(BREADTH)
+    owner = "regime_filtered"
+    if early is not None:
+        require(sample is None and allowed is not None)
+        arms, owner = early, "early_breakout"
     terms = {key:identity(row) for key,row in arms.items()}
     if prior is not None:
         require(prior["terms"] == terms and prior["end_utc_ns"] < record["start_utc_ns"])
         require(set(prior["models"]) == set(terms) and prior["cycle"] != record["cycle"])
     state = dict(models=deepcopy(prior["models"]) if prior is not None else {})
     events = []
-    base = lab.MODEL_SPECS["regime_filtered"]
+    base = lab.MODEL_SPECS[owner]
     breadth = breadth_window(record,regime,sample,prior) if sample is not None else None
     changes = {k:v["definition"]["change"] for k,v in arms.items()}
-    lab.MODEL_SPECS = {k:replace(base, threshold=v.get("score_floor",base.threshold))
+    lab.MODEL_SPECS = {k:replace(base, threshold=v.get("score_floor",base.threshold),
+                                 requires_risk_on=base.requires_risk_on or v.get("risk_on_only",False))
                        for k,v in changes.items()}
     safety, close, flag = lab._model_safety_pass, lab._close_position, lab._bool_env
 
     def gate(name, row, spec, regime, score):
-        ok, why = safety("regime_filtered",row,spec,regime,score)
+        ok, why = safety(owner,row,spec,regime,score)
+        if early is not None and prior and prior["models"][name].get("position"):
+            return False, list(why)+["held_at_cycle_start"]
         if allowed is not None and allowed.get(name) != row["token_address"]:
             return False, list(why)+["unverified_entry_receipt"]
         if breadth is not None and not breadth["complete"]:
@@ -223,13 +267,18 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         now = time_ns()
         local_observation(record,record["cycle"],kind,mint,size,now-ttl,now)
         field = "token_raw" if kind == "sell" else "size_usdc"
-        return next(e["result"] for e in record["events"] if e["cycle"] == record["cycle"]
-                    and e["kind"] == kind and e["mint"] == mint and Decimal(str(e[field])) == size)
+        value = next(e["result"] for e in record["events"] if e["cycle"] == record["cycle"]
+                     and e["kind"] == kind and e["mint"] == mint and Decimal(str(e[field])) == size)
+        if early is not None:
+            expected = settings.get("EXEC_ROUNDTRIP_SAMPLES",2)
+            require(settings.get("EXECUTION_INTEGRITY_ENABLED",True) in (True,1))
+            require(type(expected) is int and expected > 0 and len(value["samples"])==expected)
+        return value
 
     def exit_lookup(position):
         if allowed is None:
             return observed("sell",position["token_address"],position["entry_token_raw"])
-        index, value = parent_receipt(record,position,time_ns(),ttl)
+        index, value = parent_receipt(record,position,time_ns(),ttl,owner=owner)
         position["parent_sell_index"] = index
         return value
 
@@ -257,7 +306,8 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
             index = position["parent_sell_index"]
             trade["parent_sell_index"] = index
             trade["parent_link"] = position["parent_link"]
-            trade["parent_position_sha256"] = record["events"][index]["regime_position"]
+            field = "early_position" if early is not None else "regime_position"
+            trade["parent_position_sha256"] = record["events"][index][field]
             trade["parent_receipt_sha256"] = digest(record["events"][index])
 
     # Only the private lab is rebound. An original-book indicative fallback
