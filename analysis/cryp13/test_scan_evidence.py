@@ -423,6 +423,25 @@ class Scans(unittest.TestCase):
             self.assertFalse(result["selected_diagnostic"]["outcomes_complete"])
             self.assertFalse(result["roster_fresh"])
 
+    def test_enrichment_stages_reconcile_and_reject_incomplete_timing(self):
+        from analysis.cryp13.scan_evidence import ENRICHMENT_STAGES
+        ticks = iter([1,2,3,4])
+        trace,rows = self.scan(["accepted"],clock=lambda:next(ticks))
+        stages = [[name,i+5] for i,name in enumerate(ENRICHMENT_STAGES)]
+        def read(current):
+            return inspect_scan(current,rows,25,30,None,lab_start=21)
+        self.assertRaises(ValueError,read,dict(trace,stages=stages))
+        trace["enriched"] = 17
+        self.assertNotIn("stages_ns",read(trace)["timing"])
+        timing = read(dict(trace,stages=stages))["timing"]
+        self.assertEqual(sum(timing["stages_ns"].values()),timing["enrichment_ns"])
+        self.assertEqual(timing["stages_ns"]["final_sort_and_entry"],4)
+        self.assertEqual(timing["stages_ns"]["holders"],1)
+        for bad in (stages[:-1],stages[::-1],stages+[stages[-1]],None,
+                    stages[:-1]+[["ai",10]],stages[:-1]+[["ai",18]],
+                    stages[:-1]+[["ai",True]],stages[:-1]+[["ai",13.0]]):
+            self.assertRaises(ValueError,read,dict(trace,stages=bad))
+
     def test_request_time_is_separate_from_enrichment(self):
         ticks = iter([1, 5,7, 10,13, 14,25, 26,31, 34])
         trace,rows = self.scan(["accepted","excluded","bad","empty"],clock=lambda:next(ticks))

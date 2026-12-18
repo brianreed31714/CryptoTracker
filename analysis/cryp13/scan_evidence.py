@@ -59,6 +59,25 @@ def external_status(evidence,previous):
                 cache_age=age if cache is not None else None,complete=ok)
 
 
+ENRICHMENT_STAGES = ("social","whale","birdeye","token_social","watch","confirmation",
+                     "first_sort","holders","ai")
+
+
+def enrichment_times(stages,returned,enriched):
+    """Wall-time intervals between calls, including local overhead and waits."""
+    require(type(stages) is list and len(stages)==len(ENRICHMENT_STAGES))
+    previous = returned
+    durations = {}
+    for name,item in zip(ENRICHMENT_STAGES,stages):
+        require(type(item) is list and len(item)==2 and item[0]==name)
+        end = item[1]
+        require(type(end) is int and previous <= end <= enriched)
+        durations[name] = end-previous
+        previous = end
+    durations["final_sort_and_entry"] = enriched-previous
+    return durations
+
+
 def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
@@ -129,6 +148,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     usable = complete and age <= ttl and checked_ns-start <= ttl
     consecutive = (prior["consecutive_rosters"] if adjacent else 0)+1 if usable else 0
     timing = None
+    if "stages" in trace:
+        require(timed and "enriched" in trace)
     if timed:
         returned = trace["scan_returned"]
         require(type(returned) is int and previous <= returned <= checked_ns)
@@ -139,6 +160,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
             enriched = trace["enriched"]
             require(type(enriched) is int and type(lab_start) is int)
             require(returned <= enriched <= lab_start <= checked_ns)
+            if "stages" in trace:
+                timing["stages_ns"] = enrichment_times(trace["stages"],returned,enriched)
             timing.update(enrichment_ns=enriched-returned, setup_ns=lab_start-enriched,
                           lab_to_check_ns=checked_ns-lab_start)
     else:
