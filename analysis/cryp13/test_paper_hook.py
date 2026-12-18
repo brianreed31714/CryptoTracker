@@ -26,7 +26,7 @@ class Hook(unittest.TestCase):
                 stack.enter_context(patch.object(lab,attr,Path(tmp)/getattr(lab,attr).name))
             real = Mock(wraps=lab.run_paper_research)
             result = run_cycle(real,[f.c],{"NORMAL_TRADE_SIZE_USDC":1},
-                               pilot_db=db,freshness_ns=60000000000,integrity_lookup=lookup)
+                               pilot_db=db,freshness_ns=30000000000,integrity_lookup=lookup)
             real.assert_called_once()
             self.assertEqual(set(result["models"]),set(lab.MODEL_SPECS))
             return calls,[(e["model"],e["action"]) for e in result["trade_events"]]
@@ -42,11 +42,11 @@ class Hook(unittest.TestCase):
                 db.close()
             db = sqlite3.connect(path)
             try:
-                rows = db.execute("SELECT payload FROM cryp13_regime").fetchall()
+                rows = db.execute("SELECT payload FROM cryp13_quote_coverage").fetchall()
                 self.assertEqual(len(rows),1)
-                models = json.loads(rows[0][0])["models"]
+                models = json.loads(rows[0][0])["decisions"]
                 self.assertEqual(len(models),7)
-                self.assertTrue(models["dec13.regime_filtered.score_floor.1"]["position"])
+                self.assertEqual(models["dec13.regime_filtered.score_floor.1"]["status"],"matched")
             finally:
                 db.close()
 
@@ -65,7 +65,7 @@ class Hook(unittest.TestCase):
             folder.mkdir(parents=True)
             self.assertIs(configured_run(tmp,run,"p","l"),run)
             manifest = folder/"activation.json"
-            manifest.write_text(json.dumps(dict(mode="PAPER_ONLY",batch="regime-seven-v1",
+            manifest.write_text(json.dumps(dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
                                                 producer_sha256="p",lab_sha256="l")))
             self.assertRaises(ValueError,configured_run,tmp,run,"p","l")
             path = folder/"regime.sqlite3"

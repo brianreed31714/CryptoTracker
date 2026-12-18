@@ -1,0 +1,62 @@
+import json
+import unittest
+from unittest.mock import patch
+
+import test_cycle_inputs as base
+from analysis.cryp13.producer_capture import observe
+from analysis.cryp13.quote_coverage import summarize
+
+S = 1_000_000_000
+KEY = "dec13.regime_filtered.score_floor.1"
+
+
+class Coverage(unittest.TestCase):
+    def setUp(self):
+        fixture = base.Inputs()
+        fixture.setUp()
+        out = []
+        def run(rows,settings,**kw):
+            lab = base.lab
+            row = rows[0]
+            row["paper_model_scores"] = {k:lab._model_score(row,spec,lab._regime(rows))
+                                         for k,spec in lab.MODEL_SPECS.items()}
+            kw["integrity_lookup"](row,1)
+        with patch("analysis.cryp13.producer_capture.time_ns",side_effect=[S,3*S,6*S,10*S]), \
+             patch("analysis.cryp13.producer_capture.monotonic_ns",side_effect=[0,2*S,5*S,9*S]):
+            observe(run,[fixture.c],{},sink=out.append,
+                    data_quality=dict(helius_status="DEGRADED",flags="test",other="omit"),
+                    integrity_lookup=lambda *_:next(iter(fixture.cache.values())))
+        self.record = json.loads(out[0])
+
+    def report(self,now=11*S):
+        with patch("analysis.cryp13.quote_coverage.time_ns",return_value=now):
+            return summarize(self.record,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+
+    def test_breakdown_and_no_credit(self):
+        r = self.report()
+        self.assertFalse(r["paper_execution_eligible"])
+        self.assertFalse(r["order_allowed"])
+        self.assertNotIn("models",r)
+        self.assertEqual(r["data_quality"],dict(helius_status="DEGRADED",flags="test"))
+        item = r["decisions"][KEY]
+        self.assertEqual(item["status"],"matched")
+        self.assertEqual(item["roundtrip_cost_pct"],1)
+        t = r["timings"][item["timing_index"]]
+        self.assertEqual(t["request_offset_ns"],2*S)
+        self.assertEqual(t["callback_ns"],3*S)
+        self.assertEqual(t["after_callback_ns"],4*S)
+        self.assertEqual(t["receipt_age_ns"],5*S)
+        self.assertEqual(self.report(32*S)["decisions"][KEY]["status"],"stale")
+
+    def test_missing_is_distinct_from_rejection(self):
+        self.record["events"] = []
+        results = self.report()["decisions"]
+        self.assertEqual(results[KEY]["status"],"unavailable")
+        self.assertEqual(results["dec13.regime_filtered.liquidity_usd.3"]["status"],"no_signal")
+
+    def test_no_self_authorization_or_clock_reversal(self):
+        self.record["producer_authenticated"] = True
+        self.assertRaises(ValueError,self.report)
+        self.record["producer_authenticated"] = False
+        self.record["events"][0]["end_offset_ns"] = 1
+        self.assertRaises(ValueError,self.report)

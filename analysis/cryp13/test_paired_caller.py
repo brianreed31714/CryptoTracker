@@ -50,7 +50,7 @@ class PairedCaller(unittest.TestCase):
                 with closing(sqlite3.connect(ledger)) as db:
                     db.execute("PRAGMA application_id=0x43523133")
                 (pilot/"activation.json").write_text(json.dumps(dict(
-                    mode="PAPER_ONLY",batch="regime-seven-v1",
+                    mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
                     producer_sha256=release["producer_sha256"],lab_sha256=release["lab_sha256"])))
             folder = root/"controls"
             stack.enter_context(patch.object(lab,"DATA_DIR",folder))
@@ -73,7 +73,7 @@ class PairedCaller(unittest.TestCase):
                        helius_data_quality=lambda:"AVAILABLE")
             if stale:
                 from time import time_ns
-                stack.enter_context(patch("analysis.cryp13.regime_engine.time_ns",
+                stack.enter_context(patch("analysis.cryp13.quote_coverage.time_ns",
                                           side_effect=lambda:time_ns()+31_000_000_000))
             exec(code,env)
             result = env["paper_result"]
@@ -82,12 +82,14 @@ class PairedCaller(unittest.TestCase):
             self.assertEqual(set(result["models"]),set(lab.MODEL_SPECS))
             if enabled:
                 with closing(sqlite3.connect(ledger)) as db:
-                    if stale:
-                        self.assertFalse(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall())
-                    else:
-                        data = json.loads(db.execute("SELECT payload FROM cryp13_regime").fetchone()[0])
-                        self.assertEqual(len(data["states"]),7)
-                        self.assertEqual(data["states"]["dec13.regime_filtered.score_floor.1"],"open")
+                    data = json.loads(db.execute("SELECT payload FROM cryp13_quote_coverage").fetchone()[0])
+                    self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),
+                                     [("cryp13_quote_coverage",)])
+                    self.assertEqual(len(data["decisions"]),7)
+                    self.assertFalse(data["paper_execution_eligible"])
+                    self.assertEqual(data["data_quality"]["helius_status"],"AVAILABLE")
+                    self.assertEqual(data["decisions"]["dec13.regime_filtered.score_floor.1"]["status"],
+                                     "stale" if stale else "matched")
             else:
                 self.assertFalse(ledger.exists())
             return calls,[(e["model"],e["action"]) for e in result["trade_events"]]

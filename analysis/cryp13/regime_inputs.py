@@ -57,3 +57,25 @@ def _screen(lab, candidates, mint, size, cache):
         result[key] = dict(status=status,reasons=reasons,definition=identity(row),
                            quote=quote,score=score,order_allowed=False)
     return result
+
+
+def checked_regime(lab, record):
+    # Regime does not depend on AI or whale enrichment. Compare every
+    # Regime score directly, retaining the stricter three-vote consensus gate.
+    from analysis.cryp13.cycle_inputs import measures
+    universe = record["candidates"]
+    require(len(universe) == len(record["scored"]) > 0)
+    regime = lab._regime(universe)
+    seen = set()
+    for row, actual in zip(universe,record["scored"]):
+        mint = row["token_address"]
+        require(type(mint) is str and mint and mint not in seen and actual["mint"] == mint)
+        seen.add(mint)
+        require(type(row["momentum_state"]) is str and row["momentum_state"].strip())
+        measures(row, ("price_usd","liquidity","price_5m","price_1h","quant_score_raw",
+                       "score_delta","volume_acceleration","buy_sell_ratio_5m",
+                       "buys_5m","sells_5m","volume_5m"))
+        measures(actual["scores"], ("regime_filtered",))
+        require(actual["scores"]["regime_filtered"] == lab._model_score(
+            row,lab.MODEL_SPECS["regime_filtered"],regime))
+    return regime

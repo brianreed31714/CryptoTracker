@@ -1,0 +1,95 @@
+"""Local observation coverage only. No positions, trade rows or account state."""
+from dataclasses import replace
+from decimal import Decimal
+import json
+from time import time_ns
+
+from analysis.cryp13.cycle_inputs import roundtrip
+from analysis.cryp13.fixture_evidence import require
+from analysis.cryp13.producer_capture import local_observation
+from analysis.cryp13.regime_inputs import ARMS, checked_regime
+
+
+def summarize(record, settings, ttl):
+    import paper_research_lab_v11_10 as lab
+    require(type(ttl) is int and 0 < ttl <= 30_000_000_000)
+    require(record["order_allowed"] is False and record["producer_authenticated"] is False)
+    start, end = record["start_utc_ns"], record["end_utc_ns"]
+    elapsed = record["elapsed_ns"]
+    require(0 < start <= end and elapsed >= 0)
+    cycle = record["cycle"]
+    timings = []
+    previous = 0
+    for e in record["events"]:
+        require(e["cycle"] == cycle and e["kind"] in ("roundtrip", "sell"))
+        require(start <= e["requested_utc_ns"] <= e["received_utc_ns"] <= end)
+        require(previous <= e["offset_ns"] <= e["end_offset_ns"] <= elapsed)
+        previous = e["end_offset_ns"]
+        timings.append(dict(kind=e["kind"], mint=e["mint"],
+                            amount=e["token_raw" if e["kind"]=="sell" else "size_usdc"],
+                            requested_utc_ns=e["requested_utc_ns"], received_utc_ns=e["received_utc_ns"],
+                            request_offset_ns=e["offset_ns"], callback_ns=previous-e["offset_ns"],
+                            after_callback_ns=elapsed-previous))
+    decisions = {key:dict(status="unavailable") for key in ARMS}
+    report = dict(cycle=cycle, source="paper_lab_local_callbacks", paper_execution_eligible=False,
+                  order_allowed=False, producer_authenticated=False, provider_time_verified=False,
+                  start_utc_ns=start, end_utc_ns=end, elapsed_ns=elapsed, timings=timings,
+                  data_quality=record["data_quality"], decisions=decisions)
+    report["freshness_ns"] = ttl
+    try:
+        regime = checked_regime(lab,record)
+        size = Decimal(str(settings.get("NORMAL_TRADE_SIZE_USDC",1.5)))
+        require(size.is_finite() and size > 0)
+    except (ValueError,KeyError,TypeError,ArithmeticError):
+        return report
+    ranked = sorted(zip(record["candidates"],record["scored"]),
+                    key=lambda pair:pair[1]["scores"]["regime_filtered"], reverse=True)
+    base = lab.MODEL_SPECS["regime_filtered"]
+    for key, arm in ARMS.items():
+        change = arm["definition"]["change"]
+        spec = replace(base,threshold=change.get("score_floor",base.threshold))
+        for row, actual in ranked:
+            score = actual["scores"]["regime_filtered"]
+            passed, reasons = lab._model_safety_pass("regime_filtered",row,spec,regime,score)
+            if not passed or reasons or row["liquidity"] < change.get("liquidity_usd",0):
+                continue
+            mint = row["token_address"]
+            item = decisions[key]
+            item.update(mint=mint, size_usdc=str(size), score=score)
+            try:
+                local_observation(record,cycle,"roundtrip",mint,size,start,end)
+                i = next(i for i,e in enumerate(record["events"]) if e["kind"]=="roundtrip"
+                         and e["mint"]==mint and Decimal(str(e["size_usdc"]))==size)
+                quote = record["events"][i]["result"]
+                roundtrip({f"{mint}|{size:.8f}":quote},mint,size,spec.roundtrip_floor)
+                item.update(status="matched", timing_index=i,
+                            roundtrip_cost_pct=100-quote["worst_roundtrip_pct"])
+            except (ValueError,KeyError,TypeError,ArithmeticError):
+                pass
+            break
+        else:
+            decisions[key]["status"] = "no_signal"
+    now = time_ns()
+    require(now >= end)
+    report["checked_utc_ns"] = now
+    report["cycle_stale"] = elapsed > ttl or now-start > ttl
+    for timing in timings:
+        timing["receipt_age_ns"] = now-timing["received_utc_ns"]
+    for item in decisions.values():
+        if item["status"] == "matched" and report["cycle_stale"]:
+            item["status"] = "stale"
+    return report
+
+
+def append_coverage(db, record, settings, ttl):
+    require(not db.in_transaction)
+    payload = json.dumps(summarize(record,settings,ttl),allow_nan=False)
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("
+                   "cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
+        db.execute("INSERT INTO cryp13_quote_coverage VALUES (?,?)",(record["cycle"],payload))
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise

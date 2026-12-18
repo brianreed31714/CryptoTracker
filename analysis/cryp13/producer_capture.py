@@ -41,6 +41,7 @@ def observe(run, candidates, settings, *, sink=None, **kwargs):
         events = []
         record = dict(cycle=uuid4().hex, start_utc_ns=time_ns(), events=events,
                       producer_authenticated=False, order_allowed=False,
+                      data_quality=select(kwargs.get("data_quality") or {}, ("helius_status","flags")),
                       candidates=[snapshot(c) for c in candidates])
     except Exception:
         return run(candidates, settings, **kwargs)
@@ -88,6 +89,7 @@ def observe(run, candidates, settings, *, sink=None, **kwargs):
                                    ("regime_filtered", "whale_luna", "early_breakout")))
                 for row in candidates]
             record["end_utc_ns"] = time_ns()
+            record["elapsed_ns"] = monotonic_ns()-start
             sink(json.dumps(record, allow_nan=False, sort_keys=True).encode())
     except Exception:
         # Missing evidence cannot authorize enrollment or affect a control book.

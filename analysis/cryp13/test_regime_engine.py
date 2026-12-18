@@ -4,7 +4,7 @@ from copy import deepcopy
 from unittest.mock import patch
 import test_cycle_inputs as base
 from producer_capture import observe
-from regime_engine import evaluate
+from regime_engine import simulate_fixture
 
 
 class Engine(unittest.TestCase):
@@ -29,7 +29,7 @@ class Engine(unittest.TestCase):
                 exit_value_lookup=lambda _:0.93)
         self.record = json.loads(out[0])
         with patch("pathlib.Path.write_text",side_effect=AssertionError):
-            return evaluate(json.loads(out[0]),{"NORMAL_TRADE_SIZE_USDC":1},prior,freshness_ns=ttl)
+            return simulate_fixture(json.loads(out[0]),{"NORMAL_TRADE_SIZE_USDC":1},prior,freshness_ns=ttl)
 
     def test_control_isolation(self):
         original = deepcopy(base.lab.MODEL_SPECS)
@@ -52,17 +52,17 @@ class Engine(unittest.TestCase):
 
     def test_restart_and_replay(self):
         import sqlite3
-        from regime_engine import append_cycle
+        from regime_engine import append_fixture_cycle
         self.cycle(1)
         db = sqlite3.connect(":memory:")
         def write():
-            return append_cycle(db,self.record,{"NORMAL_TRADE_SIZE_USDC":1},freshness_ns=60000000000)
+            return append_fixture_cycle(db,self.record,{"NORMAL_TRADE_SIZE_USDC":1},freshness_ns=60000000000)
         try:
             first = write()
             self.assertRaises(ValueError,write)
             self.cycle(0.90,first)
             second = write()
-            self.assertEqual(db.execute("SELECT count(*) FROM cryp13_regime").fetchone()[0],2)
+            self.assertEqual(db.execute("SELECT count(*) FROM cryp13_fixture_regime").fetchone()[0],2)
             self.assertTrue(any((v["position"] or {}).get("pending_reason")
                                 for v in second["models"].values()))
         finally:

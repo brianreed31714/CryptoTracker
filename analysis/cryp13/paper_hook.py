@@ -9,9 +9,9 @@ def run_cycle(run, candidates, settings, *, pilot_db=None, freshness_ns=None, **
     status = {"state":"unavailable"}
 
     def save(data):
-        from analysis.cryp13.regime_engine import append_cycle
+        from analysis.cryp13.quote_coverage import append_coverage
         record = json.loads(data)
-        append_cycle(pilot_db,record,settings,freshness_ns=freshness_ns)
+        append_coverage(pilot_db, record, settings, freshness_ns)
         status["state"] = "recorded"
 
     result = observe(run,candidates,settings,sink=save,**kwargs)
@@ -33,7 +33,7 @@ def configured_run(root, run, producer, lab):
     if (path.resolve() != path or manifest.resolve() != manifest or
             not path.is_file() or path.stat().st_nlink != 1):
         raise ValueError("Missing or redirected pilot ledger")
-    expected = dict(mode="PAPER_ONLY",batch="regime-seven-v1",
+    expected = dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
                     producer_sha256=producer,lab_sha256=lab)
     if json.loads(manifest.read_text(encoding="utf-8")) != expected:
         raise ValueError("Pilot activation mismatch")

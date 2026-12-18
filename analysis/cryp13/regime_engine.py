@@ -1,4 +1,4 @@
-"""Run the existing paper lab against one captured cycle, without control writes."""
+"""Synthetic simulation only. Never used by the configured paper hook."""
 from copy import deepcopy
 from dataclasses import replace
 from decimal import Decimal
@@ -11,11 +11,11 @@ from uuid import uuid4
 
 from analysis.cryp13.fixture_evidence import require
 from analysis.cryp13.producer_capture import local_observation
-from analysis.cryp13.regime_inputs import ARMS
+from analysis.cryp13.regime_inputs import ARMS, checked_regime
 from analysis.cryp13.pilot import identity
 
 
-def evaluate(record, settings, prior, *, freshness_ns):
+def simulate_fixture(record, settings, prior, *, freshness_ns):
     path = Path(__file__).resolve().parents[2] / "paper_research_lab_v11_10.py"
     spec = spec_from_file_location("_regime_" + uuid4().hex, path)
     lab = module_from_spec(spec)
@@ -30,24 +30,7 @@ def evaluate(record, settings, prior, *, freshness_ns):
 def _cycle(lab, record, settings, prior, ttl):
     require(type(ttl) is int and ttl > 0)
     require(time_ns()-ttl <= record["start_utc_ns"] <= record["end_utc_ns"] <= time_ns())
-    # Regime does not depend on AI or whale enrichment. Compare every
-    # Regime score directly, retaining the stricter three-vote consensus gate.
-    from analysis.cryp13.cycle_inputs import measures
-    universe = record["candidates"]
-    require(len(universe) == len(record["scored"]) > 0)
-    regime = lab._regime(universe)
-    seen = set()
-    for row, actual in zip(universe,record["scored"]):
-        mint = row["token_address"]
-        require(type(mint) is str and mint and mint not in seen and actual["mint"] == mint)
-        seen.add(mint)
-        require(type(row["momentum_state"]) is str and row["momentum_state"].strip())
-        measures(row, ("price_usd","liquidity","price_5m","price_1h","quant_score_raw",
-                       "score_delta","volume_acceleration","buy_sell_ratio_5m",
-                       "buys_5m","sells_5m","volume_5m"))
-        measures(actual["scores"], ("regime_filtered",))
-        require(actual["scores"]["regime_filtered"] == lab._model_score(
-            row,lab.MODEL_SPECS["regime_filtered"],regime))
+    checked_regime(lab,record)
     rows = deepcopy(record["candidates"])
     terms = {key:identity(row) for key,row in ARMS.items()}
     require(len(terms) == 7)
@@ -124,7 +107,7 @@ def _cycle(lab, record, settings, prior, ttl):
     lab._model_safety_pass = gate
     lab._close_position = settle
     lab._manage_position = manage_pending
-    result = lab._run_paper_research(rows,settings,
+    result = lab._run_paper_research(rows,settings,data_quality=record["data_quality"],
         integrity_lookup=lambda row,size: observed("roundtrip",row["token_address"],Decimal(str(size))),
         exit_value_lookup=lambda p: observed("sell",p["token_address"],p["entry_token_raw"]))
     require(set(result.get("models",{})) == set(terms))
@@ -133,26 +116,26 @@ def _cycle(lab, record, settings, prior, ttl):
                 cycle=record["cycle"],end_utc_ns=record["end_utc_ns"])
 
 
-def append_cycle(db, record, settings, *, freshness_ns):
+def append_fixture_cycle(db, record, settings, *, freshness_ns):
     """Caller owns a dedicated pilot SQLite connection. Commit rows and state together."""
     import json
     require(not db.in_transaction)
     db.execute("BEGIN IMMEDIATE")
     try:
-        db.execute("CREATE TABLE IF NOT EXISTS cryp13_regime ("
+        db.execute("CREATE TABLE IF NOT EXISTS cryp13_fixture_regime ("
                    "seq INTEGER PRIMARY KEY, cycle TEXT UNIQUE NOT NULL, payload TEXT NOT NULL)")
-        last = db.execute("SELECT payload FROM cryp13_regime ORDER BY seq DESC LIMIT 1").fetchone()
-        result = evaluate(record, settings, json.loads(last[0]) if last else None,
+        last = db.execute("SELECT payload FROM cryp13_fixture_regime ORDER BY seq DESC LIMIT 1").fetchone()
+        result = simulate_fixture(record, settings, json.loads(last[0]) if last else None,
                           freshness_ns=freshness_ns)
         result["states"] = {}
         for key, model in result["models"].items():
             position = model.get("position")
             result["states"][key] = ("flat" if not position else
                                      "pending_exit" if position.get("pending_reason") else "open")
-        result["source"] = "paper_lab_local_callbacks"
+        result["source"] = "synthetic_callbacks"
         result["start_utc_ns"] = record["start_utc_ns"]
         result["quotes"] = record["events"]
-        db.execute("INSERT INTO cryp13_regime(cycle,payload) VALUES (?,?)",
+        db.execute("INSERT INTO cryp13_fixture_regime(cycle,payload) VALUES (?,?)",
                    (result["cycle"],json.dumps(result,allow_nan=False)))
         db.commit()
         return result
