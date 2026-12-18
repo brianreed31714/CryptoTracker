@@ -1,4 +1,5 @@
 """Offline adapter around the paper lab. No installed hook or quote source."""
+from contextvars import ContextVar
 from time import time_ns, monotonic_ns
 from uuid import uuid4
 import json
@@ -6,6 +7,30 @@ import json
 FIELDS = """token_address momentum_state liquidity price_5m quant_score_raw price_usd
 buys_5m sells_5m score_delta volume_5m volume_acceleration buy_sell_ratio_5m
 price_1h whale_score_bonus birdeye_smart_bonus token_social_bonus""".split()
+
+
+_regime_exit = ContextVar("disposable_regime_exit",default=None)
+
+
+def trial_exit(lookup, model, position):
+    """Used only in the disposable lab, before the original callback runs."""
+    context = _regime_exit.set(position if model=="regime_filtered" else None)
+    try:
+        return lookup(position)
+    finally:
+        _regime_exit.reset(context)
+
+
+def position_id(position):
+    from analysis.cryp13.fixture_evidence import digest, require
+    from math import isfinite
+    for key in ("token_address","entry_time"):
+        require(type(position[key]) is str and position[key].strip())
+    for key in ("size_usdc","entry_price","roundtrip_pct","entry_token_raw"):
+        require(type(position[key]) in (float,int) and isfinite(position[key]) and position[key]>0)
+    require(type(position["entry_token_raw"]) is int)
+    return digest([position[k] for k in ("token_address","entry_time","size_usdc",
+                                        "entry_price","entry_token_raw","roundtrip_pct")])
 
 
 def scalar(value):
@@ -65,6 +90,8 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                              requested_utc_ns=time_ns())
                 if sell:
                     event["token_raw"] = int(row.get("entry_token_raw") or 0)
+                    if _regime_exit.get() is row:
+                        event["regime_position"] = position_id(row)
                 else:
                     event["size_usdc"] = scalar(args[0])
             except Exception:
@@ -78,6 +105,8 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
             try:
                 event.update(received_utc_ns=time_ns(), end_offset_ns=monotonic_ns()-start)
                 event["result"] = scalar(result) if sell else legs(result)
+                if "regime_position" in event and position_id(row)!=event["regime_position"]:
+                    record["invalid"] = True
                 events.append(event)
                 if at_receipt is not None and not sell:
                     # Only observations already returned by this point are visible.
@@ -100,6 +129,11 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
     result = run(candidates, settings, **kwargs)
     try:
         if not record.get("invalid"):
+            if any("regime_position" in e for e in events):
+                record["regime_sales"] = [select(t,("entry_time","entry_price","size_usdc",
+                    "roundtrip_preflight_pct","token_address","exit_quote_status","exit_value_usdc"))
+                    for t in result["trade_events"]
+                    if t["model"]=="regime_filtered" and t["action"]=="SELL"]
             record["scored"] = current_scores()
             record["end_utc_ns"] = time_ns()
             record["elapsed_ns"] = monotonic_ns()-start

@@ -43,7 +43,7 @@ def flush_fixture():
 
 
 @contextmanager
-def isolated(folder, batched):
+def isolated(folder, batched, *, attribute_exit=False):
     original = Path(base.lab.__file__)
     path = folder / original.name
     raw = original.read_bytes()
@@ -52,6 +52,12 @@ def isolated(folder, batched):
         start = text.index("    path.parent.mkdir",text.index("def _append_csv("))
         end = text.index("def _load_state(",start)
         text = text[:start]+CANDIDATE+text[end:]
+        if attribute_exit:
+            call = "exit_value = exit_value_lookup(position)"
+            if text.count(call)!=1:
+                raise ValueError("Check parent exit boundary")
+            text = text.replace(call,"from analysis.cryp13.producer_capture import trial_exit\n"
+                                "                exit_value = trial_exit(exit_value_lookup,name,position)")
         if text.count("    _save_state(state)") != 1:
             raise ValueError("Check lab save boundary")
         raw = text.replace("    _save_state(state)","    flush_fixture()\n    _save_state(state)").encode()

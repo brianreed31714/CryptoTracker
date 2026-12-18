@@ -39,11 +39,11 @@ class ObservedTrial(unittest.TestCase):
     def setUp(self):
         self.setup_lab(SETTINGS)
 
-    def setup_lab(self,settings):
+    def setup_lab(self,settings,*,attribute_exit=False):
         stack = ExitStack()
         self.addCleanup(stack.close)
         root = Path(stack.enter_context(TemporaryDirectory())).resolve()
-        self.lab = stack.enter_context(isolated(root,True))
+        self.lab = stack.enter_context(isolated(root,True,attribute_exit=attribute_exit))
         (root/PRODUCER).write_bytes(b"# disposable producer placeholder")
         self.policy = policy()
         release = release_identity(root)
@@ -120,9 +120,9 @@ class ObservedTrial(unittest.TestCase):
         blocked.assert_not_called()
         self.assertEqual(self.phase(),(1,"complete"))
 
-    def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False):
+    def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
-        self.setup_lab(settings)
+        self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
         root = lab.DATA_DIR.parent.parent
         release = release_identity(root)
@@ -149,6 +149,8 @@ class ObservedTrial(unittest.TestCase):
                 body = {"data":{"attributes":{"price_usd":"1"}}}
             else:
                 body = {"outAmount":"100" if params["inputMint"]=="unit" else "990000"}
+            if scan and calls[-1][1]=="sell":
+                body["outAmount"] = str(900000+1000*sum(c[1]=="sell" for c in calls))
             return SimpleNamespace(ok=True,json=lambda:body)
         http = Mock(side_effect=transport)
         source = producer(http) if scan else None
@@ -235,6 +237,40 @@ class ObservedTrial(unittest.TestCase):
                     self.assertEqual(model["position"]["entry_token_raw"],100)
                     self.assertEqual(model["position"]["roundtrip_pct"],99)
         self.assertTrue(any(t.get("sell_coverage")=="ambiguous" for t in reports[-1]["timings"]))
+
+    def test_distinct_parent_sale_linked_without_changing_controls(self):
+        control,_ = self.paired_cycles(False,scan=True)
+        patched,_ = self.paired_cycles(False,scan=True,attribute_exit=True)
+        observed,reports = self.paired_cycles(True,scan=True,attribute_exit=True)
+        self.assertEqual(observed,patched)
+        self.assertEqual(observed[:3],control[:3])
+        self.assertEqual(observed[-1],control[-1])
+        # The temporary lab source changed. Never join its observer journal
+        # to the former cohort, even when all other reported values match.
+        self.assertNotEqual(observed[4],control[4])
+        for (left,rows),(right,baseline) in zip(observed[3],control[3],strict=True):
+            self.assertEqual(rows,baseline)
+            def source(result):
+                return result["strategy16"]["source_identity_sha256"]
+            self.assertNotEqual(source(left),source(right))
+            self.assertEqual(left,dict(right,strategy16=dict(right["strategy16"],
+                             source_identity_sha256=source(left))))
+        self.assertEqual(len(reports),3)
+        report = reports[-1]
+        sales = [t for t in observed[3][-1][0]["trade_events"] if t["action"]=="SELL"]
+        self.assertEqual(len(set(s["exit_value_usdc"] for s in sales)),8)
+        parent, = [s for s in sales if s["model"]=="regime_filtered"]
+        settled = [t for _,t in report["fixture_trial"]["events"] if t.get("action")=="SELL"]
+        self.assertEqual(len(settled),6)
+        for sale in settled:
+            i = sale["parent_sell_index"]
+            self.assertEqual(report["timings"][i]["sell_coverage"],"ambiguous")
+            self.assertEqual(report["timings"][i]["regime_position"],sale["parent_position_sha256"])
+            self.assertEqual(sale["parent_receipt_sha256"],report["receipt_digests"][i])
+            for key in ("entry_time","entry_price","token_address","size_usdc","exit_value_usdc",
+                        "realized_pnl_usd","reason","exit_quote_status"):
+                self.assertEqual(sale[key],parent[key])
+        self.assertFalse(report["paper_execution_eligible"])
 
     def test_short_samples_and_capped_scans_never_enter(self):
         for options in (dict(short=True),dict(cap=True)):

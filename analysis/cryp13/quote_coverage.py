@@ -72,6 +72,8 @@ def summarize(record, settings, ttl, *, lab):
         if timing["kind"] != "sell":
             continue
         mint, amount = timing["mint"], timing["amount"]
+        if "regime_position" in event:
+            timing["regime_position"] = event["regime_position"]
         count = sell_counts[mint,amount]
         timing["same_size_requests"] = count
         timing["sell_coverage"] = "ambiguous" if count > 1 else "unavailable"

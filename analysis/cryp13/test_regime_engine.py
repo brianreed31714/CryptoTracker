@@ -31,6 +31,31 @@ class Engine(unittest.TestCase):
         with patch("pathlib.Path.write_text",side_effect=AssertionError):
             return simulate_fixture(json.loads(out[0]),{"NORMAL_TRADE_SIZE_USDC":1},prior,freshness_ns=ttl)
 
+    def test_owner_is_required_before_price_and_control_readback(self):
+        from analysis.cryp13.producer_capture import position_id
+        from analysis.cryp13.regime_engine import parent_receipt
+        position = dict(token_address="fixture",entry_time="2026-01-01T12:00:00",
+                        entry_price=1.0,size_usdc=1.0,entry_token_raw=100,roundtrip_pct=99.0)
+        event = dict(kind="sell",cycle="cycle",mint="fixture",token_raw=100,
+                     offset_ns=10,end_offset_ns=15,requested_utc_ns=105,received_utc_ns=110,
+                     regime_position=position_id(position),result=0.92)
+        other = {k:v for k,v in event.items() if k!="regime_position"}
+        sale = dict(entry_time=position["entry_time"],token_address="fixture",entry_price=1.0,
+                    size_usdc=1.0,roundtrip_preflight_pct=99.0,exit_quote_status="EXECUTABLE_JUPITER",
+                    exit_value_usdc=0.92)
+        data = dict(cycle="cycle",start_utc_ns=100,end_utc_ns=115,
+                    events=[dict(other,result=0.98),event,dict(other,result=0.85)],regime_sales=[sale])
+        self.assertEqual(parent_receipt(data,position,120,30),(1,0.92))
+        for events in ([other],[event,event],[event,dict(event,result=None)],
+                       [dict(event,token_raw=101)],[dict(event,cycle="other")],
+                       [dict(event,mint="other")],[dict(event,result=0.97)]):
+            self.assertRaises(ValueError,parent_receipt,dict(data,events=events),position,120,30)
+        for sales in ([],[sale,sale],[dict(sale,exit_quote_status="MARK_FALLBACK")],
+                      [dict(sale,entry_time="2026-01-01T11:00:00")]):
+            self.assertRaises(ValueError,parent_receipt,dict(data,regime_sales=sales),position,120,30)
+        self.assertRaises(ValueError,parent_receipt,data,dict(position,entry_price=2.0),120,30)
+        self.assertRaises(ValueError,parent_receipt,data,position,150,30)
+
     def test_control_isolation(self):
         original = deepcopy(base.lab.MODEL_SPECS)
         key = "dec13.regime_filtered.score_floor.1"

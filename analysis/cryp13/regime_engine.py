@@ -114,6 +114,24 @@ def stage_disposable(lab, record, settings, report, previous, ttl):
     return result
 
 
+def parent_receipt(record, position, now, ttl):
+    """Select by owner and exact position before examining any proceeds."""
+    from analysis.cryp13.producer_capture import position_id
+    tagged = [(i,e) for i,e in enumerate(record["events"]) if "regime_position" in e]
+    require(len(tagged)==1)
+    index,event = tagged[0]
+    require(event["regime_position"]==position_id(position))
+    require(len(record["regime_sales"])==1)
+    sale = record["regime_sales"][0]
+    require(all(sale[k]==position[k] for k in ("entry_time","entry_price","size_usdc","token_address")))
+    require(sale["roundtrip_preflight_pct"]==position["roundtrip_pct"])
+    local_observation(dict(record,events=[event]),record["cycle"],"sell",
+                      position["token_address"],position["entry_token_raw"],now-ttl,now)
+    require(sale["exit_quote_status"]=="EXECUTABLE_JUPITER")
+    require(sale["exit_value_usdc"]==round(event["result"],8))
+    return index, event["result"]
+
+
 def _states(result):
     states = {}
     for key, model in result["models"].items():
@@ -176,6 +194,13 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         return next(e["result"] for e in record["events"] if e["cycle"] == record["cycle"]
                     and e["kind"] == kind and e["mint"] == mint and Decimal(str(e[field])) == size)
 
+    def exit_lookup(position):
+        if allowed is None:
+            return observed("sell",position["token_address"],position["entry_token_raw"])
+        index, value = parent_receipt(record,position,time_ns(),ttl)
+        position["parent_sell_index"] = index
+        return value
+
     def remember(position, reason, now):
         position.setdefault("pending_reason",reason)
         position.setdefault("pending_since",now.isoformat())
@@ -196,6 +221,11 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
             trade.update(exit_price=None,raw_return_pct=None,estimated_cost_pct=None)
         trade["pending_since"] = position.get("pending_since")
         trade["expiry"] = position.get("expiry")
+        if allowed is not None:
+            index = position["parent_sell_index"]
+            trade["parent_sell_index"] = index
+            trade["parent_position_sha256"] = record["events"][index]["regime_position"]
+            trade["parent_receipt_sha256"] = digest(record["events"][index])
 
     manage = lab._manage_position
     def manage_pending(name, model, spec, candidates, price_lookup, exit_lookup, now):
@@ -227,7 +257,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
     lab._manage_position = manage_pending
     result = lab._run_paper_research(rows,settings,data_quality=record["data_quality"],
         integrity_lookup=lambda row,size: observed("roundtrip",row["token_address"],Decimal(str(size))),
-        exit_value_lookup=lambda p: observed("sell",p["token_address"],p["entry_token_raw"]))
+        exit_value_lookup=exit_lookup)
     require(set(result.get("models",{})) == set(terms))
     require(time_ns()-record["start_utc_ns"] <= ttl)
     return dict(models=result["models"],terms=terms,events=events,breadth=breadth,
