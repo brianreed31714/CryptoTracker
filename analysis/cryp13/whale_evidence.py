@@ -346,7 +346,8 @@ def _market_rejection(lab, row, receipt, pairs, pin, config, pools, history):
                  "price_1h_outside_research_band"}.intersection(reasons))
 
 
-def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns, prior_rows=None):
+def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns,
+                  snapshot=None, snapshot_receipt=None):
     """Compare nominations across an ordered synthetic scan before any quotes.
 
     A missing weighted observation could change the winner unless a verified
@@ -356,12 +357,13 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns, prior_rows=Non
     try:
         require(type(packets) is list and packets)
         history = None
-        if prior_rows is None:
+        if snapshot_receipt is None:
+            require(snapshot is None)
             require(digest(packets)==roster_sha256)
         else:
-            from analysis.cryp13.whale_history import replay
-            require(digest([packets,prior_rows])==roster_sha256)
-            history = replay(prior_rows)
+            from analysis.cryp13.whale_history import replay_snapshot
+            require(digest([packets,snapshot_receipt])==roster_sha256)
+            history = replay_snapshot(snapshot,snapshot_receipt)
         regime = lab._regime([p["row"] for p in packets])
         screens = []
         rejected = set()

@@ -1,10 +1,11 @@
 """Synthetic day prefixes and market receipts. No scanner or trader startup."""
 from copy import deepcopy
+from hashlib import sha256
 from unittest import TestCase
 
 import test_whale_evidence as fixtures
 from analysis.cryp13.fixture_evidence import digest
-from analysis.cryp13.whale_history import replay
+from analysis.cryp13.whale_history import replay, replay_snapshot
 
 
 def observed(**changes):
@@ -33,7 +34,7 @@ class History(TestCase):
 
     def test_first_row_zero_is_not_a_measured_delta(self):
         packets = self.current(elapsed_minutes=0)
-        for prefix in (None,[],[observed(token_address="1"*31+"8")]):
+        for prefix in (None,[observed(token_address="1"*31+"8",pair_address="1"*31+"9")]):
             result = self.case.winners(packets,prior=prefix)
             self.assertEqual(sum(v["status"]=="UNAVAILABLE" for v in result.values()),6)
             self.assertEqual({v["independent_rejections"] for v in result.values()},{0})
@@ -48,7 +49,53 @@ class History(TestCase):
         for decision in result.values():
             self.assertEqual(decision["independent_rejections"],1)
             self.assertEqual(decision["candidate_index"],1)
-        self.assertRaises(ValueError,self.case.winners,packets,digest([packets,history]),prior=history[:1])
+        _,receipt = fixtures.snapshot_fixture(history)
+        self.assertRaises(ValueError,self.case.winners,packets,digest([packets,receipt]),prior=history[:1])
+
+    def test_terminal_deletion_and_reissued_receipt(self):
+        first = observed()
+        latest = observed(timestamp="1970-01-01T00:01:04",elapsed_minutes=0.5)
+        full,receipt = fixtures.snapshot_fixture([first,latest])
+        short,reissued = fixtures.snapshot_fixture([first])
+        # Both files replay in isolation. Only the original roster pin binds
+        # the expected endpoint, even if the current delta is also recomputed.
+        self.assertNotEqual(replay_snapshot(full,receipt)[0],replay_snapshot(short,reissued)[0])
+        packets = self.current()
+        pin = digest([packets,receipt])
+        for raw,claim in ((short,receipt),(short,reissued),(full,reissued),(full,None),(None,receipt)):
+            self.assertRaises(ValueError,self.case.winners,packets,pin,snapshot=raw,receipt=claim)
+        self.assertRaises(ValueError,self.case.winners,packets,pin,snapshot=full,receipt=receipt)
+        valid = self.case.winners(self.current(elapsed_minutes=0.5),snapshot=full,receipt=receipt)
+        self.assertEqual({d["candidate_index"] for d in valid.values()},{1})
+
+    def test_exact_bytes_and_logical_count(self):
+        raw,receipt = fixtures.snapshot_fixture([observed(name='a,"b"\r\ncafé')])
+        _,latest = replay_snapshot(raw,receipt)
+        self.assertEqual(len(latest),1)
+        self.assertNotIn("name",next(iter(latest.values())))
+        for data in (raw[:-1],raw[:-3],raw+b"\r\n",raw.replace(b"caf",b"CAF"),bytearray(raw)):
+            self.assertRaises(ValueError,replay_snapshot,data,receipt)
+        for change in (dict(day="1970-01-02"),dict(size=len(raw)-1),dict(rows=2),dict(rows=True),
+                       dict(size=float(len(raw))),dict(extra=0),dict(sha256="0"*64)):
+            self.assertRaises(ValueError,replay_snapshot,raw,dict(receipt,**change))
+
+    def test_malformed_csv_even_with_matching_receipt(self):
+        raw,receipt = fixtures.snapshot_fixture([observed(name="example")])
+        for bad in (raw[:-2],raw+b"\r\n",raw.replace(b"\r\n",b"\n",1),
+                    raw.replace(b",dex,",b",name,"),raw.replace(b"example",b"bad,extra"),
+                    raw.replace(b"example",b'bad"quote'),raw.replace(b"example",b'"unfinished'),
+                    raw.replace(b"example",b"\xff"),raw.replace(b"example",b"\x00"),
+                    raw.replace(b",STRONG,",b",STRONG")):
+            self.assertNotEqual(raw,bad)
+            claim = dict(receipt,size=len(bad),sha256=sha256(bad).hexdigest())
+            with self.assertRaisesRegex(ValueError,"^Unverified snapshot prefix$"):
+                replay_snapshot(bad,claim)
+
+    def test_missing_and_ambiguous_numbers(self):
+        for value in ("","NaN","inf","0_0"," 0","0.00000000000000001","1e-999","-0","0.00"):
+            raw,receipt = fixtures.snapshot_fixture([observed(score_delta=value)])
+            self.assertRaises(ValueError,replay_snapshot,raw,receipt)
+        self.assertRaises(ValueError,replay_snapshot,*fixtures.snapshot_fixture([]))
 
     def test_original_classification_depends_on_latest_mint_observation(self):
         prior = observed(price_5m=1,momentum_score=70,quant_score_raw=70,momentum_state="BUILDING")

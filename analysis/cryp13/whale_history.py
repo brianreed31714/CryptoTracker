@@ -1,8 +1,11 @@
 """Offline checks of the scanner's last same-mint observation within a day."""
 import ast
+import csv
+import io
 from datetime import datetime
 from functools import lru_cache
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 
 from analysis.cryp13.cycle_inputs import measures
@@ -14,6 +17,55 @@ SCANNER = "053c147cc82596e3a462486831b4ceb2c2f0e088ff40d48e5f98df39e4dbf44c"
 PRODUCER = "3311360f65197c6d81c129786d5a09be29515ed4da31ded1e49ef4de9111feff"
 FIELDS = ("price_5m","price_1h","volume_5m","volume_1h","buys_5m","sells_5m",
           "price_usd","liquidity","momentum_score","volume_acceleration","buy_sell_ratio_5m")
+DELTA = ("elapsed_minutes","score_delta","price_delta_pct","volume_delta_pct","liquidity_delta_pct")
+# Exact SNAPSHOT_FIELDS order of the pinned producer, including unused columns.
+HEADER = ("timestamp symbol name token_address pair_address dex price_usd market_cap liquidity "
+          "volume_5m volume_1h volume_6h volume_24h price_5m price_1h price_6h price_24h "
+          "buys_5m sells_5m buys_1h sells_1h buy_sell_ratio_5m buy_sell_ratio_1h "
+          "volume_acceleration momentum_score").split() + [*DELTA,"momentum_state","pair_url"]
+
+
+def _number(text):
+    value = float(text)
+    require(isfinite(value))
+    require(text==str(value) or (value.is_integer() and text==str(int(value))))
+    return value
+
+
+def replay_snapshot(raw, receipt):
+    """Check a complete pre-scan byte range against a separately supplied receipt.
+
+    A valid prefix can be missing the last row of any mint. Never recover by
+    accepting a shorter range, ignoring a malformed row or rebuilding a receipt.
+    Receipt custody and observation freshness remain outside this offline check.
+    """
+    try:
+        require(type(raw) is bytes and type(receipt) is dict)
+        require(set(receipt)=={"day","size","rows","sha256"})
+        require(type(receipt["size"]) is int and receipt["size"]==len(raw))
+        require(type(receipt["rows"]) is int and receipt["rows"]>0)
+        require(sha256(raw).hexdigest()==receipt["sha256"])
+        require(raw.endswith(b"\r\n") and b"\x00" not in raw)
+        records = csv.reader(io.StringIO(raw.decode("utf-8"),newline=""),strict=True)
+        require(next(records,None)==HEADER)
+        # Round-trip the producer dialect, including quoted multiline names.
+        canonical = io.StringIO(newline="")
+        writer = csv.writer(canonical)
+        writer.writerow(HEADER)
+        rows = []
+        for fields in records:
+            require(len(fields)==len(HEADER) and len(rows)<receipt["rows"])
+            writer.writerow(fields)
+            record = dict(zip(HEADER,fields))
+            row = {key:record[key] for key in ("timestamp","token_address","pair_address","momentum_state")}
+            row.update({key:_number(record[key]) for key in (*FIELDS,*DELTA)})
+            rows.append(row)
+        require(len(rows)==receipt["rows"] and canonical.getvalue().encode("utf-8")==raw)
+        last,latest = replay(rows)
+        require(last.date().isoformat()==receipt["day"])
+        return last,latest
+    except (ArithmeticError,KeyError,TypeError,ValueError,OSError,csv.Error):
+        raise ValueError("Unverified snapshot prefix") from None
 
 
 def _helpers(name,pin,names):

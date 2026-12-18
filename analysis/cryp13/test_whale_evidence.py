@@ -1,13 +1,26 @@
 """Synthetic cycles. Never import or run a provider client."""
 from copy import deepcopy
+import csv
+from hashlib import sha256
+import io
 import json
 from unittest import TestCase
 
 import test_cycle_inputs as base
 from analysis.cryp13.fixture_evidence import digest
+from analysis.cryp13.whale_history import HEADER
 from analysis.cryp13.whale_evidence import (
     FEEDS, LIMIT_NS, RANKS, input_digest, rank_fixtures, screen_fixture,
 )
+
+
+def snapshot_fixture(rows):
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(output,fieldnames=HEADER,extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    raw = output.getvalue().encode("utf-8")
+    return raw,dict(day="1970-01-01",size=len(raw),rows=len(rows),sha256=sha256(raw).hexdigest())
 
 
 class WhaleReceipts(TestCase):
@@ -102,11 +115,13 @@ class WhaleReceipts(TestCase):
                 social_exchange=self.exchange,ai_exchange=self.ai_exchange)))
         return packets
 
-    def winners(self,packets,pin=None,*,prior=None):
+    def winners(self,packets,pin=None,*,prior=None,snapshot=None,receipt=None):
         before = deepcopy(packets)
-        roster = packets if prior is None else [packets,prior]
+        if prior:
+            snapshot,receipt = snapshot_fixture(prior)
+        roster = packets if receipt is None else [packets,receipt]
         result = rank_fixtures(base.lab,packets,pin or digest(roster),now_ns=self.now,
-                               ttl_ns=LIMIT_NS,prior_rows=prior)
+                               ttl_ns=LIMIT_NS,snapshot=snapshot,snapshot_receipt=receipt)
         self.assertEqual(before,packets)
         self.assertEqual(result["candidate_count"],len(packets))
         self.assertEqual(len(result["decisions"]),8)
