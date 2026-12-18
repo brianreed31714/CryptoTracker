@@ -1,0 +1,39 @@
+--- a/market_scanner_2.py
++++ b/market_scanner_2.py
+@@ -81,10 +81,19 @@
+ # =========================================================
+
+-def request_json(url):
+-    response = requests.get(
+-        url,
+-        timeout=20,
+-        headers={"User-Agent": "CryptoTracker/4.0"}
+-    )
++def request_json(url, *, pair_session=None):
++    options = dict(timeout=20, headers={"User-Agent": "CryptoTracker/4.0"})
++    if pair_session is None:
++        response = requests.get(url, **options)
++    else:
++        # Offline candidate only. One standard Session per serial scan.
++        # Never retry or fall back to a second request on a stale socket.
++        pair_session.cookies.clear()
++        try:
++            response = pair_session.get(url, allow_redirects=False, **options)
++        finally:
++            pair_session.cookies.clear()
++        if 300 <= response.status_code < 400:
++            response.close()
++            raise requests.HTTPError("Unexpected pair redirect")
+     response.raise_for_status()
+     return response.json()
+@@ -132,7 +141,8 @@
+
+
+-def get_token_pairs(address):
++def get_token_pairs(address, *, pair_session=None):
+     return request_json(
+         f"{DEXSCREENER_BASE}/token-pairs/v1/"
+-        f"solana/{address}"
++        f"solana/{address}",
++        pair_session=pair_session,
+     )
