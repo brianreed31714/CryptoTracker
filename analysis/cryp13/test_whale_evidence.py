@@ -9,6 +9,12 @@ from analysis.cryp13.whale_evidence import FEEDS, LIMIT_NS, input_digest, screen
 
 
 class WhaleReceipts(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_scan_evidence import compile_scan
+        cls.social_source = compile_scan(original=True,functions=(
+            "token_social_signal","safe_number","_parse_utc","_normalize_post_text"))
+
     def setUp(self):
         example = base.WhaleInputs()
         example.setUp()
@@ -30,6 +36,7 @@ class WhaleReceipts(TestCase):
                 request="private-text-"+str(i),cached=False,queried_ns=stamp,observed_ns=stamp,
                 received_ns=stamp+1,inputs=input_digest(name,self.row,self.regime,self.rankings))
         self.items["campaigns"]["signal_times"] = {"sample":"1970-01-01T00:01:29Z"}
+        self.render_social({"meta":{"result_count":0}})
         self.expected["evidence"] = digest(self.evidence)
 
     def screen(self,*,repin=False,ttl=LIMIT_NS,delay=0):
@@ -37,11 +44,84 @@ class WhaleReceipts(TestCase):
         if repin:
             pins["evidence"] = digest(self.evidence)
         result = screen_fixture(base.lab,self.row,self.regime,self.rankings,self.evidence,pins,
-                                now_ns=self.now+delay,ttl_ns=ttl)
+                                now_ns=self.now+delay,ttl_ns=ttl,social_exchange=self.exchange)
         for flag in ("order_allowed","paper_execution_eligible","producer_authenticated","freshness_verified"):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
+
+    def pin_social(self):
+        self.expected["social_exchange"] = digest([
+            self.expected["config"],self.items["social"],self.exchange])
+
+    def render_social(self,body):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        import re
+        requests = []
+        def get(url,*,headers,params,timeout):
+            requests.append(dict(request=self.items["social"]["request"],method="GET",
+                url=url,params=params,status=200,body=deepcopy(body)))
+            return SimpleNamespace(ok=True,status_code=200,json=lambda:deepcopy(body))
+        env = dict(os=SimpleNamespace(getenv=lambda name:"fixture"),
+                   requests=SimpleNamespace(get=get),time=SimpleNamespace(time=lambda:98),
+                   _TOKEN_SOCIAL_CACHE={},timezone=timezone,re=re,
+                   datetime=SimpleNamespace(now=lambda zone:datetime.fromtimestamp(98,tz=zone),
+                                            fromisoformat=datetime.fromisoformat),
+                   log_x_api_usage=lambda *args,**kwargs:None)
+        exec(self.social_source,env)
+        signal = env["token_social_signal"]
+        result = signal(self.row,{})
+        self.assertEqual(result["status"],"OK")
+        self.assertEqual(len(requests),1)
+        self.exchange = requests.pop()
+        self.assertEqual(signal(self.row,{}),result)
+        self.assertFalse(requests)
+        self.row.update(token_social_detail=result,token_social_bonus=result["bonus"])
+        self.items["social"]["inputs"] = input_digest("social",self.row,self.regime,self.rankings)
+        self.pin_social()
+
+    def test_cache_hit_and_missing_result_count(self):
+        self.render_social({"meta":{"result_count":0}})
+        self.assertEqual(self.screen(repin=True),8)
+        self.exchange = None
+        self.assertEqual(self.screen(repin=True),2)
+        # The producer reports OK and zero even for an incomplete body.
+        for body in ({},{"data":[]},{"meta":{"result_count":True}},
+                     {"meta":{"result_count":1}},{"meta":{"result_count":0},"errors":["failure"]}):
+            self.render_social(body)
+            self.assertEqual(self.screen(repin=True),2)
+
+    def test_original_response_binding(self):
+        self.row["symbol"] = "TEST"
+        post = dict(id="fixture-1",created_at="1970-01-01T00:01:37Z",
+                    text="private-text",author_id="private-text",public_metrics={})
+        self.render_social(dict(data=[post],meta=dict(result_count=1)))
+        self.assertEqual(self.screen(repin=True),8)
+        original = deepcopy(self.exchange)
+        self.exchange["body"]["data"][0]["text"] = "different"
+        self.assertEqual(self.screen(repin=True),2)
+        for field,value in (("status",201),("method","POST"),("request","previous"),
+                            ("url","other"),("params",{})):
+            self.exchange = dict(original,**{field:value})
+            self.pin_social()
+            self.assertEqual(self.screen(repin=True),2)
+        self.exchange = original
+        self.exchange["params"]["query"] = "unrelated"
+        self.pin_social()
+        self.assertEqual(self.screen(repin=True),2)
+
+    def test_future_or_duplicate_posts_and_stale_request(self):
+        post = dict(id="p",created_at="1970-01-01T00:01:38.000001Z",text="fixture")
+        self.render_social(dict(data=[post],meta=dict(result_count=1)))
+        self.assertEqual(self.screen(repin=True),2)
+        post["created_at"] = "1970-01-01T00:01:37Z"
+        self.render_social(dict(data=[post,post],meta=dict(result_count=2)))
+        self.assertEqual(self.screen(repin=True),2)
+        self.render_social(dict(data=[post],meta=dict(result_count=1)))
+        self.items["social"]["observed_ns"] -= 1
+        self.pin_social()
+        self.assertEqual(self.screen(repin=True),2)
 
     def test_campaign_time_before_producer_normalization(self):
         from datetime import datetime, timezone

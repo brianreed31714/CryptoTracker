@@ -29,6 +29,62 @@ def input_digest(feed, row, regime, rankings):
     return digest([feed, row["token_address"], values, regime if feed=="market" else None])
 
 
+def _social_response(item, row, exchange, expected):
+    """Require a separately pinned cache miss, never infer it from status OK.
+
+    Inspect a single sanitized request and decoded body in memory. The pin
+    binds the producer's output and the transport record to this exact cycle.
+    It cannot authenticate the recorder or establish complete post coverage.
+    """
+    if exchange is None:
+        return False
+    try:
+        require(type(exchange) is dict and set(exchange)=={
+            "request","method","url","params","status","body"})
+        require(exchange["request"]==item["request"] and exchange["method"]=="GET")
+        require(exchange["url"]=="https://api.x.com/2/tweets/search/recent")
+        require(type(exchange["status"]) is int and exchange["status"]==200)
+        require(item["queried_ns"]<=item["observed_ns"])
+        detail = row["token_social_detail"]
+        mint = row["token_address"]
+        terms = [f'"{mint}"']
+        symbol = str(row.get("symbol") or "").strip()
+        if fullmatch(r"[A-Za-z0-9_]{2,15}",symbol):
+            terms.append('"$'+symbol+'"')
+        query = "(" + " OR ".join(terms) + ") -is:retweet"
+        params = exchange["params"]
+        require(type(params["max_results"]) is int and params=={
+            "query":query,"max_results":10,"tweet.fields":"created_at,author_id,public_metrics"})
+        require(detail["query"]==query and detail["status"]=="OK")
+        body = exchange["body"]
+        require(type(body) is dict and not body.get("errors"))
+        count = body["meta"]["result_count"]
+        require(type(count) is int and 0<=count<=10)
+        posts = body.get("data",[])
+        require(type(posts) is list and len(posts)==count)
+        ids = set()
+        for post in posts:
+            key = post["id"]
+            require(type(key) is str and key.strip() and key not in ids)
+            ids.add(key)
+            require(_utc_ns(post["created_at"])<=item["observed_ns"])
+        require(type(detail["posts_30m"]) is int and 0<=detail["posts_30m"]<=count)
+        require(type(detail["posts_10m"]) is int and 0<=detail["posts_10m"]<=detail["posts_30m"])
+        if not count:
+            require(detail["bonus"]==0)
+        return expected.get("social_exchange")==digest([expected["config"],item,exchange])
+    except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
+        return False
+
+
+def _utc_ns(text):
+    require(type(text) is str and fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+        r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)",text))
+    delta = datetime.fromisoformat(text.replace("Z","+00:00")) - datetime(1970,1,1,tzinfo=timezone.utc)
+    return (delta.days*86400 + delta.seconds)*1_000_000_000 + delta.microseconds*1000
+
+
 def _current_campaigns(activity, times, observed, cutoff):
     """Compare the original UTC signal with the age at the producer's read.
 
@@ -46,15 +102,12 @@ def _current_campaigns(activity, times, observed, cutoff):
             return False
         seen.add(key)
         text = times.get(key)
-        if (type(text) is not str or text!=event.get("last_signal_utc")
-                or not fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
-                                 r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)",text)):
+        if text!=event.get("last_signal_utc"):
             return False
         try:
-            delta = datetime.fromisoformat(text.replace("Z","+00:00")) - datetime(1970,1,1,tzinfo=timezone.utc)
+            stamp = _utc_ns(text)
         except ValueError:
             return False
-        stamp = (delta.days*86400 + delta.seconds)*1_000_000_000 + delta.microseconds*1000
         if not cutoff <= stamp <= observed:
             return False
         age = event.get("age_minutes")
@@ -65,9 +118,9 @@ def _current_campaigns(activity, times, observed, cutoff):
     return seen==set(times)
 
 
-def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
+def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exchange):
     require(type(now_ns) is int and type(ttl_ns) is int and 0 < ttl_ns <= LIMIT_NS)
-    require(set(expected)=={"cycle","mint","config","sources","evidence"})
+    require(set(expected)-{"social_exchange"}=={"cycle","mint","config","sources","evidence"})
     require(set(expected["sources"])==set(FEEDS))
     for pin in (expected["config"],expected["evidence"],*expected["sources"].values()):
         require(type(pin) is str and fullmatch("[0-9a-f]{64}",pin))
@@ -108,6 +161,8 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
             continue
         if name=="ai" and row["ai_confirmation_detail"]["status"]!="OK":
             continue
+        if name=="social" and not _social_response(item,row,social_exchange,expected):
+            continue
         if name=="campaigns" and (observed < query or not _current_campaigns(
                 row.get("whale_activity"),item["signal_times"],observed,now_ns-ttl_ns)):
             continue
@@ -116,14 +171,15 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
     return usable
 
 
-def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, ttl_ns):
+def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, ttl_ns,
+                   social_exchange=None):
     """Check a pinned synthetic cycle. Pins cannot establish production custody.
 
     Invalid identity, timing order or digest invalidates the complete fixture.
     Absent, cached or expired optional feeds withhold only dependent variants.
     """
     try:
-        usable = _check(evidence,expected,now_ns,ttl_ns,row,regime,rankings)
+        usable = _check(evidence,expected,now_ns,ttl_ns,row,regime,rankings,social_exchange)
     except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError):
         raise ValueError("Unverified Whale input fixture") from None
     candidate = row.copy()
