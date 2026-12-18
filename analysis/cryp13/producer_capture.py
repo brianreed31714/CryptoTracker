@@ -32,7 +32,7 @@ def legs(check):
                          for s in check["samples"]])
 
 
-def observe(run, candidates, settings, *, sink=None, **kwargs):
+def observe(run, candidates, settings, *, sink=None, at_receipt=None, **kwargs):
     if sink is None or type(candidates) not in (list, tuple):
         return run(candidates, settings, **kwargs)
     try:
@@ -45,6 +45,16 @@ def observe(run, candidates, settings, *, sink=None, **kwargs):
                       candidates=[snapshot(c) for c in candidates])
     except Exception:
         return run(candidates, settings, **kwargs)
+
+    def current_scores():
+        if len(candidates) != len(prior) or any(
+                old is not None and row.get("paper_model_scores") is old
+                for old,row in zip(prior,candidates)):
+            raise ValueError("Candidate scores were not refreshed")
+        return [dict(mint=scalar(row["token_address"]),
+                     scores=select(row.get("paper_model_scores", {}),
+                                   ("regime_filtered", "whale_luna", "early_breakout")))
+                for row in candidates]
 
     def wrap(callback, sell):
         def lookup(row, *args):
@@ -68,6 +78,14 @@ def observe(run, candidates, settings, *, sink=None, **kwargs):
                 event.update(received_utc_ns=time_ns(), end_offset_ns=monotonic_ns()-start)
                 event["result"] = scalar(result) if sell else legs(result)
                 events.append(event)
+                if at_receipt is not None and not sell:
+                    # Only observations already returned by this point are visible.
+                    prefix = dict(record, scored=current_scores(), events=list(events),
+                                  elapsed_ns=event["end_offset_ns"],
+                                  end_utc_ns=event["received_utc_ns"])
+                    check = at_receipt(prefix)
+                    check["completed_offset_ns"] = monotonic_ns()-start
+                    event["at_receipt"] = check
             except Exception:
                 record["invalid"] = True
             return result
@@ -79,15 +97,7 @@ def observe(run, candidates, settings, *, sink=None, **kwargs):
     result = run(candidates, settings, **kwargs)
     try:
         if not record.get("invalid"):
-            if len(candidates) != len(prior) or any(
-                    old is not None and row.get("paper_model_scores") is old
-                    for old,row in zip(prior,candidates)):
-                return result
-            record["scored"] = [
-                dict(mint=scalar(row["token_address"]),
-                     scores=select(row.get("paper_model_scores", {}),
-                                   ("regime_filtered", "whale_luna", "early_breakout")))
-                for row in candidates]
+            record["scored"] = current_scores()
             record["end_utc_ns"] = time_ns()
             record["elapsed_ns"] = monotonic_ns()-start
             sink(json.dumps(record, allow_nan=False, sort_keys=True).encode())

@@ -10,6 +10,26 @@ from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
 
 
+def check_receipt(prefix, settings, ttl):
+    """Check the current entry callback before the control lab resumes."""
+    current = len(prefix["events"])-1
+    event = prefix["events"][current]
+    require(event["kind"] == "roundtrip")
+    # Do not rescore a universe that is already past the observation bound.
+    if (prefix["elapsed_ns"] > ttl or
+            prefix["end_utc_ns"]-prefix["start_utc_ns"] > ttl):
+        return dict(status="stale_snapshot", arms=[], checked_utc_ns=time_ns())
+    report = summarize(prefix, settings, ttl)
+    checked = report.get("checked_utc_ns")
+    if checked is None:
+        return dict(status="unavailable", arms=[], checked_utc_ns=time_ns())
+    matched = [k for k,item in report["decisions"].items()
+               if item["status"] == "matched" and item["timing_index"] == current]
+    return dict(status="stale_snapshot" if report["cycle_stale"] else
+                "matched" if matched else "unavailable", arms=matched,
+                checked_utc_ns=checked)
+
+
 def summarize(record, settings, ttl):
     import paper_research_lab_v11_10 as lab
     require(type(ttl) is int and 0 < ttl <= 30_000_000_000)
@@ -30,6 +50,20 @@ def summarize(record, settings, ttl):
                             requested_utc_ns=e["requested_utc_ns"], received_utc_ns=e["received_utc_ns"],
                             request_offset_ns=e["offset_ns"], callback_ns=previous-e["offset_ns"],
                             after_callback_ns=elapsed-previous))
+        if "at_receipt" in e:
+            check = e["at_receipt"]
+            completed = check["completed_offset_ns"]
+            require(previous <= completed <= elapsed)
+            previous = completed
+            at = check["checked_utc_ns"]
+            require(e["received_utc_ns"] <= at <= end)
+            stale = completed > ttl or at-start > ttl
+            timings[-1]["at_receipt"] = dict(
+                status="stale_snapshot" if stale else check["status"],
+                arms=[] if stale else check["arms"], checked_utc_ns=at,
+                evaluation_ns=completed-e["end_offset_ns"],
+                receipt_age_ns=at-e["received_utc_ns"],
+                remaining_control_ns=elapsed-completed)
     decisions = {key:dict(status="unavailable") for key in ARMS}
     report = dict(cycle=cycle, source="paper_lab_local_callbacks", paper_execution_eligible=False,
                   order_allowed=False, producer_authenticated=False, provider_time_verified=False,

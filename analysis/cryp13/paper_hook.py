@@ -14,7 +14,11 @@ def run_cycle(run, candidates, settings, *, pilot_db=None, freshness_ns=None, **
         append_coverage(pilot_db, record, settings, freshness_ns)
         status["state"] = "recorded"
 
-    result = observe(run,candidates,settings,sink=save,**kwargs)
+    def check(prefix):
+        from analysis.cryp13.quote_coverage import check_receipt
+        return check_receipt(prefix, settings, freshness_ns)
+
+    result = observe(run,candidates,settings,sink=save,at_receipt=check,**kwargs)
     if status["state"] != "recorded":
         print("CRYP13 paper cycle unavailable")
     return result

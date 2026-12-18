@@ -60,3 +60,37 @@ class Coverage(unittest.TestCase):
         self.record["producer_authenticated"] = False
         self.record["events"][0]["end_offset_ns"] = 1
         self.assertRaises(ValueError,self.report)
+
+    def test_boundary_excludes_subsequent_delay(self):
+        from analysis.cryp13.quote_coverage import check_receipt
+        fixture = base.Inputs()
+        fixture.setUp()
+        for wait, expected in [(2,"matched"),(32,"stale_snapshot")]:
+            out = []
+            checked = []
+            def boundary(prefix):
+                result = check_receipt(prefix,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+                checked.append(result["status"])
+                return result
+            def run(rows,settings,**kw):
+                rows[0]["paper_model_scores"] = dict(self.record["scored"][0]["scores"])
+                kw["integrity_lookup"](rows[0],1)
+                self.assertEqual(checked,[expected])
+            with patch("analysis.cryp13.producer_capture.time_ns",
+                       side_effect=[S,(wait+1)*S,(wait+2)*S,151*S]), \
+                 patch("analysis.cryp13.producer_capture.monotonic_ns",
+                       side_effect=[0,wait*S,(wait+1)*S,(wait+1)*S+100,150*S]), \
+                 patch("analysis.cryp13.quote_coverage.time_ns",return_value=(wait+2)*S+90):
+                observe(run,[fixture.c],{},sink=out.append,at_receipt=boundary,
+                        integrity_lookup=lambda *_:next(iter(fixture.cache.values())))
+            record = json.loads(out[0])
+            with patch("analysis.cryp13.quote_coverage.time_ns",return_value=152*S):
+                report = summarize(record,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+            item = report["timings"][0]["at_receipt"]
+            self.assertEqual(item["status"],expected)
+            self.assertEqual(KEY in item["arms"],wait == 2)
+            self.assertEqual(item["evaluation_ns"],100)
+            self.assertEqual(item["receipt_age_ns"],90)
+            self.assertEqual(item["remaining_control_ns"],(149-wait)*S-100)
+            self.assertEqual(report["decisions"][KEY]["status"],"stale")
+            self.assertFalse(report["paper_execution_eligible"])

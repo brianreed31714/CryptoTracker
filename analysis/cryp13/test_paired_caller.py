@@ -72,9 +72,11 @@ class PairedCaller(unittest.TestCase):
                        jupiter_liquidation_value_usdc=Mock(return_value=None),
                        helius_data_quality=lambda:"AVAILABLE")
             if stale:
-                from time import time_ns
-                stack.enter_context(patch("analysis.cryp13.quote_coverage.time_ns",
-                                          side_effect=lambda:time_ns()+31_000_000_000))
+                from time import monotonic_ns
+                first = monotonic_ns()-31_000_000_000
+                ticks = iter([first])
+                stack.enter_context(patch("analysis.cryp13.producer_capture.monotonic_ns",
+                                          side_effect=lambda:next(ticks,monotonic_ns())))
             exec(code,env)
             result = env["paper_result"]
             self.assertTrue((study/"latest.json").is_file())
@@ -88,6 +90,9 @@ class PairedCaller(unittest.TestCase):
                     self.assertEqual(len(data["decisions"]),7)
                     self.assertFalse(data["paper_execution_eligible"])
                     self.assertEqual(data["data_quality"]["helius_status"],"AVAILABLE")
+                    statuses = [e["at_receipt"]["status"] for e in data["timings"]
+                                if e["kind"] == "roundtrip"]
+                    self.assertIn("stale_snapshot" if stale else "matched",statuses)
                     self.assertEqual(data["decisions"]["dec13.regime_filtered.score_floor.1"]["status"],
                                      "stale" if stale else "matched")
             else:
