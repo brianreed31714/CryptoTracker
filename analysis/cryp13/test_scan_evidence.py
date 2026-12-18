@@ -84,6 +84,37 @@ class Scans(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)
 
+    def test_frozen_filter_detects_transient_policy_and_result_divergence(self):
+        from unittest.mock import patch
+        import market_scanner_2 as ms
+        from analysis.cryp13.coverage_binding import freeze_selection
+        _,_,_,expected = freeze_selection(ms,{})
+        pair = dict(marketCap=500000,liquidity=dict(usd=30000))
+        metrics = dict(volume_24h=50000)
+        self.assertTrue(expected(pair,metrics))
+        with patch.object(ms,"MIN_LIQUIDITY",40000):
+            self.assertFalse(ms.passes_filters(pair,metrics))
+            with self.assertRaises(ValueError):
+                expected(pair,metrics)
+        self.assertTrue(expected(pair,metrics))
+        # A mismatch still invalidates the trace after globals have been restored.
+        trace,rows = self.scan(["accepted","excluded"])
+        trace["selection"] = dict(active_sha256="a"*64,scanner_sha256="b"*64,
+                                  attempt_sha256="c"*64,cap=100)
+        accepted,excluded = trace["outcomes"]
+        accepted["expected_filter"] = True
+        excluded["expected_filter"] = False
+        self.assertTrue(inspect_scan(trace,rows,time_ns(),30_000_000_000,None)["complete"])
+        for outcome in (accepted,excluded):
+            valid = outcome.pop("expected_filter")
+            with self.assertRaises(ValueError):
+                inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
+            for mismatch in (not valid, None, int(valid)):
+                outcome["expected_filter"] = mismatch
+                with self.assertRaises(ValueError):
+                    inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
+            outcome["expected_filter"] = valid
+
     def test_scanner_stamp_at_selection_even_if_cap_restored_before_return(self):
         from unittest.mock import patch
         import market_scanner_2 as ms
@@ -193,7 +224,7 @@ class Scans(unittest.TestCase):
         from analysis.cryp13.fixture_evidence import digest
         from analysis.cryp13.producer_capture import snapshot
         self.assertRaises(ValueError,freeze_selection,ms,dict(PERSISTENT_WATCH_HOURS=[]))
-        _,cap,stamp = freeze_selection(ms,{})
+        _,cap,stamp,_ = freeze_selection(ms,{})
         self.assertEqual(cap,min(100,ms.MAX_TOKENS_PER_RUN))
         selected = ["a","b"]
         trace = dict(session=1,attempt=1,started=2,active=2,selected=selected)

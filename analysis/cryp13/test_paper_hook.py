@@ -123,7 +123,8 @@ class Hook(unittest.TestCase):
                 trace = dict(session=session,attempt=attempt,started=now,active=1,
                              selected=["fixture"],scan_returned=now,enriched=now,
                              outcomes=[dict(address="fixture",mint="fixture",requested=now,
-                                            received=now,status="candidate",base_matches=True)])
+                                            received=now,status="candidate",base_matches=True,
+                                            expected_filter=True)])
                 trace.update(dict.fromkeys(stages,scanner_binding(scanner,settings)))
                 trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"])
                 trace["enriched_sha256"] = digest([snapshot(f.c)])

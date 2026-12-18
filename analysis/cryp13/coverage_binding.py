@@ -66,7 +66,18 @@ def freeze_selection(scanner,settings):
     require(type(limit) is int and limit>0)
     cap = min(limit,max(25,int(discovery.get("MAX_ACTIVE_SCAN_TOKENS",100))))
     identity = digest(dict(source=scanner_source,scanner=scanner_config,discovery=discovery))
-    return MappingProxyType(discovery),cap,identity
+    # Reuse the loaded filter code with private scalar globals. The control still
+    # calls the original function exactly once and owns its decision.
+    compare = FunctionType(scanner.passes_filters.__code__,
+                           dict(scanner_config, safe_number=scanner.safe_number))
+
+    def expected_filter(pair,metrics):
+        for key,value in scanner_config.items():
+            actual = getattr(scanner,key)
+            require(type(actual) is type(value) and actual == value)
+        return compare(pair,metrics)
+
+    return MappingProxyType(discovery),cap,identity,expected_filter
 
 
 def scanner_binding(scanner,settings):
@@ -84,7 +95,7 @@ def selection_record(trace,active,selected,cap,identity):
 
 def check_selection(trace,scanner,settings,candidates):
     from analysis.cryp13.producer_capture import snapshot
-    _,cap,identity = freeze_selection(scanner,settings)
+    _,cap,identity,_ = freeze_selection(scanner,settings)
     proof = trace["selection"]
     require(type(proof["cap"]) is int and proof["cap"]==cap and proof["scanner_sha256"]==identity)
     active,selected = trace["active"],trace["selected"]

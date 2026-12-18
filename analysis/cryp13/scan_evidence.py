@@ -26,6 +26,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         require(status in ("candidate","filtered","error","no_pair"))
         if status in ("candidate", "filtered"):
             require(outcome.get("base_matches") is True)
+            if trace.get("selection") is not None:
+                require(outcome.get("expected_filter") is (status=="candidate"))
         counts[status] += 1
         req = outcome["requested"]
         if "failed" in outcome:
