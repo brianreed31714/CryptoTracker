@@ -12,7 +12,10 @@ RANKS = ("smart_traders_no", "net_flow")
 FEEDS = ("market", "campaigns", *RANKS, "social", "ai")
 FIELDS = {
     "market": ("momentum_score", "quant_score_raw", "price_usd", "momentum_state",
-               "liquidity", "buys_5m", "sells_5m", "price_5m", "price_1h"),
+               "liquidity", "buys_5m", "sells_5m", "price_5m", "price_1h",
+               "timestamp","pair_address","volume_5m","volume_1h","volume_acceleration",
+               "buy_sell_ratio_5m","elapsed_minutes","score_delta","price_delta_pct",
+               "volume_delta_pct","liquidity_delta_pct"),
     "campaigns": ("whale_activity", "whale_score_bonus"),
     "social": ("token_social_detail", "token_social_bonus"),
     "ai": ("ai_confirmation_detail",),
@@ -305,8 +308,8 @@ def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, tt
     return result
 
 
-def _market_rejection(lab, row, receipt, pairs, pin, config, pools):
-    """Require original pair fields for a score-independent numeric rejection.
+def _market_rejection(lab, row, receipt, pairs, pin, config, pools, history):
+    """Require original pair fields for a score-independent rejection.
 
     Scanner helpers can silently turn absent fields into zeros. A projected
     row alone is insufficient to rule a mint out when enrichment is missing.
@@ -333,12 +336,17 @@ def _market_rejection(lab, row, receipt, pairs, pin, config, pools):
     require(change["m5"]==row["price_5m"] and change["h1"]==row["price_1h"])
     passed,reasons = lab._safety_pass(row)
     require(type(passed) is bool and passed==(not reasons))
-    # A missing price, state label or enrichment is never proof of rejection.
+    if history is not None:
+        from analysis.cryp13.whale_history import non_surge
+        if non_surge(row,chosen,history):
+            require("not_surging" in reasons)
+            return True
+    # A projected state label alone never establishes an independent rejection.
     return bool({"tx5_lt_8","price_5m_outside_research_band",
                  "price_1h_outside_research_band"}.intersection(reasons))
 
 
-def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
+def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns, prior_rows=None):
     """Compare nominations across an ordered synthetic scan before any quotes.
 
     A missing weighted observation could change the winner unless a verified
@@ -346,7 +354,14 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
     The roster pin binds order but cannot prove discovery was exhaustive.
     """
     try:
-        require(type(packets) is list and packets and digest(packets)==roster_sha256)
+        require(type(packets) is list and packets)
+        history = None
+        if prior_rows is None:
+            require(digest(packets)==roster_sha256)
+        else:
+            from analysis.cryp13.whale_history import replay
+            require(digest([packets,prior_rows])==roster_sha256)
+            history = replay(prior_rows)
         regime = lab._regime([p["row"] for p in packets])
         screens = []
         rejected = set()
@@ -385,7 +400,7 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
                 requests[request] = binding
             result = screen_fixture(lab,regime=regime,now_ns=now_ns,ttl_ns=ttl_ns,**packet)
             if has_pairs and _market_rejection(lab,packet["row"],bundle["receipts"]["market"],
-                                                pairs,pin,pins["config"],pools):
+                                                pairs,pin,pins["config"],pools,history):
                 require(all(d["status"]!="SIGNAL" for d in result["decisions"].values()))
                 rejected.add(index)
             if not set(RANKS).intersection(result["withheld_feeds"]):
@@ -394,7 +409,7 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
                     ranking_pin = pin
                 require(pin==ranking_pin)
             screens.append(result["decisions"])
-    except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError,RecursionError):
+    except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError,RecursionError,OSError):
         raise ValueError("Unverified Whale roster") from None
 
     decisions = {}

@@ -102,9 +102,11 @@ class WhaleReceipts(TestCase):
                 social_exchange=self.exchange,ai_exchange=self.ai_exchange)))
         return packets
 
-    def winners(self,packets,pin=None):
+    def winners(self,packets,pin=None,*,prior=None):
         before = deepcopy(packets)
-        result = rank_fixtures(base.lab,packets,pin or digest(packets),now_ns=self.now,ttl_ns=LIMIT_NS)
+        roster = packets if prior is None else [packets,prior]
+        result = rank_fixtures(base.lab,packets,pin or digest(roster),now_ns=self.now,
+                               ttl_ns=LIMIT_NS,prior_rows=prior)
         self.assertEqual(before,packets)
         self.assertEqual(result["candidate_count"],len(packets))
         self.assertEqual(len(result["decisions"]),8)
@@ -223,7 +225,7 @@ class WhaleReceipts(TestCase):
                                     other["rank_exchanges"]])
         self.assertRaises(ValueError,self.winners,packets)
 
-    def market_case(self,*,buys=4,sells=3,m5=4,h1=10):
+    def market_case(self,*,buys=4,sells=3,m5=4,h1=10,observation=None):
         """Exercise the original scanner on a synthetic selected pool."""
         import ast
         from pathlib import Path
@@ -249,6 +251,7 @@ class WhaleReceipts(TestCase):
         self.assertFalse(env["passes_filters"](dict(pool,liquidity=dict(usd=19999)),metrics))
         fields = {k:metrics[k] for k in ("buys_5m","sells_5m","price_5m","price_1h")}
         fields["buy_sell_ratio_5m"] = round(metrics["buy_sell_ratio_5m"],4)
+        fields.update(observation or {})
         packets = self.roster(mints=(base_mint,"1"*31+"6"),first=dict(fields,pair_address=pool["pairAddress"]))
         first = packets[0]
         first["ai_exchange"] = None
