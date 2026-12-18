@@ -179,6 +179,8 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             if disposable:
                 from analysis.cryp13.regime_engine import stage_disposable
                 report["fixture_trial"] = stage_disposable(lab,record,json.loads(frozen),report,prior,ttl)
+                from analysis.cryp13.cycle_guard import trial_receipt
+                report["fixture_trial"]["control_effects"] = trial_receipt(lab,caller["sequence"])
                 report["fixture_sha256"] = digest(report["fixture_trial"])
         report["cycle_sha256"] = digest([record,binding,json.loads(frozen),ttl,trace])
         payload = json.dumps(report,allow_nan=False)

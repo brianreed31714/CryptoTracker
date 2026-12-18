@@ -137,6 +137,16 @@ def _verify_rows(lab,before,candidates):
         raise ValueError("Missing equity evidence")
 
 
+def trial_receipt(lab, sequence):
+    """Read the durable result only after the control caller has returned."""
+    path = lab.DATA_DIR/"fixture_cycles.sqlite3"
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=0)) as db:
+        current,phase,effects = db.execute("SELECT sequence,phase,effects FROM cycle WHERE slot=1").fetchone()
+    if phase!="complete" or current!=sequence:
+        raise ValueError("Control receipt unavailable")
+    return effects
+
+
 def run_trial(lab, sequence, candidates, settings, *, enrollment, policy=None, **callbacks):
     if type(sequence) is not int or sequence < 1:
         raise ValueError("Invalid cycle sequence")

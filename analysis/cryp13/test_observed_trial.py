@@ -121,7 +121,7 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual(self.phase(),(1,"complete"))
 
     def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
-                      restart=False,interrupt=False,resume=False,omit_trace=False):
+                      restart=False,interrupt=False,resume=False,omit_trace=False,flat=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -145,6 +145,9 @@ class ObservedTrial(unittest.TestCase):
 
         fixture = test_cycle_inputs.Inputs()
         fixture.setUp()
+        if flat:
+            fixture.c.update(momentum_state="FLAT",liquidity=0,quant_score_raw=0,
+                             buys_5m=0,volume_5m=0,score_delta=0)
         calls, outputs = [], []
 
         def transport(url,*,headers,timeout,params=None):
@@ -331,6 +334,56 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual(len(observed[3]),3)
         self.assertEqual(list(reports[-1]["fixture_trial"]["states"].values()).count("open"),6)
         self.assertFalse(any(t["kind"]=="sell" for r in reports for t in r["timings"]))
+
+    def stop_snapshot(self):
+        from analysis.cryp13.stop_review import trial_stop_snapshot
+        root = self.lab.DATA_DIR.parent.parent
+        manifest = json.loads((root/"data/cryp13/activation.json").read_bytes())
+        with closing(sqlite3.connect(self.path.as_uri()+"?mode=ro",uri=True)) as db:
+            latest = db.execute("SELECT payload FROM cycles ORDER BY stamp DESC LIMIT 1").fetchone()
+        config = json.loads(latest[0])["configuration_sha256"]
+        return trial_stop_snapshot(self.lab,dict(SETTINGS,LIVE_TRADING=False),self.policy,
+                                   self.enrollment,manifest,config)
+
+    def test_stop_review_keeps_all_heads_and_refuses_a_gap(self):
+        self.paired_cycles(True,scan=True,flat=True)
+        snapshot = self.stop_snapshot()
+        self.assertEqual(snapshot["sequence"],3)
+        self.assertFalse(snapshot["activation_allowed"] or snapshot["rollback_allowed"])
+        self.assertEqual(self.stop_snapshot(),snapshot)
+        ledger = self.lab.DATA_DIR.parent/"cryp13/regime.sqlite3"
+        from analysis.cryp13.fixture_evidence import digest as checksum
+        with closing(sqlite3.connect(ledger)) as db:
+            original = db.execute("SELECT payload FROM cryp13_quote_coverage WHERE rowid=3").fetchone()[0]
+            for fault in ("effects","pending"):
+                item = json.loads(original)
+                trial = item["fixture_trial"]
+                if fault=="effects":
+                    trial["control_effects"] = "0"*64
+                else:
+                    trial["models"][next(iter(ARMS))]["position"] = {"pending_reason":"STOP"}
+                item["fixture_sha256"] = checksum(trial)
+                with db:
+                    db.execute("UPDATE cryp13_quote_coverage SET payload=? WHERE rowid=3",(json.dumps(item),))
+                self.assertRaises(ValueError,self.stop_snapshot)
+            with db:
+                db.execute("UPDATE cryp13_quote_coverage SET payload=? WHERE rowid=3",(original,))
+                db.execute("DELETE FROM cryp13_quote_coverage WHERE rowid=2")
+        self.assertRaises(ValueError,self.stop_snapshot)
+
+    def test_stop_review_rejects_controls_and_shadows(self):
+        from analysis.cryp13.stop_review import _flat_controls
+        names = test_cycle_inputs.lab.MODEL_SPECS
+        state = dict(models={k:dict(position=None) for k in names},
+                     experiments={"sample":dict(shadow_positions=[],confirmation_state={"sample":2})})
+        before = _flat_controls(state,names)
+        state["experiments"]["sample"]["confirmation_state"] = {}
+        self.assertNotEqual(_flat_controls(state,names),before)
+        state["experiments"]["sample"]["shadow_positions"] = [dict(open=True)]
+        self.assertRaises(ValueError,_flat_controls,state,names)
+        state["experiments"] = {}
+        state["models"]["regime_filtered"]["position"] = dict(pending_reason="STOP")
+        self.assertRaises(ValueError,_flat_controls,state,names)
 
     def test_control_only_commit_does_not_replay_or_skip_missing_sale(self):
         with patch("builtins.print") as warning:

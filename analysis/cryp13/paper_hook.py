@@ -21,7 +21,7 @@ def _trial_hold(lab, db, binding, traced, schema):
         return None
     path = lab.DATA_DIR/"fixture_cycles.sqlite3"
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=0)) as journal:
-        control,phase = journal.execute("SELECT sequence,phase FROM cycle WHERE slot=1").fetchone()
+        control,phase,effects = journal.execute("SELECT sequence,phase,effects FROM cycle WHERE slot=1").fetchone()
     if phase!="complete" or control!=expected:
         return "control sequence incomplete or replayed"
     if count!=control:
@@ -31,7 +31,8 @@ def _trial_hold(lab, db, binding, traced, schema):
     if expected:
         previous = dict(binding,caller=dict(caller,sequence=expected))
         if (row[0]!=expected or row[1]!=prior.get("cycle") or prior.get("binding")!=previous
-                or "fixture_trial" not in prior or digest(prior["fixture_trial"])!=prior.get("fixture_sha256")):
+                or "fixture_trial" not in prior or digest(prior["fixture_trial"])!=prior.get("fixture_sha256")
+                or prior["fixture_trial"].get("control_effects")!=effects):
             return "pilot history mismatch"
     return None
 
