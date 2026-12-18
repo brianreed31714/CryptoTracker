@@ -90,6 +90,56 @@ def _arithmetic():
             producer["calculate_cross_scan"],producer["classify_state"])
 
 
+@lru_cache(maxsize=1)
+def _path_defaults():
+    # The environment may override DEFAULTS. Replay only this source profile,
+    # without loading settings, secrets, provider clients or the trader.
+    name = "auto_trader_with_alerts_v11_10_research_fairness.py"
+    raw = (ROOT / name).read_bytes().replace(b"\r\n", b"\n")
+    require(sha256(raw).hexdigest() == PRODUCER)
+    tree = ast.parse(raw)
+    defaults, = [n.value for n in tree.body if isinstance(n, ast.Assign)
+                 and getattr(n.targets[0], "id", None) == "DEFAULTS"]
+    gate, = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_entry_path_checks"]
+    keys = {ast.literal_eval(n.slice) for n in ast.walk(gate)
+            if isinstance(n, ast.Subscript) and getattr(n.value, "id", None) == "settings"}
+    keys.update(("TOKEN_SOCIAL_TOP_N", "AI_CONFIRMATION_TOP_N",
+                 "TOKEN_SOCIAL_ENABLED", "AI_CONFIRMATION_ENABLED"))
+    settings = {key.value: ast.literal_eval(value) for key, value in zip(defaults.keys, defaults.values)
+                if key.value in keys}
+    require(set(settings) == keys)
+    require(settings["TOKEN_SOCIAL_ENABLED"] == settings["AI_CONFIRMATION_ENABLED"] == 1)
+    require(settings["TOKEN_SOCIAL_TOP_N"] == settings["AI_CONFIRMATION_TOP_N"] == 2)
+    helpers = _helpers(name, PRODUCER, ("safe_number", "_entry_path_checks", "surge_entry_path"))
+    return settings, helpers
+
+
+def default_entry_path(lab, row):
+    """Separate the lab safety predicate from eligibility for enrichment.
+
+    A failed entry path alone cannot rule out a paper candidate. Conversely,
+    passing a path does not prove top-two selection or a fresh response.
+    """
+    settings, helpers = _path_defaults()
+    measures(row, ("price_usd", "liquidity", "buys_5m", "sells_5m", "price_5m", "price_1h",
+                   "momentum_score", "score_delta", "volume_5m", "volume_acceleration",
+                   "buy_sell_ratio_5m"))
+    for field in ("buys_5m", "sells_5m"):
+        require(row[field] >= 0 and row[field] == int(row[field]))
+    if "quant_score_raw" in row:
+        measures(row, ("quant_score_raw",))
+        require(row["quant_score_raw"] == row["momentum_score"])
+    state = row["momentum_state"]
+    require(type(state) is str and state and state == state.strip())
+    gates = helpers["_entry_path_checks"](row, settings)
+    path = helpers["surge_entry_path"](row, settings)
+    passed, reasons = lab._safety_pass(row)
+    require(type(passed) is bool and passed == (not reasons))
+    return dict(path=path, lab_pass=passed, can_query=state.upper() == "SURGING" and path != "NONE",
+                failed={name: [reason for ok, reason in gate["checks"] if not ok]
+                        for name, gate in gates.items()})
+
+
 def _time(row):
     t = datetime.fromisoformat(row["timestamp"])
     require(t.tzinfo is None and t.isoformat()==row["timestamp"])

@@ -12,8 +12,10 @@ import test_whale_source as source
 from analysis.cryp13 import producer_capture as capture
 from analysis.cryp13.cycle_inputs import controls
 from analysis.cryp13.fixture_evidence import digest
-from analysis.cryp13.whale_evidence import LIMIT_NS, final_input_digest, rank_captured_fixtures
-from analysis.cryp13.whale_history import PRODUCER, ROOT
+from analysis.cryp13.whale_evidence import (
+    LIMIT_NS, final_input_digest, rank_captured_fixtures, rank_default_fixtures,
+)
+from analysis.cryp13.whale_history import PRODUCER, ROOT, default_entry_path
 
 LAB = "100b0bc052e9ad3e3136a2ba6b40450c55298199ca5267ba078e50ce8838cf1e"
 
@@ -222,6 +224,76 @@ class WhaleOrder(TestCase):
         packets[0]["evidence"]["receipts"]["market"]["cached"] = True
         packets[0]["expected"]["evidence"] = digest(packets[0]["evidence"])
         self.assertRaises(ValueError, self.assess, packets, record, pin)
+
+    def test_default_paths_are_distinct_from_lab_safety(self):
+        row = self.packets()[0]["row"]
+        for change, path, safe, eligible in (
+            (dict(volume_5m=749.99), "NONE", True, False),
+            (dict(volume_5m=750), "EARLY_ACCEL", True, True),
+            (dict(volume_5m=1999.99), "EARLY_ACCEL", True, True),
+            (dict(volume_5m=2000), "NORMAL", True, True),
+            (dict(buys_5m=11, sells_5m=3), "NONE", True, False),
+            (dict(buys_5m=12, sells_5m=3), "NORMAL", True, True),
+            (dict(price_5m=15.01), "NONE", True, False),
+            (dict(momentum_state="STRONG"), "NORMAL", False, False),
+        ):
+            with self.subTest(change=change):
+                check = default_entry_path(receipts.base.lab, dict(row, **change))
+                self.assertEqual((check["path"], check["lab_pass"], check["can_query"]),
+                                 (path, safe, eligible))
+        low = default_entry_path(receipts.base.lab, dict(row, volume_5m=749.99))
+        self.assertEqual(low["failed"], {k: ["5m volume too low"] for k in ("NORMAL", "EARLY_ACCEL")})
+        for change in (dict(buys_5m=True), dict(sells_5m=1.5), dict(volume_5m=None),
+                       dict(quant_score_raw=95), dict(score_delta=float("nan"))):
+            self.assertRaises(ValueError, default_entry_path, receipts.base.lab, dict(row, **change))
+
+    def default_result(self, packets):
+        packets, record, pin = self.captured(packets)
+        roster = digest(packets)
+        sealed = digest(["whale-capture-v1", pin, roster, record])
+        result = rank_default_fixtures(receipts.base.lab, packets, roster, record,
+                                       final_input_sha256=pin, capture_sha256=sealed,
+                                       now_ns=self.case.now, ttl_ns=LIMIT_NS)
+        for flag in ("order_allowed", "paper_execution_eligible", "producer_authenticated", "freshness_verified"):
+            self.assertIs(result[flag], False)
+        return result
+
+    def test_outside_path_cannot_claim_either_feed_or_be_excluded(self):
+        packets = self.case.roster(first=dict(volume_5m=700, research_entry_path="NONE"))
+        for feed in ("ai", "social"):
+            changed = deepcopy(packets)
+            del changed[0]["evidence"]["receipts"][feed]
+            self.assertRaisesRegex(ValueError, "default Whale coverage", self.default_result, changed)
+        for feed in ("ai", "social"):
+            del packets[0]["evidence"]["receipts"][feed]
+        result = self.default_result(packets)
+        self.assertEqual(result["lab_pass_outside_query_paths"], 1)
+        self.assertEqual(result["receipt_counts"], {"ai": 1, "social": 1})
+        for decision in result["decisions"].values():
+            self.assertEqual(decision["status"], "UNAVAILABLE")
+            self.assertEqual(decision["independent_rejections"], 0)
+            self.assertIsNone(decision["candidate_index"])
+
+    def test_default_profile_rejects_extra_receipts_independently(self):
+        for feed in ("ai", "social"):
+            packets = self.packets()
+            del packets[2]["evidence"]["receipts"][feed]
+            self.assertRaisesRegex(ValueError, "default Whale coverage", self.default_result, packets)
+        packets = self.packets()
+        del packets[1]["evidence"]["receipts"]["ai"]
+        del packets[2]["evidence"]["receipts"]["social"]
+        result = self.default_result(packets)
+        self.assertEqual(result["receipt_counts"], {"ai": 2, "social": 2})
+        self.assertEqual(result["lab_pass_outside_query_paths"], 0)
+        self.assertTrue(all(d["status"] == "UNAVAILABLE" for d in result["decisions"].values()))
+
+    def test_default_profile_recomputes_path_before_accepting_label(self):
+        packets = self.case.roster(first=dict(volume_5m=750, research_entry_path="EARLY_ACCEL"))
+        result = self.default_result(packets)
+        self.assertEqual(result["receipt_counts"], {"ai": 2, "social": 2})
+        self.assertTrue(all(d["status"] == "NOMINATED" for d in result["decisions"].values()))
+        packets[0]["row"]["research_entry_path"] = "NORMAL"
+        self.assertRaisesRegex(ValueError, "default Whale coverage", self.default_result, packets)
 
     def test_third_candidate_needs_original_evidence_even_if_unqueried(self):
         # A missed both enrichments. Seven transactions independently fail

@@ -478,3 +478,32 @@ def rank_captured_fixtures(lab, packets, roster_sha256, record, *, final_input_s
         raise ValueError("Unverified Whale lab capture") from None
     return rank_fixtures(lab, packets, roster_sha256, now_ns=now_ns, ttl_ns=ttl_ns,
                          snapshot=snapshot, snapshot_receipt=snapshot_receipt)
+
+
+def rank_default_fixtures(lab, packets, roster_sha256, record, **evidence):
+    """Check necessary conditions for the pinned default producer only.
+
+    Do not drop unqueried rows. They can still affect the regime and can
+    block any nomination that depends on a missing feed. This checks neither
+    the exact priority at each query nor the settings of a running host.
+    """
+    from analysis.cryp13.whale_history import default_entry_path
+    result = rank_captured_fixtures(lab, packets, roster_sha256, record, **evidence)
+    counts = dict(ai=0, social=0)
+    outside = 0
+    try:
+        for packet in packets:
+            row = packet["row"]
+            check = default_entry_path(lab, row)
+            if "research_entry_path" in row:
+                require(row["research_entry_path"] == check["path"])
+            if check["lab_pass"] and not check["can_query"]:
+                outside += 1
+            for feed in counts:
+                if feed in packet["evidence"]["receipts"]:
+                    require(check["can_query"])
+                    counts[feed] += 1
+                    require(counts[feed] <= 2)
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, OSError):
+        raise ValueError("Inconsistent default Whale coverage") from None
+    return dict(result, lab_pass_outside_query_paths=outside, receipt_counts=counts)
