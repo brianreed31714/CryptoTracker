@@ -1,5 +1,6 @@
 """Commit-return evidence for disposable trials only. No execution authority."""
 import json
+from pathlib import Path
 from time import monotonic_ns, time_ns
 
 from analysis.cryp13.cycle_guard import _file_id
@@ -7,8 +8,17 @@ from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.quote_coverage import check_write_window
 
 
-def _identity(lab):
-    return _file_id(lab.DATA_DIR.parent/"cryp13"/"regime.sqlite3")
+def ledger_identity(db, lab):
+    """Require the expected main database and no alternate table namespaces."""
+    path = lab.DATA_DIR.parent/"cryp13"/"regime.sqlite3"
+    databases = db.execute("PRAGMA database_list").fetchall()
+    require(databases and databases[0][:2]==(0,"main"))
+    # A read-only integrity check can open an empty temp database.
+    if len(databases)>1:
+        require(len(databases)==2 and databases[1][:2]==(1,"temp"))
+        require(db.execute("SELECT 1 FROM sqlite_temp_master LIMIT 1").fetchone() is None)
+    require(Path(databases[0][2])==path.absolute())
+    return _file_id(path)
 
 
 def _timing(scan, ttl, before, after, tick, tock):
@@ -23,7 +33,7 @@ def _timing(scan, ttl, before, after, tick, tock):
 def verify_commits(db, lab, count):
     """Reconcile every row under a single snapshot, including after a restart."""
     require(db.in_transaction and count > 0)
-    identity = _identity(lab)
+    identity = ledger_identity(db,lab)
     require(db.execute("SELECT type FROM sqlite_master WHERE name='cryp13_commit_receipts'").fetchall()
             ==[("table",)])
     require(db.execute("SELECT count(*) FROM cryp13_commit_receipts").fetchone()==(count,))
@@ -53,7 +63,7 @@ def commit_trial(db, lab, sequence, staged, recheck):
     window, cycle, payload = staged
     row = json.loads(payload)
     scan = row["scan"]
-    identity = _identity(lab)
+    identity = ledger_identity(db,lab)
     tick = monotonic_ns()
     before,_ = check_write_window(window)
     _timing(scan,row["freshness_ns"],before,before,tick,tick)
@@ -65,7 +75,7 @@ def commit_trial(db, lab, sequence, staged, recheck):
     _timing(scan,row["freshness_ns"],before,after,tick,tock)
     db.execute("BEGIN IMMEDIATE")
     recheck()
-    require(identity==_identity(lab))
+    require(identity==ledger_identity(db,lab))
     if sequence==1:
         db.execute("CREATE TABLE cryp13_commit_receipts (sequence INTEGER PRIMARY KEY,"
                    "before_utc INTEGER NOT NULL,after_utc INTEGER NOT NULL,"

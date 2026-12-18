@@ -21,6 +21,8 @@ def _trial_hold(lab, db, binding, trace, schema, entered):
     prior = json.loads(row[2]) if row else {}
     if not traced and "fixture_trial" not in prior:
         return None
+    from analysis.cryp13.trial_commit import ledger_identity, verify_commits
+    ledger_identity(db,lab)
     path = lab.DATA_DIR/"fixture_cycles.sqlite3"
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=0)) as journal:
         control,phase,effects = journal.execute("SELECT sequence,phase,effects FROM cycle WHERE slot=1").fetchone()
@@ -37,7 +39,6 @@ def _trial_hold(lab, db, binding, trace, schema, entered):
                 or "fixture_trial" not in prior or digest(prior["fixture_trial"])!=prior.get("fixture_sha256")
                 or prior["fixture_trial"].get("control_effects")!=effects):
             return "pilot history mismatch"
-        from analysis.cryp13.trial_commit import verify_commits
         require(verify_commits(db,lab,expected) <= trace["started"])
     return None
 

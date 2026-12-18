@@ -577,6 +577,23 @@ class ObservedTrial(unittest.TestCase):
                 db.execute("DELETE FROM cryp13_quote_coverage WHERE rowid=2")
         self.assertRaises(ValueError,self.stop_snapshot)
 
+    def test_commit_review_rejects_copy_with_original_lab_and_shadow_tables(self):
+        from analysis.cryp13.trial_commit import verify_commits
+        self.paired_cycles(True,scan=True,flat=True)
+        ledger = self.lab.DATA_DIR.parent/"cryp13/regime.sqlite3"
+        with TemporaryDirectory() as tmp:
+            other = Path(tmp).resolve()/ledger.name
+            other.write_bytes(ledger.read_bytes())
+            with closing(sqlite3.connect(other.as_uri()+"?mode=ro",uri=True)) as db:
+                db.execute("BEGIN")
+                self.assertRaises(ValueError,verify_commits,db,self.lab,3)
+        with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+            db.execute("BEGIN")
+            verify_commits(db,self.lab,3)
+            db.execute("CREATE TEMP VIEW cryp13_quote_coverage AS "
+                       "SELECT rowid,* FROM main.cryp13_quote_coverage")
+            self.assertRaises(ValueError,verify_commits,db,self.lab,3)
+
     def test_stop_review_rejects_controls_and_shadows(self):
         from analysis.cryp13.stop_review import _flat_controls
         names = test_cycle_inputs.lab.MODEL_SPECS
