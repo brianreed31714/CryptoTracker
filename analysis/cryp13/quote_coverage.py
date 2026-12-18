@@ -147,7 +147,7 @@ def summarize(record, settings, ttl, *, lab):
     return report
 
 
-def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck):
+def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck, scan="null"):
     """Stage one row. Only the caller that reserved the writer can commit."""
     require(db.in_transaction)
     db.execute("SAVEPOINT coverage_insert")
@@ -160,10 +160,17 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         report["binding"] = binding
         report["inputs_sha256"] = inputs
         report["receipt_digests"] = receipts
-        report["cycle_sha256"] = digest([record,binding,json.loads(frozen),ttl])
-        payload = json.dumps(report,allow_nan=False)
         db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("
                    "cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
+        trace = json.loads(scan)
+        if trace is not None:
+            from analysis.cryp13.scan_evidence import inspect_scan
+            last = db.execute("SELECT payload FROM cryp13_quote_coverage ORDER BY rowid DESC LIMIT 1").fetchone()
+            prior = json.loads(last[0]) if last else {}
+            previous = prior.get("scan") if prior.get("binding")==binding else None
+            report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous)
+        report["cycle_sha256"] = digest([record,binding,json.loads(frozen),ttl,trace])
+        payload = json.dumps(report,allow_nan=False)
         db.execute("INSERT INTO cryp13_quote_coverage VALUES (?,?)",(record["cycle"],payload))
         require(db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
                            (record["cycle"],)).fetchall() == [(payload,)])

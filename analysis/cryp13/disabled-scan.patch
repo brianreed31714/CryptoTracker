@@ -1,0 +1,87 @@
+--- a/auto_trader_with_alerts_v11_10_research_fairness.py
++++ b/auto_trader_with_alerts_v11_10_research_fairness.py
+@@ -4410,5 +4410,5 @@
+
+
+-def scan_candidates(settings):
++def scan_candidates(settings, scan_trace=None):
+     if hasattr(ms, "ensure_directories"):
+         ms.ensure_directories()
+@@ -4518,4 +4518,6 @@
+
+     addresses = active_watch[:max_tokens]
++    if scan_trace is not None:
++        scan_trace.update(active=len(active_watch), selected=list(addresses), outcomes=[])
+
+     persistent_count = sum(
+@@ -4536,9 +4538,16 @@
+
+     for token_address in addresses:
++        if scan_trace is not None:
++            outcome = dict(address=token_address, status="error", requested=time.time_ns())
++            scan_trace["outcomes"].append(outcome)
+         try:
+             pairs = ms.get_token_pairs(token_address)
++            if scan_trace is not None:
++                outcome["received"] = time.time_ns()
+             pair = ms.choose_best_pair(pairs)
+
+             if not pair:
++                if scan_trace is not None:
++                    outcome["status"] = "no_pair"
+                 continue
+
+@@ -4546,4 +4555,6 @@
+
+             if not ms.passes_filters(pair, metrics):
++                if scan_trace is not None:
++                    outcome["status"] = "filtered"
+                 continue
+
+@@ -4620,4 +4631,6 @@
+             append_auto_snapshot(row)
+             candidates.append(row)
++            if scan_trace is not None:
++                outcome.update(status="candidate", mint=actual_address)
+
+         except Exception as exc:
+@@ -8242,4 +8255,5 @@
+     signer,
+     wallet_address,
++    scan_trace=None,
+ ):
+     print()
+@@ -8408,5 +8422,5 @@
+
+     print("  Scanning market...")
+-    candidates = scan_candidates(settings)
++    candidates = scan_candidates(settings, scan_trace=scan_trace)
+     candidates = apply_social_scores(candidates, settings)
+     candidates = apply_whale_scores(candidates, settings)
+@@ -8480,5 +8494,5 @@
+                     from analysis.cryp13.paper_hook import configured_run
+                     paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
+-                                               paper_lab)
++                                               paper_lab, scan_trace=scan_trace)
+                 except Exception as exc:
+                     print(f"  CRYP13 unavailable: {type(exc).__name__}")
+@@ -9003,6 +9017,12 @@
+     print("Press Ctrl+C to stop.")
+
++    scan_session = time.time_ns()
++    scan_attempt = 0
+     while True:
+         started = time.time()
++        scan_attempt += 1
++        scan_trace = None
++        if settings.get("LIVE_TRADING") is False and settings.get("PAPER_RESEARCH_ENABLED", 1):
++            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
+
+         try:
+@@ -9012,5 +9032,6 @@
+                 signer,
+                 wallet_address,
++                scan_trace=scan_trace,
+             )
+
+             # Dedicated once-per-day performance channel. EOD uses its own

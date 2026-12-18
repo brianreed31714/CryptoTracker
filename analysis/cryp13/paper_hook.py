@@ -5,13 +5,14 @@ from analysis.cryp13.fixture_evidence import digest, require
 
 
 def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=None,
-              validate=None, **kwargs):
+              validate=None, scan_trace=None, **kwargs):
     if pilot_db is None or type(candidates) not in (list,tuple):
         return run(candidates, settings, **kwargs)
     status = {"state":"unavailable"}
     receipts = []
     try:
         initial = digest([snapshot(row) for row in candidates])
+        scan = json.dumps(scan_trace,sort_keys=True,allow_nan=False)
         config = {k:settings[k] for k in ("NORMAL_TRADE_SIZE_USDC","EXECUTION_INTEGRITY_ENABLED",
                   "EXEC_ROUNDTRIP_SAMPLES") if k in settings}
         frozen = json.dumps(config,sort_keys=True,allow_nan=False)
@@ -26,6 +27,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
 
     def recheck():
         require(pilot_db.in_transaction)
+        require(json.dumps(scan_trace,sort_keys=True,allow_nan=False)==scan)
         require(digest([snapshot(row) for row in candidates]) == initial)
         if validate is not None:
             require(validate() == binding)
@@ -37,7 +39,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
     def save(data):
         from analysis.cryp13.quote_coverage import append_coverage
         append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
-                        inputs=initial,receipts=tuple(receipts),recheck=recheck)
+                        inputs=initial,receipts=tuple(receipts),recheck=recheck,scan=scan)
         recheck()
         pilot_db.commit()
         status["state"] = "recorded"
@@ -68,7 +70,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             pilot_db.rollback()
 
 
-def configured_run(root, run, producer, lab):
+def configured_run(root, run, producer, lab, *, scan_trace=None):
     """Opt in only with a matching release and a pre-provisioned private ledger."""
     from pathlib import Path
     import sqlite3
@@ -116,5 +118,5 @@ def configured_run(root, run, producer, lab):
                 print("CRYP13 ledger identity mismatch")
                 return run(candidates, settings, **kwargs)
             return run_cycle(run,candidates,settings,pilot_db=db,lab=lab,validate=validate,
-                             freshness_ns=30_000_000_000,**kwargs)
+                             freshness_ns=30_000_000_000,scan_trace=scan_trace,**kwargs)
     return bound

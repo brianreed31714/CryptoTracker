@@ -1,0 +1,90 @@
+"""Compile the proposed patches in a temporary tree. No trader startup or HTTP."""
+import ast
+from collections import defaultdict
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+from contextlib import closing
+from time import time_ns
+
+import test_cycle_inputs as base
+from analysis.cryp13.paper_hook import run_cycle
+from analysis.cryp13.scan_evidence import inspect_scan
+from research.strategy16_runtime import PRODUCER
+
+HERE = Path(__file__).resolve().parent
+
+
+class Scans(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/PRODUCER
+            target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
+            for name in ("disabled-caller.patch","disabled-scan.patch"):
+                subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,env=os.environ.copy(),
+                               input=(HERE/name).read_text(encoding="utf-8").encode())
+            source = target.read_bytes()
+            compile(source,PRODUCER,"exec")
+            tree = ast.parse(source)
+            scan, = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="scan_candidates"]
+            cls.code = compile(ast.Module(body=[scan],type_ignores=[]),PRODUCER,"exec")
+
+    def scan(self,addresses,limit=100):
+        def pairs(key):
+            if key=="bad":
+                raise TimeoutError
+            return None if key=="empty" else dict(baseToken={"address":key})
+        get = Mock(side_effect=pairs)
+        ms = SimpleNamespace(load_universe=dict,discover_tokens=lambda:addresses,
+            save_universe=lambda _:None,get_token_pairs=get,choose_best_pair=lambda x:x,
+            calculate_metrics=lambda p:defaultdict(float),calculate_score=lambda m:70,
+            passes_filters=lambda p,m:p["baseToken"]["address"]!="excluded")
+        env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
+                   external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
+                   scanner_max_tokens=lambda:limit,scanner_safe_number=lambda x:float(x or 0),
+                   calculate_cross_scan=lambda *_:{"score_delta":5},classify_state=lambda _:"SURGING",
+                   scanner_request_delay=lambda:0,append_auto_snapshot=Mock(),
+                   time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
+        exec(self.code,env)
+        trace = dict(session=1,attempt=1,started=time_ns())
+        rows = env["scan_candidates"](dict(UNIVERSE_RETENTION_HOURS=1,PERSISTENT_WATCH_HOURS=1),trace)
+        self.assertEqual([c.args[0] for c in get.call_args_list],addresses[:limit])
+        return trace,rows
+
+    def test_coverage_counts_and_source_age(self):
+        trace,rows = self.scan(["accepted","excluded","bad","empty","capped"],4)
+        result = inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
+        self.assertEqual(result["counts"],dict(candidate=1,filtered=1,error=1,no_pair=1))
+        self.assertEqual(result["capped"],1)
+        self.assertFalse(result["complete"])
+        trace,rows = self.scan(["accepted","excluded"])
+        self.assertTrue(inspect_scan(trace,rows,time_ns(),30_000_000_000,None)["roster_fresh"])
+        self.assertFalse(inspect_scan(trace,rows,time_ns()+31_000_000_000,30_000_000_000,None)["roster_fresh"])
+        self.assertRaises(ValueError,inspect_scan,trace,[],time_ns(),30_000_000_000,None)
+        trace["outcomes"][0]["mint"] = "other"
+        self.assertRaises(ValueError,inspect_scan,trace,rows,time_ns(),30_000_000_000,None)
+
+    def test_persisted_scan_resets_on_skips_and_restart(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            def control(rows,settings,**kw):
+                return "unchanged"
+            for session,attempt,expected in ((1,1,1),(1,2,2),(1,4,1),(2,1,1)):
+                trace,rows = self.scan(["accepted"])
+                trace.update(session=session,attempt=attempt)
+                result = run_cycle(control,rows,{},lab=base.lab,pilot_db=db,
+                                   freshness_ns=30_000_000_000,scan_trace=trace)
+                self.assertEqual(result,"unchanged")
+                item = db.execute("SELECT payload FROM cryp13_quote_coverage ORDER BY rowid DESC LIMIT 1").fetchone()
+                report = json.loads(item[0])
+                self.assertEqual(report["scan"]["consecutive_rosters"],expected)
+                self.assertEqual(report["scan"]["attempt"],attempt)
+                self.assertFalse(report["paper_execution_eligible"])
+                self.assertNotIn("accepted",item[0])
