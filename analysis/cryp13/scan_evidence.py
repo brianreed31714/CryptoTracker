@@ -3,6 +3,23 @@ from collections import Counter
 from analysis.cryp13.fixture_evidence import digest, require
 
 
+DEX_FEEDS = ("token-profiles/latest/v1", "token-boosts/latest/v1", "token-boosts/top/v1")
+
+
+def discovery_counts(outcomes):
+    """Validate the three scanner feed calls in order. None means the call failed."""
+    if outcomes is None:
+        return None
+    require(type(outcomes) is list and len(outcomes)==len(DEX_FEEDS))
+    counts = {}
+    for endpoint,entry in zip(DEX_FEEDS,outcomes):
+        require(type(entry) is list and len(entry)==2 and entry[0]==endpoint)
+        value = entry[1]
+        require(value is None or (type(value) is int and value >= 0))
+        counts[endpoint] = value
+    return counts
+
+
 def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
@@ -53,11 +70,17 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                          failed=counts["error"],no_pair=counts["no_pair"],
                          outcomes_complete=bool(selected) and not (counts["error"] or counts["no_pair"]),
                          grants_eligibility=False)
+    discovery_ok = True
     if trace.get("selection") is not None:
+        feeds = discovery_counts(trace.get("dex_feeds"))
+        discovery_ok = feeds is not None and None not in feeds.values()
+        selected_only.update(dex_feeds=feeds, dex_calls_complete=discovery_ok)
+        from analysis.cryp13.coverage_binding import check_profile
         proof = trace["selection"]
+        check_profile(proof,trace["active"],len(selected))
         selected_only["selection"] = {k:proof[k] for k in (
             "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
-    complete = bool(passed) and not (capped or counts["error"] or counts["no_pair"])
+    complete = discovery_ok and bool(passed) and not (capped or counts["error"] or counts["no_pair"])
     age = None if oldest is None else checked_ns-oldest
     usable = complete and age <= ttl and checked_ns-start <= ttl
     adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)

@@ -99,8 +99,11 @@ class Scans(unittest.TestCase):
         self.assertTrue(expected(pair,metrics))
         # A mismatch still invalidates the trace after globals have been restored.
         trace,rows = self.scan(["accepted","excluded"])
-        trace["selection"] = dict(active_sha256="a"*64,scanner_sha256="b"*64,
-                                  attempt_sha256="c"*64,cap=100,profile={})
+        from analysis.cryp13.coverage_binding import selection_record
+        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                              100,"b"*64,[(1,1,1)]*trace["active"])
+        from analysis.cryp13.scan_evidence import DEX_FEEDS
+        trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
         accepted,excluded = trace["outcomes"]
         accepted["expected_filter"] = True
         excluded["expected_filter"] = False
@@ -114,6 +117,60 @@ class Scans(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
             outcome["expected_filter"] = valid
+
+    def test_discovery_failures_preserve_control_and_break_continuity(self):
+        import market_scanner_2 as scanner
+        from unittest.mock import patch
+        from analysis.cryp13.scan_evidence import DEX_FEEDS
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/"market_scanner_2.py"
+            target.write_bytes(Path(scanner.__file__).read_text(encoding="utf8").encode())
+            subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,
+                           env=os.environ.copy(),input=(HERE/"disabled-discovery.patch").read_text(encoding="utf8").encode())
+            env = dict(print=Mock())
+            exec(compile(target.read_bytes(),str(target),"exec"),env)
+        trace,rows = self.scan(["accepted"])
+        trace["outcomes"][0]["expected_filter"] = True
+        from analysis.cryp13.coverage_binding import selection_record
+        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                              100,"b"*64,[(1,1,1)]*trace["active"])
+        prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1)
+        trace["attempt"] = 2
+        def read():
+            return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
+        self.assertFalse(read()["roster_fresh"])
+        for failed in (None,*DEX_FEEDS):
+            for fault in ("timeout","mapping","missing_address"):
+                def fake(url,**kwargs):
+                    if failed and url.endswith(failed):
+                        if fault=="timeout":
+                            raise TimeoutError("untrusted response")
+                        payload = {} if fault=="mapping" else [dict(chainId="solana")]
+                    else:
+                        payload = [] if url.endswith(DEX_FEEDS[0]) else [
+                            dict(chainId="solana",tokenAddress="accepted")]
+                    return SimpleNamespace(raise_for_status=lambda:None,json=lambda:payload)
+
+                with patch.object(scanner.requests,"get",side_effect=fake) as get:
+                    original = scanner.discover_tokens()
+                    before = list(get.call_args_list)
+                    trace["dex_feeds"] = []
+                    self.assertEqual(env["discover_tokens_with_outcomes"](trace["dex_feeds"]),original)
+                    self.assertEqual(get.call_args_list,before+before)
+                    self.assertEqual(len(before),3)
+                report = read()
+                self.assertEqual(report["complete"],failed is None)
+                self.assertEqual(report["consecutive_rosters"],2 if failed is None else 0)
+                self.assertNotIn("untrusted",json.dumps(report))
+                counts = report["selected_diagnostic"]["dex_feeds"]
+                if failed:
+                    self.assertIsNone(counts[failed])
+                else:
+                    self.assertEqual(list(counts.values()),[0,1,1])
+        trace["dex_feeds"].reverse()
+        self.assertRaises(ValueError,read)
+        trace["dex_feeds"].pop()
+        self.assertRaises(ValueError,read)
 
     def test_scanner_stamp_at_selection_even_if_cap_restored_before_return(self):
         from unittest.mock import patch
@@ -207,6 +264,7 @@ class Scans(unittest.TestCase):
                 report = inspect_scan(trace,[],time_ns(),30_000_000_000,None)
                 self.assertEqual(report["selected_diagnostic"]["no_pair"],26)
                 profile = report["selected_diagnostic"]["selection"]["profile"]
+                self.assertNotIn("ranks",report["selected_diagnostic"]["selection"])
                 self.assertEqual(profile["selected"],dict(at_boundary=25,counts={
                     "discovered_whale":1,"discovered_gecko":25}))
                 self.assertEqual(profile["excluded"],dict(at_boundary=1,counts={"discovered_gecko":1}))
@@ -235,6 +293,45 @@ class Scans(unittest.TestCase):
         self.assertEqual(selection_profile([],0)["excluded"]["counts"],{})
         self.assertRaises(ValueError,selection_profile,keys[::-1],3)
         self.assertRaises(ValueError,selection_profile,[(1,1,float("nan"))],1)
+
+    def test_rehashed_profile_cannot_override_observed_ranks(self):
+        from copy import deepcopy
+        import market_scanner_2 as ms
+        from analysis.cryp13.coverage_binding import freeze_selection, selection_record, check_selection
+        from analysis.cryp13.fixture_evidence import digest
+        settings = dict(MAX_ACTIVE_SCAN_TOKENS=25)
+        _,cap,stamp,_ = freeze_selection(ms,settings)
+        active = [str(i) for i in range(28)]
+        selected = active[:cap]
+        ranks = [(1,1,7)]*22+[(0,2,5)]*5+[(0,2,4)]
+        trace = dict(session=1,attempt=1,started=2,active=len(active),selected=selected,
+                     enriched_sha256=digest([]))
+        trace["selection"] = selection_record(trace,active,selected,cap,stamp,ranks)
+        check_selection(trace,ms,settings,[])
+        for mutate in (
+            lambda p:p.update(extra=1),
+            lambda p:p.pop("excluded"),
+            lambda p:p["selected"].update(extra=2),
+            lambda p:p["selected"]["counts"].update(discovered_dex=21),
+            lambda p:p["excluded"]["counts"].update(retained_gecko=4),
+            lambda p:p["selected"]["counts"].update(discovered_dex=21,retained_gecko=4),
+            lambda p:p["excluded"]["counts"].update(retained_gecko=2,unknown=1),
+            lambda p:p["excluded"]["counts"].update(retained_gecko=3.0),
+            lambda p:p["selected"].update(at_boundary=True),
+            lambda p:p["selected"].update(at_boundary=2),
+            lambda p:p["excluded"].update(at_boundary=3),
+            lambda p:p.update(ranks_sha256="f"*64),
+        ):
+            bad = deepcopy(trace)
+            proof = bad["selection"]
+            mutate(proof["profile"])
+            proof["attempt_sha256"] = digest([1,1,2,len(active),selected,cap,stamp,
+                                              proof["active_sha256"],proof["profile"]])
+            with self.assertRaises(ValueError):
+                check_selection(bad,ms,settings,[])
+        del trace["selection"]["ranks"]
+        with self.assertRaises(ValueError):
+            check_selection(trace,ms,settings,[])
 
     def test_selection_rejects_wrong_prefix_mutable_settings_and_changed_enrichment(self):
         import market_scanner_2 as ms

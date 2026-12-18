@@ -1,0 +1,60 @@
+--- a/market_scanner_2.py
++++ b/market_scanner_2.py
+@@ -90,10 +90,18 @@
+     return response.json()
+
+
+-def get_discovery_feed(endpoint):
++def get_discovery_feed(endpoint, shape=None):
+     data = request_json(
+         f"{DEXSCREENER_BASE}/{endpoint}"
+     )
++
++    if shape is not None:
++        shape.append(type(data) is list and all(
++            type(item) is dict and type(item.get("chainId")) is str and
++            item["chainId"].strip() and (item["chainId"] != "solana" or
++            (type(item.get("tokenAddress")) is str and item["tokenAddress"].strip()))
++            for item in data
++        ))
+
+     results = []
+
+@@ -107,6 +115,10 @@
+
+
+ def discover_tokens():
++    return discover_tokens_with_outcomes(None)
++
++
++def discover_tokens_with_outcomes(outcomes):
+     discovered = set()
+
+     sources = [
+@@ -116,8 +128,10 @@
+     ]
+
+     for name, endpoint in sources:
++        count = None
+         try:
+-            addresses = get_discovery_feed(endpoint)
++            shape = [] if outcomes is not None else None
++            addresses = get_discovery_feed(endpoint, shape)
+             discovered.update(addresses)
+
+             print(
+@@ -125,10 +139,14 @@
+                 f"{len(addresses)} Solana tokens"
+             )
+
++            if shape == [True]:
++                count = len(addresses)
+         except Exception as e:
+             print(f"Warning - {name} failed: {e}")
++        if outcomes is not None:
++            outcomes.append([endpoint, count])
+
+     return list(discovered)
+
+
+ def get_token_pairs(address):

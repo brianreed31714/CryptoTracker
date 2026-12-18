@@ -106,13 +106,49 @@ def selection_profile(ranks,cut):
                 ranks_sha256=digest(ranks))
 
 
+def check_profile(proof,active,cut):
+    """Recount from the in-memory sort keys. This checks consistency, not custody."""
+    from collections import Counter
+    from math import isfinite
+    require(type(active) is int and type(cut) is int and 0 <= cut <= active)
+    profile,ranks = proof.get("profile"),proof.get("ranks")
+    require(type(profile) is dict and set(profile)=={"selected","excluded","ranks_sha256"})
+    require(type(ranks) is list and len(ranks)==active)
+    totals = [Counter(),Counter()]
+    ties = [0,0]
+    for index,key in enumerate(ranks):
+        require(type(key) is list and len(key)==3)
+        fresh,source,stamp = key
+        require(type(fresh) is int and fresh in (0,1))
+        require(type(source) is int and 0 <= source <= 3)
+        require(type(stamp) is int or (type(stamp) is float and isfinite(stamp)))
+        require(index==0 or ranks[index-1]>=key)
+        side = int(index>=cut)
+        origin = ("retained","discovered")[fresh]
+        label = {3:"whale",2:"gecko",1:"dex",0:"other"}[source]
+        totals[side][origin+"_"+label] += 1
+        if 0 < cut < active and key==ranks[cut-1]:
+            ties[side] += 1
+    require(profile["ranks_sha256"] == digest(ranks))
+    for side,(name,size) in enumerate((("selected",cut),("excluded",active-cut))):
+        group = profile[name]
+        require(type(group) is dict and set(group)=={"counts","at_boundary"})
+        counts,boundary = group["counts"],group["at_boundary"]
+        require(type(counts) is dict and all(type(n) is int and n>0 for n in counts.values()))
+        require(sum(counts.values())==size and counts==dict(totals[side]))
+        require(type(boundary) is int and boundary==ties[side])
+
+
 def selection_record(trace,active,selected,cap,identity,ranks):
     """Check the original prefix at selection time, keeping excluded mints out of storage."""
     require(type(cap) is int and cap>0 and selected==active[:cap])
     require(all(type(m) is str and m.strip() for m in active) and len(active)==len(set(active)))
     require(len(ranks)==len(active))
     profile = selection_profile(ranks,len(selected))
+    # The consumer needs the original rank sequence. Only the aggregate and
+    # digests leave the transient trace, never individual timestamps.
     return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,profile=profile,
+                ranks=[list(key) for key in ranks],
                 attempt_sha256=digest([trace["session"],trace["attempt"],trace["started"],
                                        len(active),selected,cap,identity,digest(active),profile]))
 
@@ -124,6 +160,7 @@ def check_selection(trace,scanner,settings,candidates):
     require(type(proof["cap"]) is int and proof["cap"]==cap and proof["scanner_sha256"]==identity)
     active,selected = trace["active"],trace["selected"]
     require(type(active) is int and active>=0 and len(selected)==min(active,cap))
+    check_profile(proof,active,len(selected))
     ledger = proof["active_sha256"]
     require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
     if active==len(selected):
