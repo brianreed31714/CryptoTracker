@@ -1,17 +1,52 @@
 """Read-only checks on quiescent Strategy16 copies. No activation or switching."""
 from datetime import datetime
+from hashlib import sha256
 import json
+import os
+import stat
 
 from research.strategy16_paper import BOOKS, PaperStudy, digest
 from analysis.cryp13.fixture_evidence import require
 
 
+def _no_sidecars(path):
+    for suffix in ("-wal","-shm","-journal"):
+        sidecar = path.with_name(path.name+suffix)
+        require(not sidecar.is_symlink() and not sidecar.exists())
+
+
+def _stamp(info):
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_ino)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _history(path):
+    """Hash only a standalone, stopped copy. No checkpointing or recovery."""
+    require(path.resolve(strict=True) == path.absolute())
+    _no_sidecars(path)
+    with path.open("rb") as stream:
+        initial = _stamp(os.fstat(stream.fileno()))
+        require(initial == _stamp(path.stat()))
+        header = stream.read(100)
+        # Reject WAL mode even if no sidecar is visible.
+        require(header[:16] == b"SQLite format 3\x00" and header[18:20] == b"\x01\x01")
+        fingerprint = sha256(header)
+        for block in iter(lambda:stream.read(1024*1024),b""):
+            fingerprint.update(block)
+        require(stream.tell() == initial[2])
+        require(_stamp(os.fstat(stream.fileno())) == initial == _stamp(path.stat()))
+    _no_sidecars(path)
+    return dict(device=str(initial[0]),file_id=str(initial[1]),length=initial[2],
+                modified_ns=initial[3],sha256=fingerprint.hexdigest())
+
+
 def flat_snapshot(path, policy, lab_hash, config_hash):
     """Bind the last completed cycle and all book states to one study identity."""
-    require(path.is_file() and path.resolve() == path.absolute() and path.stat().st_nlink == 1)
+    history = _history(path)
     study = PaperStudy(path,policy,read_only=True)
     with study.connect() as db:
         db.execute("BEGIN")
+        require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
         meta = dict(db.execute("SELECT key,value FROM metadata"))
         require(meta["identity"] == study.identity and "fault" not in meta)
         require(meta["source_identity"] == digest([lab_hash,config_hash]))
@@ -36,15 +71,21 @@ def flat_snapshot(path, policy, lab_hash, config_hash):
                                     (cycle,last)))
         require(set(states) == set(BOOKS) and states == snapshots)
         require(all(json.loads(v)["position"] is None for v in states.values()))
-        return dict(first=captured,last=last,cycles=count,source=meta["source_identity"],
+        require(_history(path) == history)
+        return dict(history=history,policy=study.identity,first=captured,last=last,
+                    cycles=count,source=meta["source_identity"],
                     head=digest([cycle,fingerprint,states]))
 
 
-def review_boundary(old, new, policy, old_hash, new_hash, config_hash, frozen):
+def review_boundary(old, new, policy, old_hash, new_hash, config_hash, frozen, *, expected_digest):
     """Check chronology and the frozen prior head, without authorizing a release."""
+    # The reviewer holds this digest separately from the supplied manifest.
+    # Neither the checker nor file equality can establish owner custody.
+    require(digest(frozen) == expected_digest)
     require(old_hash != new_hash and not old.samefile(new))
     before = flat_snapshot(old,policy,old_hash,config_hash)
-    require(before == frozen)
+    require(before == frozen and digest(before) == expected_digest)
     after = flat_snapshot(new,policy,new_hash,config_hash)
     require(datetime.fromisoformat(before["last"]) < datetime.fromisoformat(after["first"]))
+    require(_history(old) == before["history"] and _history(new) == after["history"])
     return dict(prior=before, prospective=after, activation_allowed=False)

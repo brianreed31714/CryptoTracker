@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 from test_cycle_parity import isolated
 from test_strategy16_runtime import policy, response
-from research.strategy16_paper import SIGNALS
+from research.strategy16_paper import SIGNALS, digest
 from research.strategy16_runtime import PRODUCER, configured_observer, release_identity
 from analysis.cryp13.study_boundary import flat_snapshot, review_boundary
 
@@ -43,22 +43,28 @@ class Boundary(unittest.TestCase):
         self.new,self.b,_,_ = self.studies[1]
         self.assertNotEqual(self.a,self.b)
 
-    def collect(self,index,occupied=False):
+    def collect(self,index,occupied=False,expected_cycles=1):
         _,source,observer,get = self.studies[index]
         candidates = [{"token_address":"fixture","votes":{k:True for k in SIGNALS}}] if occupied else []
         result = observer(candidates=candidates,observed_at=datetime.now(timezone.utc).isoformat(),
                           source_sha256=source,configuration_sha256=self.config)
-        self.assertEqual(result["cycles"],1)
+        self.assertEqual(result["cycles"],expected_cycles)
         self.assertEqual(get.call_count,int(occupied))
         self.assertEqual(any(b["position"] is not None for b in result["books"]),occupied)
 
+    def freeze(self):
+        manifest = flat_snapshot(self.old,self.policy,self.a,self.config)
+        self.held_digest = digest(manifest)
+        return json.loads(json.dumps(manifest))
+
     def review(self,frozen):
-        return review_boundary(self.old,self.new,self.policy,self.a,self.b,self.config,frozen)
+        return review_boundary(self.old,self.new,self.policy,self.a,self.b,self.config,frozen,
+                               expected_digest=self.held_digest)
 
     def test_distinct_cohorts_and_read_only_rollback_check(self):
         self.collect(0)
         original = self.old.read_bytes()
-        frozen = flat_snapshot(self.old,self.policy,self.a,self.config)
+        frozen = self.freeze()
         self.collect(1)
         candidate = self.new.read_bytes()
         result = self.review(frozen)
@@ -79,7 +85,7 @@ class Boundary(unittest.TestCase):
 
     def test_occupied_prospective_blocks_rollback(self):
         self.collect(0)
-        frozen = flat_snapshot(self.old,self.policy,self.a,self.config)
+        frozen = self.freeze()
         self.collect(1,True)
         self.assertRaises(ValueError,self.review,frozen)
         self.assertEqual(flat_snapshot(self.old,self.policy,self.a,self.config),frozen)
@@ -87,7 +93,7 @@ class Boundary(unittest.TestCase):
     def test_overlapping_history_refused(self):
         self.collect(1)
         self.collect(0)
-        frozen = flat_snapshot(self.old,self.policy,self.a,self.config)
+        frozen = self.freeze()
         self.assertRaises(ValueError,self.review,frozen)
 
     def test_incomplete_snapshot_refused(self):
@@ -96,3 +102,41 @@ class Boundary(unittest.TestCase):
             db.execute("DELETE FROM book_snapshots WHERE book='strategy16'")
         db.close()
         self.assertRaises(ValueError,flat_snapshot,self.old,self.policy,self.a,self.config)
+
+    def test_middle_cycle_rewritten_with_matching_row_digest(self):
+        for count in (1,2,3):
+            self.collect(0,expected_cycles=count)
+        frozen = self.freeze()
+        self.collect(1)
+        self.review(frozen)
+        with sqlite3.connect(self.old) as db:
+            key,payload = db.execute("SELECT id,payload FROM cycles ORDER BY stamp LIMIT 1 OFFSET 1").fetchone()
+            changed = json.loads(payload)
+            changed["fixture_change"] = True
+            db.execute("UPDATE cycles SET payload=?,sha=? WHERE id=?",
+                       (json.dumps(changed),digest(changed),key))
+        db.close()
+        substituted = flat_snapshot(self.old,self.policy,self.a,self.config)
+        for key in ("head","first","last","cycles"):
+            self.assertEqual(substituted[key],frozen[key])
+        self.assertNotEqual(substituted["history"]["sha256"],frozen["history"]["sha256"])
+        self.assertRaises(ValueError,self.review,frozen)
+        self.assertRaises(ValueError,self.review,substituted)
+
+    def test_identical_file_replacement_rejected(self):
+        self.collect(0)
+        frozen = self.freeze()
+        self.collect(1)
+        original = self.old.with_suffix(".original")
+        self.old.rename(original)
+        self.old.write_bytes(original.read_bytes())
+        self.assertRaises(ValueError,self.review,frozen)
+
+    def test_unresolved_sidecar_refused_and_preserved(self):
+        self.collect(0)
+        frozen = self.freeze()
+        self.collect(1)
+        sidecar = self.old.with_name(self.old.name+"-journal")
+        sidecar.write_bytes(b"pending")
+        self.assertRaises(ValueError,self.review,frozen)
+        self.assertEqual(sidecar.read_bytes(),b"pending")
