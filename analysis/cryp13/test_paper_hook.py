@@ -117,6 +117,8 @@ class Hook(unittest.TestCase):
                 capture.assert_not_called()
 
             controls_only(dict(settings,NORMAL_TRADE_SIZE_USDC=2))
+            controls_only(dict(settings,EXEC_ROUNDTRIP_SAMPLES=1))
+            controls_only(dict(settings,EXECUTION_INTEGRITY_ENABLED=0))
             with patch.dict(os.environ,PAPER_EXIT_CONFIRMATIONS="changed"):
                 controls_only()
             with patch.object(lab,"_model_score",lambda *_:0):

@@ -28,6 +28,7 @@ def legs(check):
     if "error" in check or check.get("reasons") != [] or check.get("passed") is not True:
         return dict(passed=False)
     return dict(passed=True, reasons=[], worst_roundtrip_pct=scalar(check["worst_roundtrip_pct"]),
+                gecko_present=check.get("gecko_price_usd") is not None,
                 samples=[select(s, ("token_raw", "reverse_raw", "return_pct"))
                          for s in check["samples"]])
 

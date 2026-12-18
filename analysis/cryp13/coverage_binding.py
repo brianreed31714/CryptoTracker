@@ -33,6 +33,14 @@ def coverage_manifest(producer,lab,settings):
     names = set(re.findall(r'["\'](PAPER_[A-Z0-9_]+)["\']',raw.decode("utf-8-sig")))
     inputs = dict(environment={k:os.getenv(k) for k in names},
                   models={k:asdict(v) for k,v in lab.MODEL_SPECS.items()},
+                  integrity={k:settings.get(k) for k in (
+                      "EXECUTION_INTEGRITY_ENABLED","GECKOTERMINAL_ENABLED",
+                      "EARLY_MIN_ROUNDTRIP_RETURN_PCT","NORMAL_MIN_ROUNDTRIP_RETURN_PCT",
+                      "MIN_ROUNDTRIP_RETURN_PCT","EXEC_MAX_DEX_GECKO_DIVERGENCE_PCT",
+                      "EXEC_REQUIRE_GECKO_PRICE","EXEC_ROUNDTRIP_SAMPLES",
+                      "EXEC_ROUNDTRIP_SAMPLE_DELAY_SECONDS","EXEC_MAX_ROUNDTRIP_RETURN_PCT",
+                      "EXEC_MAX_ROUNDTRIP_SAMPLE_SPREAD_PCT","EXEC_MAX_JUPITER_CONSENSUS_DIVERGENCE_PCT",
+                      "EXEC_REQUIRE_JUPITER_PRICE_CONSENSUS")},
                   sizes={k:settings.get(k) for k in ("NORMAL_TRADE_SIZE_USDC","EARLY_ACCEL_TRADE_SIZE_USDC")})
     modules = ("coverage_binding","cycle_guard","paper_hook","producer_capture","quote_coverage",
                "regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")

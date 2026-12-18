@@ -68,7 +68,7 @@ def summarize(record, settings, ttl, *, lab):
     # Multiple controls can request the same sized sell during one cycle.
     # Count all receipts, including failures. Never pick one by price or order.
     sell_counts = Counter((t["mint"],t["amount"]) for t in timings if t["kind"]=="sell")
-    for timing in timings:
+    for timing,event in zip(timings,record["events"]):
         if timing["kind"] != "sell":
             continue
         mint, amount = timing["mint"], timing["amount"]
@@ -79,6 +79,7 @@ def summarize(record, settings, ttl, *, lab):
             try:
                 local_observation(record,cycle,"sell",mint,amount,start,end)
                 timing["sell_coverage"] = "unique_local_receipt"
+                timing["quoted_usdc"] = event["result"]
             except (ValueError,KeyError,TypeError,ArithmeticError):
                 pass
     decisions = {key:dict(status="unavailable",terms_sha256=identity(arm))
@@ -88,6 +89,9 @@ def summarize(record, settings, ttl, *, lab):
                   start_utc_ns=start, end_utc_ns=end, elapsed_ns=elapsed, timings=timings,
                   data_quality=record["data_quality"], decisions=decisions)
     report["freshness_ns"] = ttl
+    # Existing producer callbacks aggregate several GETs and may include
+    # cached comparison prices. They do not expose per-leg provider times.
+    report["timing_scope"] = "local_callback_envelope"
     try:
         regime = checked_regime(lab,record)
         size = Decimal(str(settings.get("NORMAL_TRADE_SIZE_USDC",1.5)))
@@ -113,7 +117,17 @@ def summarize(record, settings, ttl, *, lab):
                 i = next(i for i,e in enumerate(record["events"]) if e["kind"]=="roundtrip"
                          and e["mint"]==mint and Decimal(str(e["size_usdc"]))==size)
                 quote = record["events"][i]["result"]
-                roundtrip({f"{mint}|{size:.8f}":quote},mint,size,spec.roundtrip_floor)
+                legs = roundtrip({f"{mint}|{size:.8f}":quote},mint,size,spec.roundtrip_floor)
+                expected = (max(1,int(settings.get("EXEC_ROUNDTRIP_SAMPLES",2)))
+                            if settings.get("EXECUTION_INTEGRITY_ENABLED",1) else 1)
+                if len(quote["samples"]) != expected:
+                    item["reason"] = "sample_count_mismatch"
+                    break
+                timings[i]["roundtrip"] = dict(
+                    samples=expected, sample_digest=legs["sample_digest"],
+                    input_usdc_raw=legs["input_raw"], worst_token_raw=legs["token_raw"],
+                    worst_return_usdc_raw=legs["reverse_raw"],
+                    comparison_price="cache_age_unknown" if quote.get("gecko_present") else "absent")
                 item.update(status="matched", timing_index=i,
                             roundtrip_cost_pct=100-quote["worst_roundtrip_pct"])
             except (ValueError,KeyError,TypeError,ArithmeticError):

@@ -54,6 +54,11 @@ class Coverage(unittest.TestCase):
         self.assertEqual(results[KEY]["status"],"unavailable")
         self.assertEqual(results["dec13.regime_filtered.liquidity_usd.3"]["status"],"no_signal")
 
+    def test_incomplete_sampling_never_matches(self):
+        self.record["events"][0]["result"]["samples"].pop(0)
+        result = self.report()["decisions"][KEY]
+        self.assertEqual((result["status"],result["reason"]),("unavailable","sample_count_mismatch"))
+
     def test_sell_matching_requires_unique_exact_size_including_failed_calls(self):
         events = self.record["events"]
         def sell(size,value):
