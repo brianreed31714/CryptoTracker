@@ -211,7 +211,7 @@
 +        scan_trace.update(active=len(active_watch), selected=list(addresses), outcomes=[])
 
      persistent_count = sum(
-@@ -4536,9 +4627,21 @@
+@@ -4536,9 +4627,27 @@
 
      for token_address in addresses:
 +        if scan_trace is not None:
@@ -227,13 +227,19 @@
 +                base_token = pair.get("baseToken") if type(pair) is dict else None
 +                outcome["base_matches"] = (type(base_token) is dict and
 +                                           base_token.get("address") == token_address)
++                if pair and frozen_cap is not None:
++                    try:
++                        from analysis.cryp13.scan_evidence import capture_pool
++                        outcome["pair"] = capture_pool(pairs, pair)
++                    except Exception:
++                        outcome["pair"] = None
 
              if not pair:
 +                if scan_trace is not None:
 +                    outcome["status"] = "no_pair"
                  continue
 
-@@ -4546,4 +4649,11 @@
+@@ -4546,4 +4655,11 @@
 
 +            if scan_trace is not None and frozen_cap is not None:
 +                try:
@@ -245,7 +251,7 @@
 +                    outcome["status"] = "filtered"
                  continue
 
-@@ -4620,6 +4730,10 @@
+@@ -4620,6 +4736,10 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
@@ -256,7 +262,7 @@
 +                outcome["failed"] = time.time_ns()
              print(
                  f"  Scanner warning "
-@@ -4638,4 +4752,7 @@
+@@ -4638,4 +4758,7 @@
      )
 
 +    if scan_trace is not None:
@@ -264,13 +270,13 @@
 +        scan_trace["scan_returned"] = time.time_ns()
      return candidates
 
-@@ -8242,4 +8359,5 @@
+@@ -8242,4 +8365,5 @@
      signer,
      wallet_address,
 +    scan_trace=None,
  ):
      print()
-@@ -8408,16 +8526,34 @@
+@@ -8408,16 +8532,34 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
@@ -306,7 +312,7 @@
 +    mark_enrichment("confirmation")
 
      # V11.5 ranking: quant remains the gate. REACCEL READY is only a modest
-@@ -8437,9 +8573,12 @@
+@@ -8437,9 +8579,12 @@
      # V11.5.2 holder/adoption data is observation-only. It is added before
      # Luna so the AI can see holder/market-cap context.
 +    mark_enrichment("first_sort")
@@ -319,7 +325,7 @@
 +    mark_enrichment("ai")
 
      # Re-rank after Luna's bounded secondary-confirmation adjustment.
-@@ -8459,5 +8598,13 @@
+@@ -8459,5 +8604,13 @@
      if bool(settings.get("PAPER_RESEARCH_ENABLED", 1)):
          for candidate in candidates:
 -            candidate["research_entry_path"] = surge_entry_path(candidate, settings)
@@ -334,21 +340,21 @@
 +                scan_trace["enriched_sha256"] = None
          try:
              strategy16_observer = None
-@@ -8480,5 +8627,5 @@
+@@ -8480,5 +8633,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -8491,5 +8638,5 @@
+@@ -8491,5 +8644,5 @@
                      api_key,
                      size,
 -                    settings,
 +                    quote_settings,
                  ),
                  exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
-@@ -9003,6 +9150,12 @@
+@@ -9003,6 +9156,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -361,7 +367,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9165,6 @@
+@@ -9012,5 +9171,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,

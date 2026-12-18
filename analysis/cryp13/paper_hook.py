@@ -143,7 +143,9 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
                 require(scanner is market_scanner_2)
                 require(scan_trace is not None)
                 from analysis.cryp13.coverage_binding import check_selection, quote_policy
+                from analysis.cryp13.scan_evidence import check_pools
                 check_selection(scan_trace,scanner,settings,candidates)
+                check_pools(scan_trace,candidates,enriched=True)
                 require(scan_trace["quote_drift"] is False)
                 require(scan_trace["quote_policy_sha256"] == quote_policy(settings)[1])
                 for stage in ("before_discovery","after_selection","after_scan"):

@@ -6,6 +6,72 @@ from analysis.cryp13.fixture_evidence import digest, require
 DEX_FEEDS = ("token-profiles/latest/v1", "token-boosts/latest/v1", "token-boosts/top/v1")
 
 
+def _key(value):
+    """Canonical 32-byte base58 syntax, without claiming on-chain identity."""
+    alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    require(type(value) is str and 32 <= len(value) <= 44)
+    n = 0
+    for char in value:
+        n = 58*n + alphabet.index(char)
+    require(len(value)-len(value.lstrip("1")) + (n.bit_length()+7)//8 == 32)
+    return value
+
+
+def _usd(value):
+    import re
+    from math import isfinite
+    require(type(value) in (int,float,str))
+    if type(value) is str:
+        require(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?",value) is not None)
+    amount = float(value)
+    require(isfinite(amount) and amount > 0)
+    return amount
+
+
+def capture_pool(pairs, chosen):
+    """Copy only the selected pool fields. Never select a replacement for the control."""
+    require(type(pairs) is list and type(chosen) is dict)
+    require(any(item is chosen for item in pairs))
+    pool = chosen["pairAddress"]
+    for item in pairs:
+        if (type(item) is dict and item.get("chainId")=="solana"
+                and item.get("pairAddress")==pool and item is not chosen):
+            require(digest(item)==digest(chosen))
+    return dict(chain=chosen["chainId"],base=chosen["baseToken"]["address"],
+                quote=chosen["quoteToken"]["address"],pool=pool,
+                usd=_usd(chosen["priceUsd"]),liquidity=_usd(chosen["liquidity"]["usd"]))
+
+
+def check_pools(trace, rows, *, enriched):
+    """Check both filtered and accepted identities. Expose only a digest in reports."""
+    expected = {}
+    seen = set()
+    evidence = []
+    for outcome in trace["outcomes"]:
+        if outcome["status"] not in ("candidate","filtered"):
+            continue
+        item = outcome.get("pair")
+        require(type(item) is dict and set(item)=={"chain","base","quote","pool","usd","liquidity"})
+        require(item["chain"]=="solana" and item["base"]==outcome["address"])
+        base,quote,pool = (_key(item[k]) for k in ("base","quote","pool"))
+        require(len({base,quote,pool})==3 and pool not in seen)
+        seen.add(pool)
+        price,liquidity = _usd(item["usd"]),_usd(item["liquidity"])
+        if outcome["status"]=="candidate":
+            require(base==outcome["mint"] and base not in expected)
+            expected[base] = (pool,price,liquidity)
+        evidence.append(item)
+    require(len(expected)==len(rows))
+    for row in rows:
+        mint = row["token_address"]
+        require(mint in expected)
+        pool,price,liquidity = expected.pop(mint)
+        require(_usd(row["price_usd"])==price and _usd(row["liquidity"])==liquidity)
+        if enriched:
+            require(row.get("pair_address")==pool)
+    return digest(evidence)
+
+
 def discovery_counts(outcomes):
     """Validate the three scanner feed calls in order. None means the call failed."""
     if outcomes is None:
@@ -144,6 +210,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
     discovery_ok = True
     if trace.get("selection") is not None:
+        if trace.get("before_discovery") is not None:
+            selected_only["pools_sha256"] = check_pools(trace,rows,enriched=False)
         feeds = discovery_counts(trace.get("dex_feeds"))
         discovery_ok = feeds is not None and None not in feeds.values()
         selected_only.update(dex_feeds=feeds, dex_calls_complete=discovery_ok)

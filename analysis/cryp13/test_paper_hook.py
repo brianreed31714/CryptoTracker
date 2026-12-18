@@ -116,24 +116,34 @@ class Hook(unittest.TestCase):
             from analysis.cryp13.fixture_evidence import digest
             stages = ("before_discovery","after_selection","after_scan")
             drift = scanner_binding(scanner,dict(settings,MAX_ACTIVE_SCAN_TOKENS=99))
-            for attempt in range(1,13):
+            for attempt in range(1,16):
                 f = base.Inputs()
                 f.setUp()
+                mint = "1"*31+"2"
+                pair = dict(chain="solana",base=mint,quote="1"*31+"3",pool="1"*31+"4",
+                            usd=f.c["price_usd"],liquidity=f.c["liquidity"])
+                f.c.update(token_address=mint,pair_address=pair["pool"])
                 now = time_ns()
                 trace = dict(session=session,attempt=attempt,started=now,active=1,
-                             selected=["fixture"],scan_returned=now,enriched=now,
-                             outcomes=[dict(address="fixture",mint="fixture",requested=now,
+                             selected=[mint],scan_returned=now,enriched=now,
+                             outcomes=[dict(address=mint,mint=mint,requested=now,
                                             received=now,status="candidate",base_matches=True,
-                                            expected_filter=True)])
+                                            expected_filter=True,pair=pair)])
                 trace.update(dict.fromkeys(stages,scanner_binding(scanner,settings)))
                 from analysis.cryp13.scan_evidence import DEX_FEEDS
                 from analysis.cryp13.scan_evidence import external_policy
                 trace["external"] = dict(whale="empty",gecko="refreshed",cache="c"*64,
                                          policy=external_policy(settings))
                 trace["dex_feeds"] = [[key,1] for key in DEX_FEEDS]
-                trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"],[(1,1,1)])
+                trace["selection"] = selection_record(trace,[mint],[mint],100,trace["before_discovery"],[(1,1,1)])
                 trace["enriched_sha256"] = digest([snapshot(f.c)])
                 view = observe_quote_settings(settings,trace)
+                if attempt==13:
+                    del trace["outcomes"][0]["pair"]
+                if attempt==14:
+                    pair["quote"] = mint
+                if attempt==15:
+                    f.c["pair_address"] = "1"*31+"5"
                 if attempt==10:
                     trace["quote_policy_sha256"] = "0"*64
                 if attempt==7:
@@ -172,6 +182,9 @@ class Hook(unittest.TestCase):
                 for record in records:
                     self.assertEqual(record["binding"],dict(expected,caller=dict(kind="paper_lab")))
                     self.assertEqual(record["scan"]["consecutive_rosters"],1)
+                    diagnostic = record["scan"]["selected_diagnostic"]
+                    self.assertEqual(len(diagnostic["pools_sha256"]),64)
+                    self.assertNotIn(pair["quote"],json.dumps(diagnostic))
                     self.assertFalse(record["paper_execution_eligible"])
                     self.assertFalse(record["order_allowed"])
                     self.assertNotIn("fixture_trial",record)

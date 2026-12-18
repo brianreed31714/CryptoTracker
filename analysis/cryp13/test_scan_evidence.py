@@ -86,6 +86,34 @@ class Scans(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)
 
+    def test_selected_pool_identity_and_enriched_price_must_agree(self):
+        from analysis.cryp13.scan_evidence import capture_pool, check_pools
+        from test_grouped_pairs import pool
+        a,b,c,d,e = ("1"*31+n for n in "23456")
+        chosen = dict(pool(a,c,50000),quoteToken=dict(address=b),priceUsd="1.25")
+        data = capture_pool([chosen],chosen)
+        selected = dict(status="candidate",address=a,mint=a,pair=data)
+        filtered = dict(status="filtered",address=d,pair=dict(data,base=d,pool=e))
+        row = dict(token_address=a,pair_address=c,liquidity=50000,price_usd=1.25)
+        def check(outcome=selected,other=filtered,candidate=row):
+            return check_pools(dict(outcomes=[outcome,other]),[candidate],enriched=True)
+        self.assertEqual(len(check()),64)
+        chosen["quoteToken"]["address"] = a
+        self.assertEqual(data["quote"],b)
+        self.assertRaises(ValueError,capture_pool,[dict(chosen)],chosen)
+        self.assertRaises(ValueError,capture_pool,[chosen,dict(chosen,priceUsd="9")],chosen)
+        for field,bad in (("pool",b),("chain","other"),("base",d),("quote",a),
+                          ("quote","0"*32),("pool","1"*31),("pool","z"*44),
+                          ("usd",True),("usd","NaN"),("usd",0),("usd","1_0"),
+                          ("liquidity",float("inf")),("usd",1.5)):
+            self.assertRaises(ValueError,check,dict(selected,pair=dict(data,**{field:bad})))
+        for field in data:
+            self.assertRaises(ValueError,check,dict(selected,pair={k:v for k,v in data.items() if k!=field}))
+        for bad in (None,dict(data,base=d),dict(data,base=d,pool=e,quote=d)):
+            self.assertRaises(ValueError,check,other=dict(filtered,pair=bad))
+        for changes in (dict(token_address=d),dict(pair_address=e),dict(price_usd=2),dict(liquidity=2)):
+            self.assertRaises(ValueError,check,candidate=dict(row,**changes))
+
     def test_frozen_filter_detects_transient_policy_and_result_divergence(self):
         from unittest.mock import patch
         import market_scanner_2 as ms
