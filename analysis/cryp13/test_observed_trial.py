@@ -120,7 +120,8 @@ class ObservedTrial(unittest.TestCase):
         blocked.assert_not_called()
         self.assertEqual(self.phase(),(1,"complete"))
 
-    def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False):
+    def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
+                      restart=False,interrupt=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -138,6 +139,8 @@ class ObservedTrial(unittest.TestCase):
         class Clock(datetime):
             @classmethod
             def now(cls,tz=None):
+                if restart and tz is None and lab._CYCLE_ROWS.get() is None:
+                    return stamp + timedelta(seconds=3)
                 return stamp if tz is None else stamp.replace(tzinfo=timezone.utc).astimezone(tz)
 
         fixture = test_cycle_inputs.Inputs()
@@ -174,10 +177,25 @@ class ObservedTrial(unittest.TestCase):
 
         # Freeze only the synthetic control/observer clocks. Coverage measures
         # its own actual callback and evaluation intervals in both time bases.
-        with patch.object(lab,"datetime",Clock), patch("research.strategy16_paper.datetime",Clock), \
+        with ExitStack() as stack, patch.object(lab,"datetime",Clock), patch("research.strategy16_paper.datetime",Clock), \
                 patch("research.strategy16_runtime.datetime",Clock):
             for sequence,price in enumerate((1.0,1.01,0.91),1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=sequence*2)
+                if restart and sequence==3:
+                    # Reload the candidate, observer and SQLite connections with
+                    # the same enrollment. The completed sequence cannot replay.
+                    lab = stack.enter_context(isolated(root,True,attribute_exit=attribute_exit))
+                    stack.enter_context(patch.object(lab,"datetime",Clock))
+                    self.observer = configured_observer(root,self.quote,"USDC",live_trading=False,
+                        loaded_lab_sha256=lab._STRATEGY16_LAB_SOURCE_SHA256,
+                        loaded_producer_sha256=release["producer_sha256"])
+                    session = time_ns()
+                    with self.assertRaisesRegex(ValueError,"Incomplete"):
+                        run_trial(lab,2,[],settings,enrollment=self.enrollment,policy=self.policy)
+                if interrupt and sequence==3:
+                    reader = stack.enter_context(closing(sqlite3.connect(ledger,timeout=0)))
+                    reader.execute("BEGIN")
+                    self.assertEqual(reader.execute("SELECT COUNT(*) FROM cryp13_quote_coverage").fetchone(),(2,))
                 guarded = partial(run_trial,lab,sequence,enrollment=self.enrollment,policy=self.policy)
                 trace = None
                 if scan:
@@ -271,6 +289,35 @@ class ObservedTrial(unittest.TestCase):
                         "realized_pnl_usd","reason","exit_quote_status"):
                 self.assertEqual(sale[key],parent[key])
         self.assertFalse(report["paper_execution_eligible"])
+
+    def test_reloaded_owner_and_different_entry_clocks(self):
+        observed,reports = self.paired_cycles(True,scan=True,attribute_exit=True,restart=True)
+        self.assertEqual([r["scan"]["consecutive_rosters"] for r in reports],[1,2,1])
+        first,_,last = reports
+        settled = [t for _,t in last["fixture_trial"]["events"] if t.get("action")=="SELL"]
+        self.assertEqual(len(settled),6)
+        for sale in settled:
+            link = first["fixture_trial"]["models"][sale["model"]]["position"]["parent_link"]
+            self.assertEqual(link,sale["parent_link"])
+            self.assertEqual(link["cycle"],first["cycle"])
+            self.assertEqual(datetime.fromisoformat(sale["entry_time"])-
+                             datetime.fromisoformat(link["entry_time"]),timedelta(seconds=3))
+            timing = last["timings"][sale["parent_sell_index"]]
+            self.assertEqual(timing["owner"],link["owner"])
+            self.assertEqual(timing["regime_position"],link["position"])
+            self.assertEqual(timing["request_sequence"],sale["parent_sell_index"]+1)
+            self.assertEqual((timing["input_unit"],timing["output_unit"]),("token_raw","USDC"))
+            self.assertEqual(len(timing["request_sha256"]),64)
+
+    def test_reader_prevents_commit_of_entire_sale_row(self):
+        with patch("builtins.print") as warning:
+            observed,reports = self.paired_cycles(True,scan=True,attribute_exit=True,interrupt=True)
+            warning.assert_any_call("CRYP13 paper cycle unavailable")
+        self.assertEqual(len(reports),2)
+        self.assertEqual(self.phase(),(3,"complete"))
+        self.assertEqual(len(observed[3]),3)
+        self.assertEqual(list(reports[-1]["fixture_trial"]["states"].values()).count("open"),6)
+        self.assertFalse(any(t["kind"]=="sell" for r in reports for t in r["timings"]))
 
     def test_short_samples_and_capped_scans_never_enter(self):
         for options in (dict(short=True),dict(cap=True)):

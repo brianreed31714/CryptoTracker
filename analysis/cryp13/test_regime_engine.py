@@ -32,13 +32,17 @@ class Engine(unittest.TestCase):
             return simulate_fixture(json.loads(out[0]),{"NORMAL_TRADE_SIZE_USDC":1},prior,freshness_ns=ttl)
 
     def test_owner_is_required_before_price_and_control_readback(self):
-        from analysis.cryp13.producer_capture import position_id
+        from analysis.cryp13.producer_capture import position_id, parent_request
         from analysis.cryp13.regime_engine import parent_receipt
         position = dict(token_address="fixture",entry_time="2026-01-01T12:00:00",
                         entry_price=1.0,size_usdc=1.0,entry_token_raw=100,roundtrip_pct=99.0)
+        position["parent_link"] = dict(owner="regime_filtered",entry_time=position["entry_time"],
+                    pilot=position_id(position),position=position_id(position),cycle="previous")
         event = dict(kind="sell",cycle="cycle",mint="fixture",token_raw=100,
+                     owner="regime_filtered",input_unit="token_raw",output_unit="USDC",request_sequence=2,
                      offset_ns=10,end_offset_ns=15,requested_utc_ns=105,received_utc_ns=110,
                      regime_position=position_id(position),result=0.92)
+        event["request_sha256"] = parent_request(event)
         other = {k:v for k,v in event.items() if k!="regime_position"}
         sale = dict(entry_time=position["entry_time"],token_address="fixture",entry_price=1.0,
                     size_usdc=1.0,roundtrip_preflight_pct=99.0,exit_quote_status="EXECUTABLE_JUPITER",
@@ -50,11 +54,41 @@ class Engine(unittest.TestCase):
                        [dict(event,token_raw=101)],[dict(event,cycle="other")],
                        [dict(event,mint="other")],[dict(event,result=0.97)]):
             self.assertRaises(ValueError,parent_receipt,dict(data,events=events),position,120,30)
+        for changes in (dict(owner="whale_luna"),dict(request_sequence=1),dict(output_unit="raw"),
+                        dict(input_unit="USDC"),dict(regime_position="another"),dict(cycle="old"),
+                        dict(token_raw=101),dict(mint="other"),dict(result=None),dict(result=0.97)):
+            modified = dict(event,**changes)
+            modified["request_sha256"] = parent_request(modified)
+            self.assertRaises(ValueError,parent_receipt,dict(data,events=[other,modified]),position,120,30)
+        self.assertRaises(ValueError,parent_receipt,dict(data,cycle="next"),position,120,30)
+        self.assertRaises(ValueError,parent_receipt,data,dict(position,parent_link=None),120,30)
+        self.assertRaises(ValueError,parent_receipt,dict(data,events=[other,dict(event,requested_utc_ns=106)]),
+                          position,120,30)
         for sales in ([],[sale,sale],[dict(sale,exit_quote_status="MARK_FALLBACK")],
                       [dict(sale,entry_time="2026-01-01T11:00:00")]):
             self.assertRaises(ValueError,parent_receipt,dict(data,regime_sales=sales),position,120,30)
         self.assertRaises(ValueError,parent_receipt,data,dict(position,entry_price=2.0),120,30)
         self.assertRaises(ValueError,parent_receipt,data,position,150,30)
+
+    def test_private_model_state_and_rejected_closure(self):
+        from analysis.cryp13.regime_engine import _trial_lab
+        lab = base.lab
+        original = deepcopy(lab.MODEL_SPECS)
+        clone = _trial_lab(lab)
+        clone.MODEL_SPECS.clear()
+        clone.STRATEGY_DESCRIPTIONS.clear()
+        clone._CYCLE_ROWS.set(["test"])
+        self.assertEqual(lab.MODEL_SPECS,original)
+        self.assertTrue(lab.STRATEGY_DESCRIPTIONS)
+        self.assertIsNone(lab._CYCLE_ROWS.get())
+        self.assertIsNot(clone._add_shadow_positions.__kwdefaults__,lab._add_shadow_positions.__kwdefaults__)
+        from types import FunctionType
+        flag = []
+        def captured():
+            return flag
+        fn = FunctionType(captured.__code__,vars(lab),closure=captured.__closure__)
+        with patch.object(lab,"_clip",fn):
+            self.assertRaises(ValueError,_trial_lab,lab)
 
     def test_control_isolation(self):
         original = deepcopy(base.lab.MODEL_SPECS)

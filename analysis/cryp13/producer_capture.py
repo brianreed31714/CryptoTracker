@@ -33,6 +33,27 @@ def position_id(position):
                                         "entry_price","entry_token_raw","roundtrip_pct")])
 
 
+def parent_request(event):
+    from analysis.cryp13.fixture_evidence import digest
+    return digest([event[k] for k in ("cycle","request_sequence","owner","regime_position",
+                   "kind","mint","token_raw","input_unit","output_unit","requested_utc_ns","offset_ns")])
+
+
+def parent_entry(result):
+    buys = [t for t in result["trade_events"]
+            if t["model"]=="regime_filtered" and t["action"]=="BUY"]
+    if len(buys)!=1:
+        return None
+    trade = buys[0]
+    position = result["models"]["regime_filtered"].get("position")
+    if not position or any(position[k]!=trade[k] for k in (
+            "token_address","entry_time","entry_price","size_usdc")):
+        return None
+    if trade["roundtrip_preflight_pct"]!=position["roundtrip_pct"]:
+        return None
+    return dict(owner="regime_filtered",position=position_id(position),entry_time=position["entry_time"])
+
+
 def scalar(value):
     if type(value) not in (int, float, str, bool, type(None)):
         raise ValueError
@@ -58,7 +79,7 @@ def legs(check):
                          for s in check["samples"]])
 
 
-def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, **kwargs):
+def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, capture_parent=False, **kwargs):
     if sink is None or type(candidates) not in (list, tuple):
         return run(candidates, settings, **kwargs)
     try:
@@ -82,8 +103,12 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                                    ("regime_filtered", "whale_luna", "early_breakout")))
                 for row in candidates]
 
+    issued = 0
+
     def wrap(callback, sell):
         def lookup(row, *args):
+            nonlocal issued
+            issued += 1
             try:
                 event = dict(cycle=record["cycle"], kind="sell" if sell else "roundtrip",
                              mint=scalar(row["token_address"]), offset_ns=monotonic_ns()-start,
@@ -91,7 +116,9 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                 if sell:
                     event["token_raw"] = int(row.get("entry_token_raw") or 0)
                     if _regime_exit.get() is row:
-                        event["regime_position"] = position_id(row)
+                        event.update(regime_position=position_id(row),owner="regime_filtered",
+                                     request_sequence=issued,input_unit="token_raw",output_unit="USDC")
+                        event["request_sha256"] = parent_request(event)
                 else:
                     event["size_usdc"] = scalar(args[0])
             except Exception:
@@ -129,6 +156,8 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
     result = run(candidates, settings, **kwargs)
     try:
         if not record.get("invalid"):
+            if capture_parent:
+                record["regime_entry"] = parent_entry(result)
             if any("regime_position" in e for e in events):
                 record["regime_sales"] = [select(t,("entry_time","entry_price","size_usdc",
                     "roundtrip_preflight_pct","token_address","exit_quote_status","exit_value_usdc"))

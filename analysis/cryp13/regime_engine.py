@@ -68,9 +68,30 @@ def breadth_window(record, regime, sample, prior):
                 history=history,gates=gates)
 
 
+def _trial_lab(lab):
+    """Copy lab-owned state. Imported libraries and classes remain process-local."""
+    from contextvars import ContextVar
+    from types import FunctionType, ModuleType
+    trial = ModuleType(lab.__name__)
+    for name,value in vars(lab).items():
+        if name in ("_pending","_written","_CYCLE_ROWS","__builtins__"):
+            continue
+        if type(value) is FunctionType and value.__globals__ is vars(lab):
+            require(value.__closure__ is None)
+            clone = FunctionType(value.__code__,vars(trial),value.__name__,deepcopy(value.__defaults__))
+            clone.__kwdefaults__ = deepcopy(value.__kwdefaults__)
+            value = clone
+        elif type(value) in (dict,list,tuple,set,bytearray):
+            value = deepcopy(value)
+        setattr(trial,name,value)
+    trial._CYCLE_ROWS = ContextVar("trial_cycle_rows",default=None)
+    trial._pending,trial._written = {},{}
+    trial.flush_fixture = lambda: require(not trial._pending)
+    return trial
+
+
 def stage_disposable(lab, record, settings, report, previous, ttl):
     """Build a synthetic seven-book result only for the isolated run_trial caller."""
-    from types import FunctionType, ModuleType
     binding = report["binding"]
     caller = binding["caller"]
     require(caller["kind"]=="disposable_trial" and binding["mode"]=="PAPER_ONLY")
@@ -99,16 +120,19 @@ def stage_disposable(lab, record, settings, report, previous, ttl):
     # Rebind the disposable lab functions to private globals. Never rerun
     # module startup or share the control writer queues with these books.
     require(lab._STRATEGY16_LAB_SOURCE_SHA256 == binding["lab_sha256"])
-    trial = ModuleType(lab.__name__)
-    vars(trial).update(vars(lab))
-    for name,fn in vars(lab).items():
-        if type(fn) is FunctionType and fn.__globals__ is vars(lab):
-            clone = FunctionType(fn.__code__,vars(trial),fn.__name__,fn.__defaults__,fn.__closure__)
-            clone.__kwdefaults__ = fn.__kwdefaults__
-            setattr(trial,name,clone)
-    trial._pending,trial._written = {},{}
-    trial.flush_fixture = lambda: require(not trial._pending)
+    trial = _trial_lab(lab)
     result = _cycle(trial,record,settings,prior,ttl,None,allowed)
+    # Only a BUY from this very cycle can establish a link. Do not adopt a
+    # different control position later, even if its mint and size are identical.
+    from analysis.cryp13.producer_capture import position_id
+    entry = record["regime_entry"]
+    if entry is not None and entry["owner"]=="regime_filtered":
+        for path,trade in result["events"]:
+            if path!=lab.TRADE_FILE.name or trade.get("action")!="BUY":
+                continue
+            p = result["models"][trade["model"]]["position"]
+            if position_id(dict(p,entry_time=entry["entry_time"]))==entry["position"]:
+                p["parent_link"] = dict(entry,cycle=record["cycle"],pilot=position_id(p))
     result.update(source="synthetic_callbacks",lab_sha256=binding["lab_sha256"],
                   entry_receipts=allowed,states=_states(result))
     return result
@@ -116,14 +140,22 @@ def stage_disposable(lab, record, settings, report, previous, ttl):
 
 def parent_receipt(record, position, now, ttl):
     """Select by owner and exact position before examining any proceeds."""
-    from analysis.cryp13.producer_capture import position_id
+    from analysis.cryp13.producer_capture import position_id, parent_request
+    link = position.get("parent_link")
+    require(link and link["owner"]=="regime_filtered" and link["pilot"]==position_id(position))
+    require(link["cycle"] and link["cycle"]!=record["cycle"])
     tagged = [(i,e) for i,e in enumerate(record["events"]) if "regime_position" in e]
     require(len(tagged)==1)
     index,event = tagged[0]
-    require(event["regime_position"]==position_id(position))
+    require(event["owner"]==link["owner"] and event["regime_position"]==link["position"])
+    require(position_id(dict(position,entry_time=link["entry_time"]))==link["position"])
+    require(type(event["request_sequence"]) is int and event["request_sequence"]==index+1)
+    require(event["input_unit"]=="token_raw" and event["output_unit"]=="USDC")
+    require(event["request_sha256"]==parent_request(event))
     require(len(record["regime_sales"])==1)
     sale = record["regime_sales"][0]
-    require(all(sale[k]==position[k] for k in ("entry_time","entry_price","size_usdc","token_address")))
+    require(sale["entry_time"]==link["entry_time"])
+    require(all(sale[k]==position[k] for k in ("entry_price","size_usdc","token_address")))
     require(sale["roundtrip_preflight_pct"]==position["roundtrip_pct"])
     local_observation(dict(record,events=[event]),record["cycle"],"sell",
                       position["token_address"],position["entry_token_raw"],now-ttl,now)
@@ -224,6 +256,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         if allowed is not None:
             index = position["parent_sell_index"]
             trade["parent_sell_index"] = index
+            trade["parent_link"] = position["parent_link"]
             trade["parent_position_sha256"] = record["events"][index]["regime_position"]
             trade["parent_receipt_sha256"] = digest(record["events"][index])
 

@@ -73,7 +73,8 @@ def summarize(record, settings, ttl, *, lab):
             continue
         mint, amount = timing["mint"], timing["amount"]
         if "regime_position" in event:
-            timing["regime_position"] = event["regime_position"]
+            timing.update({k:event[k] for k in ("regime_position","request_sequence","owner",
+                                                 "input_unit","output_unit","request_sha256")})
         count = sell_counts[mint,amount]
         timing["same_size_requests"] = count
         timing["sell_coverage"] = "ambiguous" if count > 1 else "unavailable"
