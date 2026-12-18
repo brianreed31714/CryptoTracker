@@ -15,13 +15,14 @@ class WhaleInputs(unittest.TestCase):
         self.row = dict(fixture.c,momentum_score=96,
             whale_activity=[dict(chain="solana",token_mint="fixture",scoreable=True,
                                  points=20,age_minutes=2,confidence="Verified-Existing-Watch")],
-            birdeye_smart_detail=dict(token="fixture",net_flow=20,smart_traders_no=0),
+            birdeye_smart_detail=dict(token="fixture",net_flow=20,smart_traders_no=0,trader_style="other"),
             ai_confirmation_detail=dict(status="OK",assessment="POSITIVE",confidence=90),
             token_social_detail=dict(status="OK",bonus=7))
 
     def screen(self,row):
         import json
-        result = whale_input_screen(lab,row,lab._regime([row]))
+        rankings = dict(smart_traders_no=[],net_flow=[self.row["birdeye_smart_detail"].copy()])
+        result = whale_input_screen(lab,row,lab._regime([row]),birdeye_rankings=rankings)
         for flag in ("order_allowed","paper_execution_eligible","freshness_verified"):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))

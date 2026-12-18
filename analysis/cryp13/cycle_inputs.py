@@ -45,7 +45,39 @@ def controls(lab, candidates, mint):
     return regime,votes
 
 
-def _whale_features(row):
+def _check_birdeye(mint, detail, rankings):
+    """Compare the two pre-normalization lists with the producer's merge.
+
+    The producer can synthesize zeros, infer a style or reuse cached values.
+    A merged row by itself cannot distinguish those cases. This checks only
+    field coverage, never origin, timing or the authenticity of the response.
+    """
+    order = ("smart_traders_no","net_flow")
+    require(type(rankings) is dict and set(rankings)==set(order))
+    matches = []
+    for name in order:
+        page = rankings[name]
+        require(type(page) is list and len(page)<=20)
+        seen = set()
+        for raw in page:
+            token = raw["token"]
+            require(type(token) is str and token and token.strip()==token and token not in seen)
+            seen.add(token)
+            if token!=mint:
+                continue
+            measures(raw,order)
+            require(type(raw["smart_traders_no"]) is int and raw["smart_traders_no"]>=0)
+            require(type(raw["trader_style"]) is str and raw["trader_style"].strip())
+            matches.append(raw)
+    require(matches and detail["token"]==mint)
+    measures(detail,order)
+    require(type(detail["smart_traders_no"]) is int)
+    require(detail["smart_traders_no"]==max(r["smart_traders_no"] for r in matches))
+    require(detail["net_flow"]==matches[-1]["net_flow"])
+    require(detail["trader_style"]==matches[-1]["trader_style"])
+
+
+def _whale_features(row, rankings):
     """Read the enriched row before projection discards coverage information."""
     from analysis.cryp13.pilot import number
     values = {}
@@ -68,10 +100,7 @@ def _whale_features(row):
             require(type(a["confidence"]) is str)
             confidence = a["confidence"].strip().casefold()
             require(confidence in ("verified","verified-existing-watch"))
-        detail = row["birdeye_smart_detail"]
-        require(detail["token"]==mint)
-        measures(detail,("net_flow","smart_traders_no"))
-        require(type(detail["smart_traders_no"]) is int and detail["smart_traders_no"]>=0)
+        _check_birdeye(mint,row["birdeye_smart_detail"],rankings)
         bonus = number(row["whale_score_bonus"])+number(row["birdeye_smart_bonus"])
         values["whale"] = number(bonus)
     except (KeyError,ValueError,TypeError,ArithmeticError):
@@ -96,7 +125,7 @@ def _whale_features(row):
     return values
 
 
-def whale_input_screen(lab, row, regime):
+def whale_input_screen(lab, row, regime, *, birdeye_rankings=None):
     """Structural input coverage only. Cached values have no freshness credit."""
     from analysis.cryp13.pilot import identity, score_whale, whale_weights
     from analysis.cryp13.screen import pilot_rows
@@ -104,7 +133,7 @@ def whale_input_screen(lab, row, regime):
     spec = lab.MODEL_SPECS[owner]
     require(spec.threshold==58 and spec.roundtrip_floor==98.5 and spec.size_key=="NORMAL")
     require(type(row["token_address"]) is str and row["token_address"].strip())
-    features = _whale_features(row)
+    features = _whale_features(row,birdeye_rankings)
     decisions = {}
     for key,arm in pilot_rows().items():
         if not key.startswith("dec13.whale_luna."):
