@@ -98,6 +98,22 @@ def check_selection(trace,scanner,settings,candidates):
     require(trace["enriched_sha256"]==digest([snapshot(c) for c in candidates]))
 
 
+# The producer recomputes the entry path before choosing an integrity floor.
+ENTRY_PATH_KEYS = (
+    "EARLY_ACCEL_MAX_1H_PCT","EARLY_ACCEL_MAX_5M_PCT",
+    "EARLY_ACCEL_MIN_1H_PCT","EARLY_ACCEL_MIN_5M_PCT",
+    "EARLY_ACCEL_MIN_5M_TRANSACTIONS","EARLY_ACCEL_MIN_5M_VOLUME",
+    "EARLY_ACCEL_MIN_BUY_SELL_RATIO","EARLY_ACCEL_MIN_LIQUIDITY",
+    "EARLY_ACCEL_MIN_SCORE","EARLY_ACCEL_MIN_SCORE_DELTA",
+    "EARLY_ACCEL_MIN_VOLUME_ACCEL","MAX_BUY_1H_PCT",
+    "MAX_BUY_5M_PCT","MIN_5M_TRANSACTIONS",
+    "MIN_BUY_1H_PCT","MIN_BUY_5M_PCT",
+    "MIN_BUY_5M_VOLUME","MIN_BUY_LIQUIDITY",
+    "MIN_BUY_SCORE","MIN_BUY_SCORE_DELTA",
+    "MIN_BUY_SELL_RATIO","MIN_BUY_VOLUME_ACCEL",
+)
+
+
 def coverage_manifest(producer,lab,settings):
     """Compare the scoring functions actually used with the supplied lab bytes."""
     require(type(producer) is str and re.fullmatch("[0-9a-f]{64}",producer))
@@ -113,6 +129,7 @@ def coverage_manifest(producer,lab,settings):
     names = set(re.findall(r'["\'](PAPER_[A-Z0-9_]+)["\']',raw.decode("utf-8-sig")))
     scan = scanner_binding(import_module("market_scanner_2"),settings)
     inputs = dict(scanner_sha256=scan,
+                  entry_path={k:settings[k] for k in ENTRY_PATH_KEYS if k in settings},
                   environment={k:os.getenv(k) for k in names},
                   models={k:asdict(v) for k,v in lab.MODEL_SPECS.items()},
                   integrity={k:settings.get(k) for k in (

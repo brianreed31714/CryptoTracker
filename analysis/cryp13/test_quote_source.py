@@ -93,3 +93,31 @@ class ProducerQuotes(unittest.TestCase):
             self.assertEqual((facts["input_usdc_raw"],facts["worst_token_raw"],
                               facts["worst_return_usdc_raw"]),(1000000,100,990000))
             self.assertEqual(exit_quote["quoted_usdc"],0.99)
+
+    def test_entry_path_settings_are_bound_before_quote_selection(self):
+        from analysis.cryp13.coverage_binding import coverage_manifest, ENTRY_PATH_KEYS
+        path = Path(__file__).resolve().parents[2]/PRODUCER
+        names = {"_entry_path_checks","surge_entry_path","safe_number"}
+        nodes = [n for n in ast.parse(path.read_bytes()).body
+                 if isinstance(n,ast.FunctionDef) and n.name in names]
+        self.assertEqual(len(nodes),len(names))
+        env = {}
+        exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),"exec"),env)
+        keys = {n.slice.value for f in nodes for n in ast.walk(f)
+                if isinstance(n,ast.Subscript) and isinstance(n.value,ast.Name) and n.value.id=="settings"}
+        self.assertEqual(keys,set(ENTRY_PATH_KEYS))
+        config = {k:100 if "MAX_" in k else 0 for k in keys}
+        fixture = base.Inputs()
+        fixture.setUp()
+        route = env["surge_entry_path"]
+        self.assertEqual(route(fixture.c,config),"NORMAL")
+        baseline = coverage_manifest("a"*64,base.lab,config)
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                changed = dict(config,**{key:-1 if "MAX_" in key else 100000})
+                self.assertNotEqual(baseline,coverage_manifest("a"*64,base.lab,changed))
+                if key.startswith("EARLY_ACCEL_"):
+                    self.assertEqual(route(fixture.c,changed),"NORMAL")
+                else:
+                    self.assertEqual(route(fixture.c,changed),"EARLY_ACCEL")
+        self.assertEqual(baseline,coverage_manifest("a"*64,base.lab,dict(config,unrelated="omit")))
