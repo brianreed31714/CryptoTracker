@@ -18,6 +18,7 @@ from time import time_ns
 import test_cycle_inputs as base
 from analysis.cryp13.paper_hook import run_cycle
 from analysis.cryp13.scan_evidence import inspect_scan
+from analysis.cryp13.coverage_binding import discovery_roster
 from research.strategy16_runtime import PRODUCER
 
 HERE = Path(__file__).resolve().parent
@@ -148,6 +149,7 @@ class Scans(unittest.TestCase):
         # A mismatch still invalidates the trace after globals have been restored.
         trace,rows = self.scan(["accepted","excluded"])
         from analysis.cryp13.coverage_binding import selection_record
+        trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
@@ -172,6 +174,7 @@ class Scans(unittest.TestCase):
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         trace,rows = self.scan(["accepted"])
         trace["outcomes"][0]["expected_filter"] = True
+        trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)])
         trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
@@ -210,6 +213,7 @@ class Scans(unittest.TestCase):
         trace["external"] = dict(whale="empty",gecko="refreshed",cache="d"*64,policy=external_policy({}))
         trace["outcomes"][0]["expected_filter"] = True
         from analysis.cryp13.coverage_binding import selection_record
+        trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
         prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1)
@@ -347,6 +351,7 @@ class Scans(unittest.TestCase):
             if not original:
                 self.assertEqual(trace["selected"],requests)
                 self.assertEqual(trace["active"],27)
+                self.assertEqual(trace["discovery"], discovery_roster([], discovery))
                 self.assertEqual(trace["selection"]["active_sha256"],digest(expected+["mint25"]))
                 self.assertEqual(trace["after_selection"]!=trace["before_discovery"],mutate)
                 self.assertNotIn("omit",json.dumps(trace))
@@ -369,6 +374,43 @@ class Scans(unittest.TestCase):
         control = exercise(True,False)
         self.assertEqual(exercise(False,False),control)
         self.assertEqual(exercise(False,True),control)
+
+    def test_discovery_union_precedes_selection_and_deduplicates_sources(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        trace = dict(session=1, attempt=1, started=2)
+        active = ["b", "a", "retained"]
+        ranks = [(1, 3, 8), (1, 1, 8), (0, 1, 7)]
+        trace["discovery"] = discovery_roster(["a", "a", "b"], {"b": {}})
+        self.assertEqual(trace["discovery"], discovery_roster(["b", "a"], ()))
+        self.assertNotEqual(discovery_roster(["a", "a"], ()), trace["discovery"])
+        proof = selection_record(trace, active, active[:1], 1, "a"*64, ranks)
+        self.assertEqual(proof["fresh_sha256"], trace["discovery"]["sha256"])
+        # The missing or substituted address is outside the selected prefix.
+        for roster, keys in [(["b", "retained"], [ranks[0], ranks[-1]]),
+                             (["b", "other", "retained"], ranks),
+                             (active, [ranks[0], (0, 1, 8), ranks[-1]])]:
+            with self.assertRaises(ValueError):
+                selection_record(trace, roster, roster[:1], 1, "a"*64, keys)
+        self.assertRaises(ValueError, discovery_roster, ["a "], ())
+
+    def test_discovery_consumer_recounts_and_checks_membership(self):
+        from copy import deepcopy
+        from analysis.cryp13.coverage_binding import selection_record, check_discovery
+        active = ["a", "b", "retained"]
+        trace = dict(session=1, attempt=1, started=2, selected=active,
+                     discovery=discovery_roster(["a"], ["b"]))
+        proof = selection_record(trace, active, active, 3, "a"*64,
+                                 [(1, 3, 7), (1, 1, 7), (0, 1, 6)])
+        check_discovery(trace, proof)
+        for count in (True, 2.0, 1, 3):
+            broken = deepcopy(trace)
+            broken["discovery"]["distinct"] = count
+            self.assertRaises(ValueError, check_discovery, broken, proof)
+        other = discovery_roster(["a", "other"], ())
+        self.assertRaises(ValueError, check_discovery, dict(trace, discovery=other),
+                          dict(proof, fresh_sha256=other["sha256"]))
+        self.assertRaises(ValueError, check_discovery, dict(trace, discovery=None), proof)
+        self.assertRaises(ValueError, check_discovery, trace, dict(proof, fresh_sha256="f"*64))
 
     def test_discovery_priority_and_split_boundary(self):
         from analysis.cryp13.coverage_binding import selection_profile
@@ -395,6 +437,7 @@ class Scans(unittest.TestCase):
         ranks = [(1,1,7)]*22+[(0,2,5)]*5+[(0,2,4)]
         trace = dict(session=1,attempt=1,started=2,active=len(active),selected=selected,
                      enriched_sha256=digest([]))
+        trace["discovery"] = discovery_roster(active[:22], ())
         trace["selection"] = selection_record(trace,active,selected,cap,stamp,ranks)
         check_selection(trace,ms,settings,[])
         for mutate in (
@@ -415,7 +458,7 @@ class Scans(unittest.TestCase):
             proof = bad["selection"]
             mutate(proof["profile"])
             proof["attempt_sha256"] = digest([1,1,2,len(active),selected,cap,stamp,
-                                              proof["active_sha256"],proof["profile"]])
+                                              proof["active_sha256"],proof["profile"],bad["discovery"]])
             with self.assertRaises(ValueError):
                 check_selection(bad,ms,settings,[])
         del trace["selection"]["ranks"]
@@ -432,6 +475,7 @@ class Scans(unittest.TestCase):
         self.assertEqual(cap,min(100,ms.MAX_TOKENS_PER_RUN))
         selected = ["a","b"]
         trace = dict(session=1,attempt=1,started=2,active=2,selected=selected)
+        trace["discovery"] = discovery_roster(selected, ())
         self.assertRaises(ValueError,selection_record,trace,selected,selected[::-1],cap,stamp,[(1,1,1)]*2)
         self.assertRaises(ValueError,selection_record,trace,["a","a"],["a","a"],cap,stamp,[(1,1,1)]*2)
         trace["selection"] = selection_record(trace,selected,selected,cap,stamp,[(1,1,1)]*2)

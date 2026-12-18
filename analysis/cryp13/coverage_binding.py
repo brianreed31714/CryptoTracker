@@ -163,18 +163,41 @@ def check_profile(proof,active,cut):
         require(type(boundary) is int and boundary==ties[side])
 
 
+def discovery_roster(dex, external):
+    """Fingerprint the union before the scanner merges feeds with retained addresses."""
+    mints = set(dex).union(external)
+    require(all(type(m) is str and m and m == m.strip() for m in mints))
+    return {"distinct": len(mints), "sha256": digest(sorted(mints))}
+
+
+def check_discovery(trace, proof):
+    """Recheck membership when every fresh address fits under the original cap."""
+    captured = trace.get("discovery")
+    require(type(captured) is dict and set(captured) == {"distinct", "sha256"})
+    count = captured["distinct"]
+    require(type(count) is int and count == sum(key[0] for key in proof["ranks"]))
+    require(type(captured["sha256"]) is str and re.fullmatch("[0-9a-f]{64}", captured["sha256"]))
+    require(proof.get("fresh_sha256") == captured["sha256"])
+    # check_profile verifies descending rank order, with fresh addresses first.
+    # For a split fresh group only the producer saw all mints. Keep the cap hold.
+    if count <= len(trace["selected"]):
+        require(discovery_roster(trace["selected"][:count], ()) == captured)
+
+
 def selection_record(trace,active,selected,cap,identity,ranks):
     """Check the original prefix at selection time, keeping excluded mints out of storage."""
     require(type(cap) is int and cap>0 and selected==active[:cap])
     require(all(type(m) is str and m.strip() for m in active) and len(active)==len(set(active)))
     require(len(ranks)==len(active))
     profile = selection_profile(ranks,len(selected))
+    fresh = discovery_roster((mint for mint, rank in zip(active, ranks) if rank[0]), ())
+    require(trace.get("discovery") == fresh)
     # The consumer needs the original rank sequence. Only the aggregate and
     # digests leave the transient trace, never individual timestamps.
     return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,profile=profile,
-                ranks=[list(key) for key in ranks],
+                ranks=[list(key) for key in ranks],fresh_sha256=fresh["sha256"],
                 attempt_sha256=digest([trace["session"],trace["attempt"],trace["started"],
-                                       len(active),selected,cap,identity,digest(active),profile]))
+                                       len(active),selected,cap,identity,digest(active),profile,fresh]))
 
 
 def check_selection(trace,scanner,settings,candidates):
@@ -188,12 +211,14 @@ def check_selection(trace,scanner,settings,candidates):
     active,selected = trace["active"],trace["selected"]
     require(type(active) is int and active>=0 and len(selected)==min(active,cap))
     check_profile(proof,active,len(selected))
+    check_discovery(trace,proof)
     ledger = proof["active_sha256"]
     require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
     if active==len(selected):
         require(digest(selected)==ledger)
     require(proof["attempt_sha256"]==digest([trace["session"],trace["attempt"],trace["started"],
-                                              active,selected,cap,identity,ledger,proof["profile"]]))
+                                              active,selected,cap,identity,ledger,proof["profile"],
+                                              trace["discovery"]]))
     require(trace["enriched_sha256"]==digest([snapshot(c) for c in candidates]))
 
 

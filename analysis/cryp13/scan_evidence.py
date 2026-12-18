@@ -223,6 +223,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                          grants_eligibility=False)
     adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
     discovery_ok = True
+    if "discovery" in trace:
+        require(trace.get("selection") is not None)
     if trace.get("selection") is not None:
         if trace.get("before_discovery") is not None:
             selected_only["pools_sha256"] = check_pools(trace,rows,enriched=False)
@@ -233,9 +235,11 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         external = external_status(trace.get("external"),previous_source)
         selected_only["external"] = external
         discovery_ok = discovery_ok and external["complete"]
-        from analysis.cryp13.coverage_binding import check_profile
+        from analysis.cryp13.coverage_binding import check_profile, check_discovery
         proof = trace["selection"]
         check_profile(proof,trace["active"],len(selected))
+        check_discovery(trace,proof)
+        selected_only["discovery"] = dict(trace["discovery"])
         selected_only["selection"] = {k:proof[k] for k in (
             "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
     complete = discovery_ok and bool(passed) and not (capped or counts["error"] or counts["no_pair"])

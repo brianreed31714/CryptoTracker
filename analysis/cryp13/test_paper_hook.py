@@ -164,6 +164,7 @@ class Hook(unittest.TestCase):
                 trace["external"] = dict(whale="empty",gecko="refreshed",cache="c"*64,
                                          policy=external_policy(settings))
                 trace["dex_feeds"] = [[key,1] for key in DEX_FEEDS]
+                trace["discovery"] = dict(distinct=1, sha256=digest([mint]))
                 trace["selection"] = selection_record(trace,[mint],[mint],100,trace["before_discovery"],[(1,1,1)])
                 trace["enriched_sha256"] = digest([snapshot(f.c)])
                 view = observe_quote_settings(settings,trace)
