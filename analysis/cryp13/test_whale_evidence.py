@@ -12,6 +12,9 @@ class WhaleReceipts(TestCase):
     @classmethod
     def setUpClass(cls):
         from test_scan_evidence import compile_scan
+        cls.ai_source = compile_scan(original=True,functions=(
+            "luna_candidate_review","_ai_candidate_payload","_trajectory_summary",
+            "_ai_bonus_from_review","_extract_responses_output_text","safe_number"))
         cls.rank_source = compile_scan(original=True,functions=(
             "load_birdeye_smart_money","candidate_birdeye_smart_score","safe_number"))
         cls.social_source = compile_scan(original=True,functions=(
@@ -23,7 +26,6 @@ class WhaleReceipts(TestCase):
         self.row = example.row
         self.row["whale_activity"][0].update(age_minutes=0.1,trader_name="private-text",
             campaign_id="sample",last_signal_utc="1970-01-01T00:01:29Z")
-        self.row["ai_confirmation_detail"]["summary"] = "private-text"
         self.regime = base.lab._regime([self.row])
         self.rankings = dict(smart_traders_no=[],net_flow=[self.row["birdeye_smart_detail"].copy()])
         self.rankings["net_flow"][0]["trader_style"] = "trenchers"
@@ -46,6 +48,10 @@ class WhaleReceipts(TestCase):
             self.items[key]["inputs"] = input_digest(key,self.row,self.regime,self.rankings)
         self.pin_ranks()
         self.render_social({"meta":{"result_count":0}})
+        self.review = dict(assessment="POSITIVE",confidence=90,risk_level="LOW",
+            setup_type="HEALTHY_SURGE",contradiction_detected=False,continuation_band="HIGH",
+            summary="private-text",strengths=[],risks=[])
+        self.render_ai(self.review)
         self.expected["evidence"] = digest(self.evidence)
 
     def screen(self,*,repin=False,ttl=LIMIT_NS,delay=0):
@@ -54,11 +60,103 @@ class WhaleReceipts(TestCase):
             pins["evidence"] = digest(self.evidence)
         result = screen_fixture(base.lab,self.row,self.regime,self.rankings,self.evidence,pins,
                                 now_ns=self.now+delay,ttl_ns=ttl,social_exchange=self.exchange,
-                                rank_exchanges=self.rank_exchanges)
+                                rank_exchanges=self.rank_exchanges,ai_exchange=self.ai_exchange)
         for flag in ("order_allowed","paper_execution_eligible","producer_authenticated","freshness_verified"):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
+
+    def pin_ai(self):
+        self.expected["ai_exchange"] = digest([
+            self.expected["config"],self.items["ai"],self.ai_exchange])
+
+    def render_ai(self,review):
+        from types import SimpleNamespace
+        text = review if type(review) is str else json.dumps(review)
+        part = dict(type="output_text",text=text)
+        message = dict(type="message",role="assistant",status="completed",content=[part])
+        body = dict(status="completed",output=[message])
+        exchanges = []
+        def post(url,*,headers,json,timeout):
+            exchanges.append(dict(request=self.items["ai"]["request"],mint=self.row["token_address"],
+                method="POST",url=url,payload=deepcopy(json),status=200,body=deepcopy(body)))
+            return SimpleNamespace(ok=True,json=lambda:deepcopy(body))
+        env = dict(os=SimpleNamespace(getenv=lambda key:"fixture"),json=json,
+                   _openai_model_name=lambda:"fixture",time=SimpleNamespace(time=lambda:99),
+                   _recent_token_snapshot_history=lambda token,max_points:[],
+                   surge_entry_path=lambda candidate,settings:"fixture",
+                   requests=SimpleNamespace(post=post),_AI_CONFIRMATION_CACHE={})
+        exec(self.ai_source,env)
+        candidate = dict(self.row,ai_test_mode=True)
+        result = env["luna_candidate_review"](candidate,{})
+        self.assertEqual(result["status"],"OK")
+        self.assertEqual(env["luna_candidate_review"](candidate,{})["status"],"CACHED")
+        self.ai_exchange, = exchanges
+        self.row["ai_confirmation_detail"] = result
+        self.items["ai"]["inputs"] = input_digest("ai",self.row,self.regime,self.rankings)
+        self.pin_ai()
+        return result
+
+    def test_explicit_zero_and_producer_defaults(self):
+        explicit = dict(self.review,assessment="NEUTRAL",confidence=0,risk_level="MEDIUM")
+        original = self.render_ai(explicit)
+        self.assertEqual(self.screen(repin=True),8)
+        for key in ("assessment","confidence","risk_level"):
+            partial = explicit.copy()
+            del partial[key]
+            self.assertEqual(self.render_ai(partial),original)
+            self.assertEqual(self.screen(repin=True),2)
+        self.render_ai({})
+        self.assertEqual(self.screen(repin=True),2)
+
+    def test_ai_coercion_and_duplicate_fields(self):
+        for bad in (-1,101,True,"90",90.5,None):
+            self.render_ai(dict(self.review,confidence=bad))
+            self.assertEqual(self.screen(repin=True),2)
+        for change in (dict(assessment="positive"),dict(contradiction_detected=1),
+                       dict(strengths=[1]),dict(risks=["a"]*4),dict(extra=True)):
+            self.render_ai(dict(self.review,**change))
+            self.assertEqual(self.screen(repin=True),2)
+        self.render_ai('{"confidence":0,'+json.dumps(self.review)[1:])
+        self.assertEqual(self.screen(repin=True),2)
+
+    def test_ai_receipt_and_schema_binding(self):
+        saved = deepcopy(self.ai_exchange)
+        self.ai_exchange = None
+        self.assertEqual(self.screen(),2)
+        for key,value in (("mint","other"),("request","old"),("method","GET"),
+                          ("url","other"),("status",201)):
+            self.ai_exchange = dict(saved,**{key:value})
+            self.pin_ai()
+            self.assertEqual(self.screen(),2)
+        self.ai_exchange = deepcopy(saved)
+        self.pin_ai()
+        self.ai_exchange["payload"]["input"][1]["content"] = "replacement"
+        self.assertEqual(self.screen(),2)
+        self.pin_ai()
+        self.assertEqual(self.screen(),2)
+        self.ai_exchange = deepcopy(saved)
+        self.ai_exchange["payload"]["text"]["format"]["schema"]["required"] = []
+        self.pin_ai()
+        self.assertEqual(self.screen(),2)
+        self.ai_exchange = saved
+        self.items["ai"]["observed_ns"] -= 1
+        self.pin_ai()
+        self.assertEqual(self.screen(repin=True),2)
+
+    def test_ai_ambiguous_or_partial_output(self):
+        body = self.ai_exchange["body"]
+        for change in (dict(status="incomplete"),dict(error="private-text"),
+                       dict(output_text=json.dumps(self.review)),dict(output=body["output"]*2),
+                       dict(output=[])):
+            self.ai_exchange["body"] = dict(body,**change)
+            self.pin_ai()
+            self.assertEqual(self.screen(),2)
+        self.ai_exchange["body"] = body
+        self.row["ai_confirmation_detail"]["confidence"] = 88
+        self.items["ai"]["inputs"] = input_digest("ai",self.row,self.regime,self.rankings)
+        self.pin_ai()
+        self.assertEqual(self.screen(repin=True),2)
 
     def load_ranks(self,*,fail=None):
         from types import SimpleNamespace
@@ -184,6 +282,8 @@ class WhaleReceipts(TestCase):
         post = dict(id="fixture-1",created_at="1970-01-01T00:01:37Z",
                     text="private-text",author_id="private-text",public_metrics={})
         self.render_social(dict(data=[post],meta=dict(result_count=1)))
+        self.assertEqual(self.screen(repin=True),2)
+        self.render_ai(self.review)
         self.assertEqual(self.screen(repin=True),8)
         original = deepcopy(self.exchange)
         self.exchange["body"]["data"][0]["text"] = "different"
@@ -287,6 +387,8 @@ class WhaleReceipts(TestCase):
             self.assertRaises(ValueError,self.screen,ttl=bad)
         self.items["ai"]["received_ns"] += 1
         self.assertRaises(ValueError,self.screen)
+        self.assertEqual(self.screen(repin=True),2)
+        self.pin_ai()
         self.assertEqual(self.screen(repin=True),8)
 
     def test_unavailable_sources_do_not_become_zero(self):

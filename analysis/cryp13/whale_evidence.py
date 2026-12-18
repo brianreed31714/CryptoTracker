@@ -1,5 +1,6 @@
 """Offline Whale input receipt checks. No provider, persistence or order path."""
 from datetime import datetime, timezone
+import json
 from re import fullmatch
 
 from analysis.cryp13.cycle_inputs import whale_input_screen
@@ -27,6 +28,74 @@ def input_digest(feed, row, regime, rankings):
         # A field that is absent must hash differently from an explicit zero.
         values = {k: row[k] for k in FIELDS[feed] if k in row}
     return digest([feed, row["token_address"], values, regime if feed=="market" else None])
+
+
+# Frozen schema requested by luna_candidate_review, independent of its defaults.
+REVIEW_SCHEMA = "d13c4635ff86fc7ee702a7936ae4ade12bdc8e9228c86f6cfb7214222dc3b1be"
+
+
+def _unique_object(pairs):
+    value = dict(pairs)
+    require(len(value)==len(pairs))
+    return value
+
+
+def _ai_response(item, row, exchange, expected):
+    """Check the original review before normalization, in memory only.
+
+    One completed structured response is supported. The candidate payload
+    lacks the mint, so a separate fixture binding is still required.
+    """
+    try:
+        require(type(exchange) is dict and set(exchange)=={
+            "request","mint","method","url","payload","status","body"})
+        require(expected.get("ai_exchange")==digest([expected["config"],item,exchange]))
+        require(item["queried_ns"]<=item["observed_ns"])
+        require(exchange["request"]==item["request"] and exchange["mint"]==item["mint"])
+        require(exchange["method"]=="POST" and exchange["url"]=="https://api.openai.com/v1/responses")
+        require(type(exchange["status"]) is int and exchange["status"]==200)
+        request = exchange["payload"]
+        system,user = request["input"]
+        require(system["role"]=="system" and user["role"]=="user")
+        require(type(system["content"]) is str and system["content"].strip())
+        prefix = "Review this candidate as secondary confirmation only:\n"
+        require(type(user["content"]) is str and user["content"].startswith(prefix))
+        candidate = json.loads(user["content"][len(prefix):],object_pairs_hook=_unique_object)
+        require(candidate["symbol"]==str(row.get("symbol") or ""))
+        require(candidate["important_constraints"]["ai_cannot_override_quant"] is True)
+        require(candidate["important_constraints"]["ai_is_secondary_confirmation_only"] is True)
+        fmt = request["text"]["format"]
+        require(fmt["type"]=="json_schema" and fmt["strict"] is True)
+        require(fmt["name"]=="crypto_candidate_confirmation" and digest(fmt["schema"])==REVIEW_SCHEMA)
+        detail = row["ai_confirmation_detail"]
+        require(detail["status"]=="OK" and detail["model"]==request["model"])
+        require(type(detail["model"]) is str and detail["model"].strip())
+        body = exchange["body"]
+        require(body["status"]=="completed" and body.get("error") is None)
+        require(body.get("incomplete_details") is None and "output_text" not in body)
+        message, = body["output"]
+        require(message["type"]=="message" and message["role"]=="assistant")
+        require(message["status"]=="completed")
+        part, = message["content"]
+        require(part["type"]=="output_text" and type(part["text"]) is str)
+        raw = json.loads(part["text"],object_pairs_hook=_unique_object)
+        props = fmt["schema"]["properties"]
+        require(type(raw) is dict and set(raw)==set(props))
+        for key,rule in props.items():
+            value = raw[key]
+            require(digest(value)==digest(detail[key]))
+            if rule["type"]=="string":
+                require(type(value) is str and ("enum" not in rule or value in rule["enum"]))
+            elif rule["type"]=="integer":
+                require(type(value) is int and rule["minimum"]<=value<=rule["maximum"])
+            elif rule["type"]=="boolean":
+                require(type(value) is bool)
+            else:
+                require(rule["type"]=="array" and type(value) is list and len(value)<=rule["maxItems"])
+                require(all(type(x) is str for x in value))
+        return True
+    except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError,RecursionError):
+        return False
 
 
 def _rank_pair(items, rankings, exchanges, expected):
@@ -156,9 +225,11 @@ def _current_campaigns(activity, times, observed, cutoff):
     return seen==set(times)
 
 
-def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exchange, rank_exchanges):
+def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings,
+           social_exchange, rank_exchanges, ai_exchange):
     require(type(now_ns) is int and type(ttl_ns) is int and 0 < ttl_ns <= LIMIT_NS)
-    require(set(expected)-{"social_exchange","rank_pair"}=={"cycle","mint","config","sources","evidence"})
+    optional = {"social_exchange","rank_pair","ai_exchange"}
+    require(set(expected)-optional=={"cycle","mint","config","sources","evidence"})
     require(set(expected["sources"])==set(FEEDS))
     for pin in (expected["config"],expected["evidence"],*expected["sources"].values()):
         require(type(pin) is str and fullmatch("[0-9a-f]{64}",pin))
@@ -197,7 +268,7 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exc
         require(type(item["cached"]) is bool)
         if item["cached"] or observed < now_ns-ttl_ns:
             continue
-        if name=="ai" and row["ai_confirmation_detail"]["status"]!="OK":
+        if name=="ai" and not _ai_response(item,row,ai_exchange,expected):
             continue
         if name=="social" and not _social_response(item,row,social_exchange,expected):
             continue
@@ -212,7 +283,7 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exc
 
 
 def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, ttl_ns,
-                   social_exchange=None, rank_exchanges=None):
+                   social_exchange=None, rank_exchanges=None, ai_exchange=None):
     """Check a pinned synthetic cycle. Pins cannot establish production custody.
 
     Invalid identity, timing order or digest invalidates the complete fixture.
@@ -220,7 +291,7 @@ def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, tt
     """
     try:
         usable = _check(evidence,expected,now_ns,ttl_ns,row,regime,rankings,
-                        social_exchange,rank_exchanges)
+                        social_exchange,rank_exchanges,ai_exchange)
     except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError):
         raise ValueError("Unverified Whale input fixture") from None
     candidate = row.copy()
