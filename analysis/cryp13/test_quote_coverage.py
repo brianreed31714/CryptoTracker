@@ -52,7 +52,45 @@ class Coverage(unittest.TestCase):
         self.record["events"] = []
         results = self.report()["decisions"]
         self.assertEqual(results[KEY]["status"],"unavailable")
+        self.assertEqual(results[KEY]["reason"],"missing_receipt")
         self.assertEqual(results["dec13.regime_filtered.liquidity_usd.3"]["status"],"no_signal")
+
+    def test_unusable_roundtrips_never_match_or_reveal_callback_text(self):
+        from analysis.cryp13.producer_capture import legs
+        event = self.record["events"][0]
+        for source,expected in [
+                (dict(passed=False,reasons=["private detail"]), "integrity_rejected"),
+                (dict(error="private detail",passed=False), "callback_error"),
+                (dict(passed=True,reasons=["private detail"]), "invalid_receipt"),
+                ({}, "invalid_receipt")]:
+            event["result"] = legs(source)
+            self.assertNotIn("private detail",json.dumps(event))
+            report = self.report()
+            item = report["decisions"][KEY]
+            self.assertEqual((item["status"],item["reason"]),("unavailable",expected))
+            self.assertNotIn("timing_index",item)
+            self.assertNotIn("roundtrip",report["timings"][0])
+            self.assertFalse(any(d["status"]=="matched" for d in report["decisions"].values()))
+        event["result"] = dict(passed=False,outcome="private detail")
+        self.assertNotIn("private detail",json.dumps(self.report()))
+
+    def test_missing_size_ambiguous_and_under_floor_are_distinct(self):
+        event = self.record["events"][0]
+        event["size_usdc"] = 2
+        self.assertEqual(self.report()["decisions"][KEY]["reason"],"size_mismatch")
+        event["size_usdc"] = 1
+        second = dict(event,offset_ns=6*S,end_offset_ns=7*S,requested_utc_ns=7*S,
+                      received_utc_ns=8*S,result=dict(passed=False,outcome="integrity_rejected"))
+        self.record["events"].append(second)
+        self.assertEqual(self.report()["decisions"][KEY]["reason"],"ambiguous_receipt")
+        self.record["events"].pop()
+        quote = event["result"]
+        quote["samples"][1].update(reverse_raw=980000,return_pct=98.)
+        self.assertEqual(self.report()["decisions"][KEY]["reason"],"invalid_receipt")
+        quote["worst_roundtrip_pct"] = 98.
+        item = self.report()["decisions"][KEY]
+        self.assertEqual((item["status"],item["reason"]),("unavailable","below_model_floor"))
+        self.assertNotIn("timing_index",item)
 
     def test_incomplete_sampling_never_matches(self):
         self.record["events"][0]["result"]["samples"].pop(0)

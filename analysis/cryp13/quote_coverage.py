@@ -116,10 +116,27 @@ def summarize(record, settings, ttl, *, lab):
             item = decisions[key]
             item.update(mint=mint, size_usdc=str(size), score=score)
             try:
-                local_observation(record,cycle,"roundtrip",mint,size,start,end)
-                i = next(i for i,e in enumerate(record["events"]) if e["kind"]=="roundtrip"
-                         and e["mint"]==mint and Decimal(str(e["size_usdc"]))==size)
+                offered = [i for i,e in enumerate(record["events"])
+                           if e["kind"]=="roundtrip" and e["mint"]==mint]
+                matches = [i for i in offered if Decimal(str(record["events"][i]["size_usdc"]))==size]
+                if not matches:
+                    item["reason"] = "size_mismatch" if offered else "missing_receipt"
+                    break
+                if len(matches)!=1:
+                    item["reason"] = "ambiguous_receipt"
+                    break
+                i, = matches
                 quote = record["events"][i]["result"]
+                if type(quote) is dict and quote.get("passed") is False:
+                    # Never copy free-form provider failures into coverage.
+                    code = quote.get("outcome")
+                    item["reason"] = code if code in ("callback_error","integrity_rejected") else "invalid_receipt"
+                    break
+                local_observation(record,cycle,"roundtrip",mint,size,start,end)
+                # local_observation has already reconciled both raw legs at floor zero.
+                if quote["worst_roundtrip_pct"] < spec.roundtrip_floor:
+                    item["reason"] = "below_model_floor"
+                    break
                 legs = roundtrip({f"{mint}|{size:.8f}":quote},mint,size,spec.roundtrip_floor)
                 expected = (max(1,int(settings.get("EXEC_ROUNDTRIP_SAMPLES",2)))
                             if settings.get("EXECUTION_INTEGRITY_ENABLED",1) else 1)
@@ -134,7 +151,7 @@ def summarize(record, settings, ttl, *, lab):
                 item.update(status="matched", timing_index=i,
                             roundtrip_cost_pct=100-quote["worst_roundtrip_pct"])
             except (ValueError,KeyError,TypeError,ArithmeticError):
-                pass
+                item["reason"] = "invalid_receipt"
             break
         else:
             decisions[key]["status"] = "no_signal"

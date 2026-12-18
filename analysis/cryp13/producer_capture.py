@@ -72,7 +72,11 @@ def snapshot(row):
 def legs(check):
     # Do not retain free-form errors or provider metadata.
     if "error" in check or check.get("reasons") != [] or check.get("passed") is not True:
-        return dict(passed=False)
+        if "error" in check:
+            return dict(passed=False,outcome="callback_error")
+        if check.get("passed") is False:
+            return dict(passed=False,outcome="integrity_rejected")
+        return dict(passed=False,outcome="invalid_receipt")
     return dict(passed=True, reasons=[], worst_roundtrip_pct=scalar(check["worst_roundtrip_pct"]),
                 gecko_present=check.get("gecko_price_usd") is not None,
                 samples=[select(s, ("token_raw", "reverse_raw", "return_pct"))
