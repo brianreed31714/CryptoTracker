@@ -9,44 +9,105 @@ import sys
 from time import time_ns
 from uuid import uuid4
 
-from analysis.cryp13.fixture_evidence import require
+from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
 from analysis.cryp13.pilot import identity
+from analysis.cryp13.screen import pilot_rows
 
 
-def simulate_fixture(record, settings, prior, *, freshness_ns):
+BREADTH = {k:v for k,v in pilot_rows().items() if k.startswith((
+    "dec13.regime_filtered.breadth_pct.", "dec13.regime_filtered.consecutive_samples.",
+    "dec13.regime_filtered.strictly_rising."))}
+
+
+def breadth_window(record, regime, sample, prior):
+    """The source supplies scheduled slots and the expected pre-allocation roster.
+
+    Never count adjacent ledger rows as proof of adjacent scheduled samples.
+    """
+    slot = sample["slot"]
+    require(type(slot) is int and slot >= 0 and sample["cycle"] == record["cycle"])
+    expected = sample["mints"]
+    require(type(expected) is list and all(type(m) is str and m.strip() for m in expected))
+    require(len(expected)==len(set(expected)))
+    current = {row["token_address"] for row in record["candidates"]}
+    missing,extra = set(expected)-current,current-set(expected)
+    usable = [row for row in record["candidates"] if row["liquidity"] >= 20000]
+    numerator = sum(row["momentum_state"].upper()=="SURGING" for row in usable)
+    denominator = len(usable)
+    complete = (sample["complete"] is True and not missing and not extra and denominator>0)
+    require(regime["breadth"] == (numerator/denominator if denominator else 0))
+    history = []
+    if prior is not None:
+        previous = prior["breadth"]
+        require(previous["slot"] < slot)
+        if slot == previous["slot"]+1:
+            history = previous["history"][-2:]
+    if complete:
+        history = history + [[numerator,denominator]]
+    else:
+        history = []
+    gates = {}
+    for key,row in BREADTH.items():
+        change = row["definition"]["change"]
+        count = change.get("consecutive_samples",2 if "strictly_rising" in change else 1)
+        if len(history) < count:
+            gates[key] = "unavailable"
+            continue
+        if "strictly_rising" in change:
+            (a,b),(c,d) = history[-2:]
+            passed = c*b > a*d
+        else:
+            # Parent RISK_ON floor is 8 percent. Keep the other safety gates.
+            floor = change.get("breadth_pct",8)
+            passed = all(n*100 >= floor*d for n,d in history[-count:])
+        gates[key] = "pass" if passed else "reject"
+    return dict(slot=slot,expected_sha256=digest(sorted(expected)),missing=len(missing),
+                extra=len(extra),complete=complete,numerator=numerator,denominator=denominator,
+                history=history,gates=gates)
+
+
+def simulate_fixture(record, settings, prior, *, freshness_ns, breadth_sample=None):
     path = Path(__file__).resolve().parents[2] / "paper_research_lab_v11_10.py"
     spec = spec_from_file_location("_regime_" + uuid4().hex, path)
     lab = module_from_spec(spec)
     sys.modules[spec.name] = lab
     try:
         spec.loader.exec_module(lab)
-        return _cycle(lab, record, settings, prior, freshness_ns)
+        return _cycle(lab, record, settings, prior, freshness_ns, breadth_sample)
     finally:
         sys.modules.pop(spec.name, None)
 
 
-def _cycle(lab, record, settings, prior, ttl):
+def _cycle(lab, record, settings, prior, ttl, sample):
     require(type(ttl) is int and ttl > 0)
     require(time_ns()-ttl <= record["start_utc_ns"] <= record["end_utc_ns"] <= time_ns())
-    checked_regime(lab,record)
+    regime = checked_regime(lab,record)
     rows = deepcopy(record["candidates"])
-    terms = {key:identity(row) for key,row in ARMS.items()}
-    require(len(terms) == 7)
+    arms = dict(ARMS)
+    require(len(arms)==7 and len(BREADTH)==7)
+    if sample is not None:
+        arms.update(BREADTH)
+    terms = {key:identity(row) for key,row in arms.items()}
     if prior is not None:
         require(prior["terms"] == terms and prior["end_utc_ns"] < record["start_utc_ns"])
         require(set(prior["models"]) == set(terms) and prior["cycle"] != record["cycle"])
     state = dict(models=deepcopy(prior["models"]) if prior is not None else {})
     events = []
     base = lab.MODEL_SPECS["regime_filtered"]
-    changes = {k:v["definition"]["change"] for k,v in ARMS.items()}
+    breadth = breadth_window(record,regime,sample,prior) if sample is not None else None
+    changes = {k:v["definition"]["change"] for k,v in arms.items()}
     lab.MODEL_SPECS = {k:replace(base, threshold=v.get("score_floor",base.threshold))
                        for k,v in changes.items()}
     safety, close, flag = lab._model_safety_pass, lab._close_position, lab._bool_env
 
     def gate(name, row, spec, regime, score):
         ok, why = safety("regime_filtered",row,spec,regime,score)
+        if breadth is not None and not breadth["complete"]:
+            return False, list(why)+["incomplete_universe"]
+        if name in BREADTH and breadth["gates"][name] != "pass":
+            return False, list(why)+["breadth_"+breadth["gates"][name]]
         if not row["liquidity"] >= changes[name].get("liquidity_usd",0) or row["price_usd"] <= 0:
             return False, list(why)+["pilot_liquidity_or_price"]
         return ok, why
@@ -112,11 +173,11 @@ def _cycle(lab, record, settings, prior, ttl):
         exit_value_lookup=lambda p: observed("sell",p["token_address"],p["entry_token_raw"]))
     require(set(result.get("models",{})) == set(terms))
     require(time_ns()-record["start_utc_ns"] <= ttl)
-    return dict(models=result["models"],terms=terms,events=events,
+    return dict(models=result["models"],terms=terms,events=events,breadth=breadth,
                 cycle=record["cycle"],end_utc_ns=record["end_utc_ns"])
 
 
-def append_fixture_cycle(db, record, settings, *, freshness_ns):
+def append_fixture_cycle(db, record, settings, *, freshness_ns, breadth_sample=None):
     """Caller owns a dedicated pilot SQLite connection. Commit rows and state together."""
     import json
     require(not db.in_transaction)
@@ -126,7 +187,7 @@ def append_fixture_cycle(db, record, settings, *, freshness_ns):
                    "seq INTEGER PRIMARY KEY, cycle TEXT UNIQUE NOT NULL, payload TEXT NOT NULL)")
         last = db.execute("SELECT payload FROM cryp13_fixture_regime ORDER BY seq DESC LIMIT 1").fetchone()
         result = simulate_fixture(record, settings, json.loads(last[0]) if last else None,
-                          freshness_ns=freshness_ns)
+                          freshness_ns=freshness_ns,breadth_sample=breadth_sample)
         result["states"] = {}
         for key, model in result["models"].items():
             position = model.get("position")

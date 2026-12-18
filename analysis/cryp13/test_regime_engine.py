@@ -50,6 +50,64 @@ class Engine(unittest.TestCase):
     def test_stale(self):
         self.assertRaises(ValueError,self.cycle,1,ttl=1)
 
+    def test_breadth_thresholds_and_exact_rising(self):
+        from regime_engine import breadth_window
+        def step(slot,n,d,prior=None,complete=True):
+            rows = [dict(token_address=str(i),liquidity=20000,
+                         momentum_state="SURGING" if i<n else "FLAT") for i in range(d)]
+            rows.append(dict(token_address="excluded",liquidity=19999,momentum_state="SURGING"))
+            return breadth_window(dict(cycle=str(slot),candidates=rows),dict(breadth=n/d),
+                dict(slot=slot,cycle=str(slot),complete=complete,mints=[r["token_address"] for r in rows]),
+                dict(breadth=prior) if prior is not None else None)
+        first = step(10,2,25)
+        root = "dec13.regime_filtered."
+        self.assertEqual([first["gates"][root+"breadth_pct."+str(i)] for i in range(1,5)],
+                         ["pass","reject","reject","reject"])
+        flat = step(11,4,50,first)
+        rising = step(12,3,25,flat)
+        key = root+"strictly_rising.1"
+        self.assertEqual([s["gates"][key] for s in (first,flat,rising)],
+                         ["unavailable","reject","pass"])
+        self.assertEqual(rising["gates"][root+"consecutive_samples.2"],"pass")
+        gap = step(14,5,25,rising)
+        self.assertEqual(gap["gates"][key],"unavailable")
+        self.assertEqual(gap["gates"][root+"consecutive_samples.1"],"unavailable")
+        self.assertEqual(gap["gates"][root+"breadth_pct.4"],"pass")
+        bad = step(15,6,25,gap,False)
+        self.assertFalse(bad["history"])
+        self.assertEqual(set(bad["gates"].values()),{"unavailable"})
+        self.assertRaises(ValueError,step,15,6,25,bad)
+
+    def test_fourteen_separate_books_and_no_mixed_history(self):
+        from regime_engine import append_fixture_cycle
+        from contextlib import closing
+        import sqlite3
+        with closing(sqlite3.connect(":memory:")) as db:
+            def write(slot,mints):
+                self.cycle(1)
+                sample = dict(cycle=self.record["cycle"],slot=slot,complete=True,mints=mints)
+                return append_fixture_cycle(db,self.record,{"NORMAL_TRADE_SIZE_USDC":1},
+                                            freshness_ns=60000000000,breadth_sample=sample)
+            first = write(1,["fixture","missing"])
+            self.assertEqual(first["breadth"]["missing"],1)
+            self.assertEqual(len(first["states"]),14)
+            key = "dec13.regime_filtered."
+            self.assertEqual(set(first["states"].values()),{"flat"})
+            self.assertEqual(first["states"][key+"breadth_pct.1"],"flat")
+            for i in (2,3,4):
+                state = write(i,["fixture"])
+                self.assertEqual(state["states"][key+"score_floor.1"],"open")
+                self.assertEqual(state["states"][key+"breadth_pct.1"],"open")
+                self.assertEqual(state["states"][key+"consecutive_samples.1"],
+                                 "open" if i>=3 else "flat")
+                self.assertEqual(state["states"][key+"consecutive_samples.2"],
+                                 "open" if i>=4 else "flat")
+                self.assertEqual(state["states"][key+"strictly_rising.1"],"flat")
+            self.cycle(1)
+            self.assertRaises(ValueError,append_fixture_cycle,db,self.record,
+                              {"NORMAL_TRADE_SIZE_USDC":1},freshness_ns=60000000000)
+            self.assertEqual(db.execute("SELECT count(*) FROM cryp13_fixture_regime").fetchone()[0],4)
+
     def test_restart_and_replay(self):
         import sqlite3
         from regime_engine import append_fixture_cycle
