@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from test_cycle_parity import base, isolated
 from analysis.cryp13.producer_capture import observe, parent_request, trial_exit
@@ -22,7 +23,8 @@ class EarlyFixture(unittest.TestCase):
         fixture.setUp()
         self.fixture = fixture
 
-    def cycles(self, *, capture=True, fault=None, neutral=False, delta=65):
+    def cycles(self, *, capture=True, fault=None, neutral=False, delta=65,
+               prices=(1.,1.01,0.91,0.82), minutes=(0,2,4,6), improve=False):
         history, calls, records = [], [], []
         with TemporaryDirectory() as tmp, isolated(Path(tmp).resolve(),False) as lab:
             class Clock(datetime):
@@ -60,10 +62,11 @@ class EarlyFixture(unittest.TestCase):
 
             if capture:
                 lab._manage_position = manage
-            for step,price in enumerate((1.,1.01,0.91,0.82)):
-                stamp = datetime(2026,1,1,12)+timedelta(minutes=step*2)
-                row = dict(self.fixture.c,price_usd=price,score_delta=delta)
-                if delta < 65:
+            for step,price in enumerate(prices):
+                stamp = datetime(2026,1,1,12)+timedelta(minutes=minutes[step])
+                current = 65 if improve and step else delta
+                row = dict(self.fixture.c,price_usd=price,score_delta=current)
+                if current < 65:
                     row["volume_acceleration"] = 3
                 rows = [row]
                 if neutral:
@@ -84,7 +87,7 @@ class EarlyFixture(unittest.TestCase):
         value = simulate_early_fixture(base.lab,record,SETTINGS,prior,freshness_ns=TTL)
         self.assertFalse(value["order_allowed"])
         self.assertFalse(value["paper_execution_eligible"])
-        self.assertEqual(len(value["models"]),4)
+        self.assertEqual(len(value["models"]),10)
         return json.loads(json.dumps(value,allow_nan=False))
 
     def test_parent_liquidation_no_extra_callbacks_or_same_cycle_reentry(self):
@@ -101,7 +104,7 @@ class EarlyFixture(unittest.TestCase):
         closed = self.replay(stop,prior)
         self.assertEqual(set(closed["states"].values()),{"flat"})
         sales = [t for _,t in closed["events"] if t.get("action")=="SELL"]
-        self.assertEqual(len(sales),4)
+        self.assertEqual(len(sales),10)
         self.assertEqual(len({sale["parent_sell_index"] for sale in sales}),1)
         self.assertTrue(all(t["exit_value_usdc"]==0.68 for t in sales))
         self.assertTrue(all(m["completed"]==1 for m in closed["models"].values()))
@@ -143,12 +146,76 @@ class EarlyFixture(unittest.TestCase):
             self.assertEqual(set(self.replay(record,prior)["states"].values()),{"pending_exit"})
 
     def test_threshold_regime_floor_and_source_score(self):
-        for inputs,count in ((dict(delta=15),2),(dict(neutral=True),3),(dict(fault="below"),0)):
+        for inputs,count in ((dict(delta=15),8),(dict(neutral=True),9),(dict(fault="below"),0)):
             _,records = self.cycles(**inputs)
             first = records[0]
             self.assertEqual(list(self.replay(first)["states"].values()).count("open"),count)
             first["scored"][0]["scores"]["early_breakout"] += 0.1
             self.assertRaises(ValueError,self.replay,first)
+
+    def test_stronger_signal_while_parent_occupied_is_not_an_entry(self):
+        _,(first,second,_,_) = self.cycles(delta=15,improve=True)
+        before = self.replay(first)
+        self.assertEqual(list(before["entry_coverage"].values()).count("no_signal"),2)
+        after = self.replay(second,before)
+        self.assertIsNone(second["early_entry"])
+        missed = {k for k,v in after["entry_coverage"].items() if v=="no_parent_buy"}
+        self.assertEqual(missed,{"dec13.early_breakout.score_floor.2",
+                                 "dec13.early_breakout.score_floor.3"})
+        self.assertEqual(list(after["entry_coverage"].values()).count("held_at_cycle_start"),8)
+        self.assertTrue(all(after["states"][k]=="flat" for k in missed))
+
+    def test_effective_exits_and_boundaries(self):
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return stamp if tz is None else stamp.replace(tzinfo=timezone.utc).astimezone(tz)
+
+        for reason,minutes,prices in (("MAX_HOLD",(0,29,30,31),(1.,1.,1.,1.)),
+                                     ("STOP",(0,1,2,3),(1.,0.9601,0.96,0.96))):
+            _,records = self.cycles(minutes=minutes,prices=prices)
+            state = None
+            for i in range(3):
+                stamp = datetime(2026,1,1,12)+timedelta(minutes=minutes[i])
+                with patch.object(base.lab,"datetime",Clock):
+                    state = self.replay(records[i],state)
+                self.assertEqual(set(state["states"].values()),{"open" if i<2 else "flat"})
+            terms = state["exit_terms"]
+            self.assertEqual(len(terms),6)
+            self.assertEqual(len(set(state["terms"].values())),10)
+            for key,profile in terms.items():
+                expected = "control_equivalent" if key.endswith(".1") else "capped_control_equivalent"
+                self.assertEqual(profile["label"],expected)
+                self.assertEqual((profile["stop_pct"],profile["max_hold_minutes"]),(-4,30))
+            sales = [t for _,t in state["events"] if t.get("action")=="SELL"]
+            self.assertEqual(len(sales),10)
+            self.assertEqual({t["reason"] for t in sales},{reason})
+            self.assertTrue(all(m["completed"]==1 for m in state["models"].values()))
+
+    def test_changed_exit_terms_and_prior_four_book_history_held(self):
+        _,(a,b,_,_) = self.cycles()
+        before = self.replay(a)
+        changed = deepcopy(before)
+        next(iter(changed["exit_terms"].values()))["stop_pct"] = -5
+        self.assertRaises(ValueError,self.replay,b,changed)
+        for key in before.pop("exit_terms"):
+            del before["terms"][key],before["models"][key]
+        self.assertRaises(ValueError,self.replay,b,before)
+
+    def test_parent_buy_cannot_replace_a_higher_ranked_nomination(self):
+        _,(first,_,_,_) = self.cycles(delta=15)
+        best = dict(first["candidates"][0],token_address="stronger",score_delta=65,
+                    volume_acceleration=4)
+        first["candidates"].append(best)
+        lab = base.lab
+        score = lab._model_score(best,lab.MODEL_SPECS["early_breakout"],
+                                 lab._regime(first["candidates"]))
+        first["scored"].append(dict(mint="stronger",scores=dict(
+            early_breakout=score,regime_filtered=lab._model_score(
+                best,lab.MODEL_SPECS["regime_filtered"],lab._regime(first["candidates"])))))
+        result = self.replay(first)
+        self.assertEqual(set(result["entry_coverage"].values()),{"different_parent_buy"})
+        self.assertEqual(set(result["states"].values()),{"flat"})
 
     def test_incomplete_entry_or_unlinked_position_has_no_credit(self):
         _,records = self.cycles()

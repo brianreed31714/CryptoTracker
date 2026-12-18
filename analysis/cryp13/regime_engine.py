@@ -12,7 +12,7 @@ from uuid import uuid4
 from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
-from analysis.cryp13.pilot import identity
+from analysis.cryp13.pilot import identity, pilot_terms
 from analysis.cryp13.screen import pilot_rows
 
 
@@ -192,6 +192,23 @@ def simulate_fixture(record, settings, prior, *, freshness_ns, breadth_sample=No
         sys.modules.pop(spec.name, None)
 
 
+def _early_exits(arms, spec):
+    """Keep the requested values visible. Only control-equivalent exits are simulated."""
+    exits = {}
+    for key,row in arms.items():
+        change = row["definition"]["change"]
+        if not ({"stop_loss_pct","max_hold_minutes"} & change.keys()):
+            continue
+        terms = pilot_terms(row)
+        require(-terms["stop"]==spec.stop_pct and terms["hold"]==spec.max_hold_minutes)
+        label = ("capped_control_equivalent" if terms["capped_control_equivalent"]
+                 else "control_equivalent")
+        exits[key] = dict(requested=dict(change),stop_pct=spec.stop_pct,
+                          max_hold_minutes=spec.max_hold_minutes,label=label)
+    require(len(exits)==6)
+    return exits
+
+
 def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
     """Offline only. Follow a new Early entry, never a previously held position."""
     from analysis.cryp13.cycle_inputs import measures
@@ -200,26 +217,58 @@ def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
     entry = record["early_entry"]
     owner = "early_breakout"
     arms = {k:v for k,v in pilot_rows().items() if k.startswith((
-        "dec13.early_breakout.score_floor.","dec13.early_breakout.risk_on_only."))}
-    require(len(arms)==4)
+        "dec13.early_breakout.score_floor.","dec13.early_breakout.risk_on_only.",
+        "dec13.early_breakout.stop_loss_pct.","dec13.early_breakout.max_hold_minutes."))}
+    require(len(arms)==10)
     regime = checked_regime(lab,record)
     spec = lab.MODEL_SPECS[owner]
     require(spec.size_key=="EARLY" and spec.roundtrip_floor==99 and spec.threshold==62)
     require(spec.stop_pct==-4 and spec.max_hold_minutes==30)
-    allowed = {}
+    exits = _early_exits(arms,spec)
+    if prior is not None:
+        require(prior.get("exit_terms")==exits)
+    ranked = []
     for row,actual in zip(record["candidates"],record["scored"]):
         measures(actual["scores"],(owner,))
         require(actual["scores"][owner]==lab._model_score(row,spec,regime))
-        if entry is not None and entry["owner"]==owner and row["token_address"]==entry["mint"]:
-            allowed = dict.fromkeys(arms,entry["mint"])
+        ranked.append((row,actual["scores"][owner]))
+    ranked.sort(key=lambda pair:pair[1],reverse=True)
+    # Measure the participation constraint before applying it. A safety pass
+    # without a matching parent BUY is not an executable opportunity.
+    allowed, coverage = {}, {}
+    for key,arm in arms.items():
+        if prior and prior["models"][key].get("position"):
+            coverage[key] = "held_at_cycle_start"
+            continue
+        effective = _variant_spec(spec,arm["definition"]["change"])
+        for row,score in ranked:
+            safe,why = lab._model_safety_pass(owner,row,effective,regime,score)
+            if not safe or why or row["price_usd"]<=0:
+                continue
+            if entry is None:
+                coverage[key] = "no_parent_buy"
+            elif entry["owner"]!=owner or entry["mint"]!=row["token_address"]:
+                coverage[key] = "different_parent_buy"
+            else:
+                allowed[key] = entry["mint"]
+                coverage[key] = "parent_buy"
+            break
+        else:
+            coverage[key] = "no_signal"
     result = _cycle(_trial_lab(lab),record,settings,prior,freshness_ns,None,allowed,early=arms)
     _link_entries(lab,result,record,entry,owner)
     for key,model in result["models"].items():
         if model.get("position") and not (prior and prior["models"][key].get("position")):
             require("parent_link" in model["position"])
     result.update(source="synthetic_callbacks",states=_states(result),order_allowed=False,
+                  exit_terms=exits,entry_coverage=coverage,
                   paper_execution_eligible=False)
     return result
+
+
+def _variant_spec(base, change):
+    return replace(base,threshold=change.get("score_floor",base.threshold),
+                   requires_risk_on=base.requires_risk_on or change.get("risk_on_only",False))
 
 
 def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=None):
@@ -244,9 +293,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=Non
     base = lab.MODEL_SPECS[owner]
     breadth = breadth_window(record,regime,sample,prior) if sample is not None else None
     changes = {k:v["definition"]["change"] for k,v in arms.items()}
-    lab.MODEL_SPECS = {k:replace(base, threshold=v.get("score_floor",base.threshold),
-                                 requires_risk_on=base.requires_risk_on or v.get("risk_on_only",False))
-                       for k,v in changes.items()}
+    lab.MODEL_SPECS = {k:_variant_spec(base,v) for k,v in changes.items()}
     safety, close, flag = lab._model_safety_pass, lab._close_position, lab._bool_env
 
     def gate(name, row, spec, regime, score):
