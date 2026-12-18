@@ -200,6 +200,25 @@ def selection_record(trace,active,selected,cap,identity,ranks):
                                        len(active),selected,cap,identity,digest(active),profile,fresh]))
 
 
+def check_attempt(trace,proof):
+    """Bind the reported roster to this attempt, even without a loaded scanner."""
+    require(type(proof) is dict)
+    cap,identity = proof.get("cap"),proof.get("scanner_sha256")
+    require(type(cap) is int and cap>0)
+    require(type(identity) is str and re.fullmatch("[0-9a-f]{64}",identity))
+    active,selected = trace["active"],trace["selected"]
+    require(type(active) is int and active>=0 and len(selected)==min(active,cap))
+    check_profile(proof,active,len(selected))
+    check_discovery(trace,proof)
+    ledger = proof.get("active_sha256")
+    require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
+    if active==len(selected):
+        require(digest(selected)==ledger)
+    require(proof.get("attempt_sha256")==digest([
+        trace["session"],trace["attempt"],trace["started"],active,selected,
+        cap,identity,ledger,proof["profile"],trace["discovery"]]))
+
+
 def check_selection(trace,scanner,settings,candidates):
     from analysis.cryp13.producer_capture import snapshot
     _,cap,identity,_ = freeze_selection(scanner,settings)
@@ -207,18 +226,8 @@ def check_selection(trace,scanner,settings,candidates):
         from analysis.cryp13.scan_evidence import external_policy
         require(digest(trace["external"]["policy"]) == digest(external_policy(settings)))
     proof = trace["selection"]
-    require(type(proof["cap"]) is int and proof["cap"]==cap and proof["scanner_sha256"]==identity)
-    active,selected = trace["active"],trace["selected"]
-    require(type(active) is int and active>=0 and len(selected)==min(active,cap))
-    check_profile(proof,active,len(selected))
-    check_discovery(trace,proof)
-    ledger = proof["active_sha256"]
-    require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
-    if active==len(selected):
-        require(digest(selected)==ledger)
-    require(proof["attempt_sha256"]==digest([trace["session"],trace["attempt"],trace["started"],
-                                              active,selected,cap,identity,ledger,proof["profile"],
-                                              trace["discovery"]]))
+    check_attempt(trace,proof)
+    require(proof["cap"]==cap and proof["scanner_sha256"]==identity)
     require(trace["enriched_sha256"]==digest([snapshot(c) for c in candidates]))
 
 

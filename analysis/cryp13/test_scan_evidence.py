@@ -229,17 +229,56 @@ class Scans(unittest.TestCase):
                     inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
             outcome["expected_filter"] = valid
 
+    def test_scan_binds_retained_roster_to_original_attempt(self):
+        from copy import deepcopy
+        from analysis.cryp13.coverage_binding import selection_record, selection_profile
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        active = ["fresh", "retained-a", "retained-b"]
+        trace, rows = self.scan(active)
+        for outcome in trace["outcomes"]:
+            outcome["expected_filter"] = True
+        trace["discovery"] = discovery_roster(active[:1], ())
+        trace["dex_feeds"] = [[key, int(i == 0)] for i, key in enumerate(DEX_FEEDS)]
+        trace["external"] = dict(whale="empty",gecko="refreshed",cache="a"*64,policy=external_policy({}))
+        ranks = [(1,1,3), (0,1,2), (0,1,1)]
+        trace["selection"] = selection_record(trace, active, active, 100, "b"*64, ranks)
+        self.assertTrue(inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)["complete"])
+        for change in ("drop", "replace", "cap", "attempt", "scanner", "active"):
+            with self.subTest(change=change):
+                bad, candidates = deepcopy((trace, rows))
+                proof = bad["selection"]
+                if change == "drop":
+                    bad["active"] -= 1
+                    bad["selected"].pop()
+                    bad["outcomes"].pop()
+                    candidates.pop()
+                    proof["ranks"].pop()
+                    proof["profile"] = selection_profile(ranks[:-1], 2)
+                elif change == "replace":
+                    bad["selected"][-1] = "substitute"
+                    bad["outcomes"][-1].update(address="substitute", mint="substitute")
+                    candidates[-1]["token_address"] = "substitute"
+                elif change == "cap":
+                    proof["cap"] = 2
+                elif change == "attempt":
+                    bad["attempt"] += 1
+                else:
+                    proof[change + "_sha256"] = "c"*64
+                with self.assertRaises(ValueError):
+                    inspect_scan(bad, candidates, time_ns(), 30_000_000_000, None)
+
     def test_external_cache_rejects_missing_evidence_and_skipped_attempts(self):
         from analysis.cryp13.coverage_binding import selection_record
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         trace,rows = self.scan(["accepted"])
         trace["outcomes"][0]["expected_filter"] = True
         trace["discovery"] = discovery_roster(trace["selected"], ())
-        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
-                                              100,"b"*64,[(1,1,1)])
         trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
 
         def read(prior=None):
+            # Each simulated attempt has its own selection record.
+            trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                                  100,"b"*64,[(1,1,1)])
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
 
         self.assertFalse(read()["roster_fresh"])
@@ -272,12 +311,12 @@ class Scans(unittest.TestCase):
         trace,rows = self.scan(["accepted"])
         trace["external"] = dict(whale="empty",gecko="refreshed",cache="d"*64,policy=external_policy({}))
         trace["outcomes"][0]["expected_filter"] = True
+        trace["attempt"] = 2
         from analysis.cryp13.coverage_binding import selection_record
         trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
         prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1)
-        trace["attempt"] = 2
         def read():
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
         self.assertFalse(read()["roster_fresh"])

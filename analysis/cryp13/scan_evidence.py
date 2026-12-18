@@ -241,10 +241,9 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         external = external_status(trace.get("external"),previous_source)
         selected_only["external"] = external
         discovery_ok = discovery_ok and external["complete"]
-        from analysis.cryp13.coverage_binding import check_profile, check_discovery
+        from analysis.cryp13.coverage_binding import check_attempt
         proof = trace["selection"]
-        check_profile(proof,trace["active"],len(selected))
-        check_discovery(trace,proof)
+        check_attempt(trace,proof)
         selected_only["discovery"] = dict(trace["discovery"])
         selected_only["selection"] = {k:proof[k] for k in (
             "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
