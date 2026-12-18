@@ -90,6 +90,25 @@ class Engine(unittest.TestCase):
         with patch.object(lab,"_clip",fn):
             self.assertRaises(ValueError,_trial_lab,lab)
 
+    def test_injected_control_fallback_stops_trial_before_lookup(self):
+        from unittest.mock import Mock
+        import regime_engine
+        first = self.cycle(1)
+        untouched = deepcopy(first)
+        callback = Mock(side_effect=AssertionError("fallback reached"))
+        original = regime_engine._cycle
+        def inject(lab,*args,**kwargs):
+            run = lab._run_paper_research
+            def changed(*a,**kw):
+                kw["price_lookup"] = callback
+                return run(*a,**kw)
+            lab._run_paper_research = changed
+            return original(lab,*args,**kwargs)
+        with patch.object(regime_engine,"_cycle",side_effect=inject):
+            self.assertRaises(ValueError,self.cycle,1,first,missing=True)
+        callback.assert_not_called()
+        self.assertEqual(first,untouched)
+
     def test_control_isolation(self):
         original = deepcopy(base.lab.MODEL_SPECS)
         key = "dec13.regime_filtered.score_floor.1"

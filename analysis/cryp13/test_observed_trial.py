@@ -162,7 +162,8 @@ class ObservedTrial(unittest.TestCase):
         return trace,rows
 
     def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
-                      restart=False,interrupt=False,resume=False,omit_trace=False,flat=False,scan_cases=None):
+                      restart=False,interrupt=False,resume=False,omit_trace=False,flat=False,scan_cases=None,
+                      fallback=None):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -259,6 +260,10 @@ class ObservedTrial(unittest.TestCase):
                                  selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
                                  requested=now,received=now,status="candidate",base_matches=True)])
                 rows = [dict(fixture.c,price_usd=price)]
+                if fallback is not None and sequence==3:
+                    rows[0]["token_address"] = "other"
+                    trace["selected"] = ["other"]
+                    trace["outcomes"][0].update(address="other",mint="other")
                 if scan_cases:
                     trace,rows = self.scanned_rows(code,session,sequence,scan_cases[sequence-1],rows[0],Clock)
                 if omit_trace and sequence==2:
@@ -269,7 +274,8 @@ class ObservedTrial(unittest.TestCase):
                         payload["fixture_trial"]["models"] = {}
                         db.execute("UPDATE cryp13_quote_coverage SET payload=?",(json.dumps(payload),))
                 invoke = configured_run(root,guarded,release["producer_sha256"],lab,scan_trace=trace)
-                outcome = invoke(rows,settings,strategy16_observer=self.observer,
+                options = {} if fallback is None else {"price_lookup":fallback}
+                outcome = invoke(rows,settings,strategy16_observer=self.observer,**options,
                                  integrity_lookup=integrity,exit_value_lookup=sell,
                                  data_quality={"helius_status":"AVAILABLE","flags":""})
                 self.assertEqual(self.phase(),(sequence,"complete"))
@@ -317,6 +323,32 @@ class ObservedTrial(unittest.TestCase):
                     self.assertEqual(model["position"]["entry_token_raw"],100)
                     self.assertEqual(model["position"]["roundtrip_pct"],99)
         self.assertTrue(any(t.get("sell_coverage")=="ambiguous" for t in reports[-1]["timings"]))
+
+    def test_missing_pilot_mint_never_uses_control_fallback(self):
+        # Extreme control gains exercise staged partials. The small fixture
+        # used to discover the CSV header does not normally hit that branch.
+        self.template = {k:list(v) for k,v in self.template.items()}
+        fields = self.template["paper_trades.csv"]
+        if "remaining_fraction" not in fields:
+            fields.append("remaining_fraction")
+        for price in (0.1,9.0):
+            control_mark = Mock(return_value={"price_usd":price})
+            observed_mark = Mock(return_value={"price_usd":price})
+            baseline,_ = self.paired_cycles(False,scan=True,fallback=control_mark)
+            observed,reports = self.paired_cycles(True,scan=True,fallback=observed_mark)
+            self.assertEqual(observed,baseline)
+            self.assertTrue(control_mark.called)
+            self.assertEqual(observed_mark.call_args_list,control_mark.call_args_list)
+            self.assertEqual(len(reports),3)
+            prior,after = [r["fixture_trial"] for r in reports[1:]]
+            self.assertEqual(list(prior["states"].values()).count("open"),6)
+            self.assertEqual(after["states"],prior["states"])
+            for name,model in prior["models"].items():
+                position = model["position"]
+                if position:
+                    self.assertEqual(position["token_address"],"fixture")
+                    self.assertEqual(after["models"][name]["position"],position)
+            self.assertFalse(any(row.get("action")=="SELL" for _,row in after["events"]))
 
     def test_distinct_parent_sale_linked_without_changing_controls(self):
         control,_ = self.paired_cycles(False,scan=True)

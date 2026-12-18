@@ -260,8 +260,17 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
             trade["parent_position_sha256"] = record["events"][index]["regime_position"]
             trade["parent_receipt_sha256"] = digest(record["events"][index])
 
+    # Only the private lab is rebound. An original-book indicative fallback
+    # must never be inherited by a pilot, even when its mint disappears.
+    current_price = lab._current_price
+    def candidate_only(position, candidates, price_lookup):
+        require(price_lookup is None)
+        return current_price(position,candidates,None)
+
+    lab._current_price = candidate_only
     manage = lab._manage_position
     def manage_pending(name, model, spec, candidates, price_lookup, exit_lookup, now):
+        require(price_lookup is None)
         p = model.get("position")
         if not p:
             return
@@ -271,7 +280,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
         p["expiry"] = expiry.isoformat()
         price, _ = lab._current_price(p,candidates,None)
         if not p.get("pending_reason") and (price > 0 or now < expiry):
-            return manage(name,model,spec,candidates,price_lookup,exit_lookup,now)
+            return manage(name,model,spec,candidates,None,exit_lookup,now)
         remember(p,"MAX_HOLD",now)
         try:
             value = exit_lookup(p)
@@ -288,7 +297,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None):
     lab._model_safety_pass = gate
     lab._close_position = settle
     lab._manage_position = manage_pending
-    result = lab._run_paper_research(rows,settings,data_quality=record["data_quality"],
+    result = lab._run_paper_research(rows,settings,price_lookup=None,data_quality=record["data_quality"],
         integrity_lookup=lambda row,size: observed("roundtrip",row["token_address"],Decimal(str(size))),
         exit_value_lookup=exit_lookup)
     require(set(result.get("models",{})) == set(terms))
