@@ -90,10 +90,12 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         receipts.append(digest(event))
 
     def save(data):
-        from analysis.cryp13.quote_coverage import append_coverage
-        append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
-                        inputs=initial,receipts=tuple(receipts),recheck=recheck,scan=scan)
+        from analysis.cryp13.quote_coverage import append_coverage, check_write_window
+        window = append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
+                                 inputs=initial,receipts=tuple(receipts),recheck=recheck,scan=scan)
         recheck()
+        # Revalidating the binding after RELEASE can consume the remaining time.
+        check_write_window(window)
         pilot_db.commit()
         status["state"] = "recorded"
 

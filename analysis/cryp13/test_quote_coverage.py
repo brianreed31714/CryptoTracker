@@ -4,10 +4,24 @@ from unittest.mock import patch
 
 import test_cycle_inputs as base
 from analysis.cryp13.producer_capture import observe
-from analysis.cryp13.quote_coverage import summarize
+from analysis.cryp13.quote_coverage import check_write_window, summarize
 
 S = 1_000_000_000
 KEY = "dec13.regime_filtered.score_floor.1"
+
+
+class WriteWindow(unittest.TestCase):
+    def test_deadline_is_inclusive_and_clock_cannot_rewind(self):
+        with patch("analysis.cryp13.quote_coverage.time_ns",
+                   side_effect=[29*S,29*S-1,30*S,30*S+1]):
+            self.assertIsNone(check_write_window(None))
+            staged = check_write_window((S,30*S))
+            self.assertEqual(staged,(29*S,30*S))
+            with self.assertRaises(ValueError):
+                check_write_window(staged)
+            self.assertEqual(check_write_window(staged),(30*S,30*S))
+            with self.assertRaises(ValueError):
+                check_write_window(staged)
 
 
 class Coverage(unittest.TestCase):

@@ -214,8 +214,18 @@ def annotate_receipt_rosters(report):
                                grants_eligibility=False)
 
 
+def check_write_window(window):
+    """Track the last clock sample without extending the original deadline."""
+    if window is None:
+        return None
+    earliest,deadline = window
+    now = time_ns()
+    require(earliest <= now <= deadline)
+    return now,deadline
+
+
 def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck, scan="null"):
-    """Stage one row. Only the caller that reserved the writer can commit."""
+    """Stage one row and return the disposable trial's remaining commit window."""
     require(db.in_transaction)
     db.execute("SAVEPOINT coverage_insert")
     try:
@@ -256,9 +266,12 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         require(db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
                            (record["cycle"],)).fetchall() == [(payload,)])
         recheck()
+        window = None
         if "fixture_trial" in report:
-            require(0 <= time_ns()-report["scan"]["started"] <= ttl)
+            timing = report["scan"]
+            window = check_write_window((timing["checked_ns"],timing["started"]+ttl))
         db.execute("RELEASE coverage_insert")
+        return window
     except BaseException:
         if db.in_transaction:
             db.execute("ROLLBACK TO coverage_insert")

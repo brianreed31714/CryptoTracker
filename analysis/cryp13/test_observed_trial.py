@@ -305,6 +305,48 @@ class ObservedTrial(unittest.TestCase):
             self.assertFalse(directory.exists())
         return (calls,http.call_args_list,self.quote.call_args_list,outputs,study,files),reports
 
+    def test_late_trial_write_preserves_first_row_and_controls(self):
+        baseline,_ = self.paired_cycles(False,scan=True,attribute_exit=True)
+        connect = sqlite3.connect
+        for boundary in ("INSERT INTO cryp13_quote_coverage","RELEASE coverage_insert"):
+            with self.subTest(boundary=boundary):
+                commits = []
+                delayed = []
+                rollbacks = []
+
+                class DelayedWriter(sqlite3.Connection):
+                    def execute(self,sql,*args):
+                        result = super().execute(sql,*args)
+                        if len(commits)==1 and not delayed and sql.startswith(boundary):
+                            delayed.append(True)
+                        if sql=="ROLLBACK TO coverage_insert":
+                            rollbacks.append(sql)
+                        return result
+
+                    def commit(self):
+                        if self.in_transaction:
+                            commits.append(True)
+                        return super().commit()
+
+                def open_db(path,*args,**kwargs):
+                    if "regime.sqlite3" in str(path):
+                        kwargs["factory"] = DelayedWriter
+                    return connect(path,*args,**kwargs)
+
+                def clock():
+                    return time_ns() + (31_000_000_000 if delayed else 0)
+
+                with patch("analysis.cryp13.quote_coverage.time_ns",clock), \
+                        patch.object(sqlite3,"connect",open_db):
+                    effects,reports = self.paired_cycles(True,scan=True,attribute_exit=True)
+                self.assertTrue(delayed)
+                self.assertEqual(bool(rollbacks),boundary.startswith("INSERT"))
+                self.assertEqual(effects,baseline)
+                self.assertEqual(len(commits),1)
+                self.assertEqual([r["scan"]["attempt"] for r in reports],[1])
+                self.assertFalse(reports[0]["paper_execution_eligible"])
+                self.assertFalse(reports[0]["order_allowed"])
+
     def test_guarded_seven_books_reuse_actual_quote_helpers(self):
         control,_ = self.paired_cycles(False,scan=True)
         observed,reports = self.paired_cycles(True,scan=True)
