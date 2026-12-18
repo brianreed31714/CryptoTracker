@@ -113,7 +113,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             pilot_db.rollback()
 
 
-def configured_run(root, run, producer, lab, *, scan_trace=None):
+def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
     """Opt in only with a matching release and a pre-provisioned private ledger."""
     from pathlib import Path
     import sqlite3
@@ -138,6 +138,9 @@ def configured_run(root, run, producer, lab, *, scan_trace=None):
             return run(candidates, settings, **kwargs)
 
         def validate():
+            import market_scanner_2
+            if scanner is not None or (scan_trace is not None and run is lab.run_paper_research):
+                require(scanner is market_scanner_2)
             if (files != (_file_id(path),_file_id(manifest)) or
                     json.loads(manifest.read_text(encoding="utf-8")) != expected or
                     settings.get("LIVE_TRADING") is not False or

@@ -91,6 +91,60 @@ class Hook(unittest.TestCase):
                 self.assertFalse(path.exists())
                 self.assertEqual(run.call_count,6)
 
+    def test_matching_scanner_and_mid_cycle_drift(self):
+        import market_scanner_2 as scanner
+        from time import time_ns
+        from analysis.cryp13.paper_hook import configured_run
+        lab = base.lab
+        producer = "a"*64
+        settings = dict(LIVE_TRADING=False,NORMAL_TRADE_SIZE_USDC=1,MAX_ACTIVE_SCAN_TOKENS=100)
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            for attr in ("DATA_DIR","STATE_FILE","OBS_FILE","DECISION_FILE","TRADE_FILE",
+                         "SHADOW_TRADE_FILE","EQUITY_FILE","SUMMARY_DIR"):
+                stack.enter_context(patch.object(lab,attr,Path(tmp)/getattr(lab,attr).name))
+            folder = Path(tmp)/"data"/"cryp13"
+            folder.mkdir(parents=True)
+            expected = coverage_manifest(producer,lab,settings)
+            (folder/"activation.json").write_text(json.dumps(expected))
+            ledger = folder/"regime.sqlite3"
+            with closing(sqlite3.connect(ledger)) as db:
+                db.execute("PRAGMA application_id=0x43523133")
+
+            session = time_ns()
+            for attempt in (1,2,3):
+                f = base.Inputs()
+                f.setUp()
+                now = time_ns()
+                trace = dict(session=session,attempt=attempt,started=now,active=1,
+                             selected=["fixture"],scan_returned=now,enriched=now,
+                             outcomes=[dict(address="fixture",mint="fixture",requested=now,
+                                            received=now,status="candidate")])
+                bound = configured_run(tmp,lab.run_paper_research,producer,lab,
+                                       scan_trace=trace,scanner=scanner)
+                def observe(**kwargs):
+                    if attempt==2:
+                        settings["MAX_ACTIVE_SCAN_TOKENS"] = 99
+                    return {}
+                observer = Mock(side_effect=observe)
+                result = bound([f.c],settings,strategy16_observer=observer,
+                               integrity_lookup=lambda *_:next(iter(f.cache.values())))
+                observer.assert_called_once()
+                self.assertEqual(set(result["models"]),set(lab.MODEL_SPECS))
+                if attempt==2:
+                    self.assertEqual(settings["MAX_ACTIVE_SCAN_TOKENS"],99)
+                    settings["MAX_ACTIVE_SCAN_TOKENS"] = 100
+                with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                    records = [json.loads(row[0]) for row in db.execute(
+                        "SELECT payload FROM cryp13_quote_coverage ORDER BY rowid")]
+                self.assertEqual([r["scan"]["attempt"] for r in records],
+                                 [1] if attempt<3 else [1,3])
+                for record in records:
+                    self.assertEqual(record["binding"],dict(expected,caller=dict(kind="paper_lab")))
+                    self.assertEqual(record["scan"]["consecutive_rosters"],1)
+                    self.assertFalse(record["paper_execution_eligible"])
+                    self.assertFalse(record["order_allowed"])
+                    self.assertNotIn("fixture_trial",record)
+
     def test_binding_drift_never_replays_or_suppresses_controls(self):
         from analysis.cryp13.paper_hook import configured_run
         from analysis.cryp13.regime_inputs import ARMS
@@ -120,6 +174,21 @@ class Hook(unittest.TestCase):
             controls_only(dict(settings,NORMAL_TRADE_SIZE_USDC=2))
             controls_only(dict(settings,EXEC_ROUNDTRIP_SAMPLES=1))
             controls_only(dict(settings,EXECUTION_INTEGRITY_ENABLED=0))
+            import market_scanner_2 as scanner
+            original = bound
+            for supplied in (None,object()):
+                bound = configured_run(tmp,lab.run_paper_research,producer,lab,
+                                       scan_trace={},scanner=supplied)
+                controls_only()
+            bound = original
+            for key in ("MAX_ACTIVE_SCAN_TOKENS","SCAN_INTERVAL_SECONDS","PERSISTENT_WATCH_HOURS",
+                        "UNIVERSE_RETENTION_HOURS","GECKO_DISCOVERY_ENABLED","WHALE_DISCOVERY_ENABLED"):
+                controls_only(dict(settings,**{key:1}))
+            for key in ("MIN_LIQUIDITY","MAX_TOKENS_PER_RUN","REQUEST_DELAY","DEXSCREENER_BASE"):
+                with patch.object(scanner,key,"different"):
+                    controls_only()
+            with patch.object(scanner,"choose_best_pair",lambda rows:rows[0]):
+                controls_only()
             with patch.dict(os.environ,PAPER_EXIT_CONFIRMATIONS="changed"):
                 controls_only()
             with patch.object(lab,"_model_score",lambda *_:0):

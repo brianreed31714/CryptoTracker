@@ -80,7 +80,7 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
-+                                               paper_lab, scan_trace=scan_trace)
++                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
 @@ -9003,6 +9023,12 @@
