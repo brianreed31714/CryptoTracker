@@ -12,9 +12,11 @@ class Engine(unittest.TestCase):
         self.f = base.Inputs()
         self.f.setUp()
 
-    def cycle(self,price,prior=None,sell=False,ttl=60000000000):
+    def cycle(self,price,prior=None,sell=False,ttl=60000000000,missing=False,raw=100):
         out = []
         row = dict(self.f.c,price_usd=price)
+        if missing:
+            row['token_address'] = 'other'
         def run(rows,settings,**kw):
             lab = base.lab
             row["paper_model_scores"] = {n:lab._model_score(row,s,lab._regime(rows))
@@ -22,7 +24,7 @@ class Engine(unittest.TestCase):
             if prior is None:
                 kw["integrity_lookup"](row,1)
             if sell:
-                kw["exit_value_lookup"](dict(row,entry_token_raw=100))
+                kw["exit_value_lookup"](dict(self.f.c,entry_token_raw=raw))
         observe(run,[row],{},sink=out.append,integrity_lookup=lambda *_:next(iter(self.f.cache.values())),
                 exit_value_lookup=lambda _:0.93)
         self.record = json.loads(out[0])
@@ -65,3 +67,29 @@ class Engine(unittest.TestCase):
                                 for v in second["models"].values()))
         finally:
             db.close()
+
+    def test_absent_mint_expiry(self):
+        from datetime import datetime, timedelta
+        key = "dec13.regime_filtered.score_floor.1"
+        first = self.cycle(1)
+        hold = self.cycle(1,first,missing=True)
+        pos = hold["models"][key]["position"]
+        self.assertNotIn("pending_reason",pos)
+        pos["entry_time"] = (datetime.now()-timedelta(minutes=46)).isoformat()
+        due = self.cycle(1,hold,missing=True)
+        pending = due["models"][key]["position"]
+        self.assertEqual(pending["pending_reason"],"MAX_HOLD")
+        self.assertLess(pending["expiry"],pending["pending_since"])
+        wrong = self.cycle(1,due,True,missing=True,raw=101)
+        self.assertEqual(wrong["models"][key]["completed"],0)
+        self.assertEqual(wrong["models"][key]["position"]["pending_since"],pending["pending_since"])
+        final = self.cycle(1,wrong,True,missing=True)
+        self.assertEqual(final["models"][key]["completed"],1)
+        self.assertAlmostEqual(final["models"][key]["realized_pnl"],-0.07)
+        json.dumps(final,allow_nan=False)
+        sales = [e for _,e in final["events"] if e.get("model")==key and e.get("action")=="SELL"]
+        self.assertEqual(len(sales),1)
+        self.assertEqual(sales[0]["pending_since"],pending["pending_since"])
+        self.assertEqual(sales[0]["reason"],"MAX_HOLD")
+        for field in ("exit_price","raw_return_pct","estimated_cost_pct"):
+            self.assertIsNone(sales[0][field])

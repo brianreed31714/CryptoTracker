@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from decimal import Decimal
+from datetime import datetime, timedelta
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
@@ -74,26 +75,46 @@ def _cycle(lab, record, settings, prior, ttl):
         return next(e["result"] for e in record["events"] if e["cycle"] == record["cycle"]
                     and e["kind"] == kind and e["mint"] == mint and Decimal(str(e[field])) == size)
 
+    def remember(position, reason, now):
+        position.setdefault("pending_reason",reason)
+        position.setdefault("pending_since",now.isoformat())
+        position["last_exit_attempt"] = now.isoformat()
+
     def settle(name, model, position, price, reason, now, **kw):
         if kw["exit_quote_status"] != "EXECUTABLE_JUPITER":
-            position.setdefault("pending_reason",reason)
+            remember(position,reason,now)
             return
-        close(name,model,position,price,position.get("pending_reason",reason),now,**kw)
+        require(position["size_usdc"] > 0 and kw["exit_value_usdc"] > 0)
+        # The parent computes realized P&L from the sized sell alone. Missing
+        # mark-derived fields must stay unavailable in the pilot ledger.
+        close(name,model,position,float("nan") if price is None else price,
+              position.get("pending_reason",reason),now,**kw)
+        file, trade = events[-1]
+        require(file == lab.TRADE_FILE.name and trade["action"] == "SELL" and trade["model"] == name)
+        if price is None:
+            trade.update(exit_price=None,raw_return_pct=None,estimated_cost_pct=None)
+        trade["pending_since"] = position.get("pending_since")
+        trade["expiry"] = position.get("expiry")
 
     manage = lab._manage_position
     def manage_pending(name, model, spec, candidates, price_lookup, exit_lookup, now):
         p = model.get("position")
-        if p and p.get("pending_reason"):
-            price, _ = lab._current_price(p,candidates,None)
-            if price > 0:
-                try:
-                    value = exit_lookup(p)
-                except (ValueError,KeyError,TypeError,ArithmeticError):
-                    return
-                settle(name,model,p,price,p["pending_reason"],now,
-                       exit_value_usdc=value,exit_quote_status="EXECUTABLE_JUPITER")
+        if not p:
             return
-        manage(name,model,spec,candidates,price_lookup,exit_lookup,now)
+        entered = datetime.fromisoformat(p["entry_time"])
+        require(now >= entered)
+        expiry = entered + timedelta(minutes=spec.max_hold_minutes)
+        p["expiry"] = expiry.isoformat()
+        price, _ = lab._current_price(p,candidates,None)
+        if not p.get("pending_reason") and (price > 0 or now < expiry):
+            return manage(name,model,spec,candidates,price_lookup,exit_lookup,now)
+        remember(p,"MAX_HOLD",now)
+        try:
+            value = exit_lookup(p)
+        except (ValueError,KeyError,TypeError,ArithmeticError):
+            return
+        settle(name,model,p,price if price > 0 else None,p["pending_reason"],now,
+               exit_value_usdc=value,exit_quote_status="EXECUTABLE_JUPITER")
 
     lab._load_state = lambda equity: state
     lab._save_state = lambda state: None
