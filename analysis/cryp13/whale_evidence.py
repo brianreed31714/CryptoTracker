@@ -29,6 +29,44 @@ def input_digest(feed, row, regime, rankings):
     return digest([feed, row["token_address"], values, regime if feed=="market" else None])
 
 
+def _rank_pair(items, rankings, exchanges, expected):
+    """Verify both original default-profile pages, in producer request order.
+
+    The producer may return its entire old map after either request fails.
+    A merged match or an empty page alone cannot prove both reads succeeded.
+    """
+    try:
+        require(type(exchanges) is list and len(exchanges)==2)
+        receipts = [items[k] for k in RANKS]
+        require(expected.get("rank_pair")==digest([expected["config"],receipts,exchanges]))
+        for name,item,exchange in zip(RANKS,receipts,exchanges):
+            require(type(exchange) is dict and set(exchange)=={
+                "request","method","url","chain","params","status","body"})
+            require(exchange["request"]==item["request"] and exchange["method"]=="GET")
+            require(exchange["url"]=="https://public-api.birdeye.so/smart-money/v1/token/list")
+            require(exchange["chain"]=="solana" and item["queried_ns"]<=item["observed_ns"])
+            require(type(exchange["status"]) is int and exchange["status"]==200)
+            params = dict(interval="1d",trader_style="trenchers",sort_by=name,
+                          sort_type="desc",offset=0,limit=20)
+            require(digest(exchange["params"])==digest(params))
+            body = exchange["body"]
+            require(type(body) is dict and body.get("success") is True)
+            require(not body.get("errors") and not body.get("error"))
+            page = body["data"]
+            require(type(page) is list and len(page)<=20 and digest(page)==digest(rankings[name]))
+            previous = None
+            for entry in page:
+                value = entry[name]
+                require(type(value) in (int,float))
+                if name=="smart_traders_no":
+                    require(type(value) is int and value>=0)
+                require(previous is None or previous>=value)
+                previous = value
+        return True
+    except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
+        return False
+
+
 def _social_response(item, row, exchange, expected):
     """Require a separately pinned cache miss, never infer it from status OK.
 
@@ -118,9 +156,9 @@ def _current_campaigns(activity, times, observed, cutoff):
     return seen==set(times)
 
 
-def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exchange):
+def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exchange, rank_exchanges):
     require(type(now_ns) is int and type(ttl_ns) is int and 0 < ttl_ns <= LIMIT_NS)
-    require(set(expected)-{"social_exchange"}=={"cycle","mint","config","sources","evidence"})
+    require(set(expected)-{"social_exchange","rank_pair"}=={"cycle","mint","config","sources","evidence"})
     require(set(expected["sources"])==set(FEEDS))
     for pin in (expected["config"],expected["evidence"],*expected["sources"].values()):
         require(type(pin) is str and fullmatch("[0-9a-f]{64}",pin))
@@ -168,18 +206,21 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings, social_exc
             continue
         usable.add(name)
     require("market" in usable)
+    if set(RANKS)<=usable and not _rank_pair(receipts,rankings,rank_exchanges,expected):
+        usable.difference_update(RANKS)
     return usable
 
 
 def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, ttl_ns,
-                   social_exchange=None):
+                   social_exchange=None, rank_exchanges=None):
     """Check a pinned synthetic cycle. Pins cannot establish production custody.
 
     Invalid identity, timing order or digest invalidates the complete fixture.
     Absent, cached or expired optional feeds withhold only dependent variants.
     """
     try:
-        usable = _check(evidence,expected,now_ns,ttl_ns,row,regime,rankings,social_exchange)
+        usable = _check(evidence,expected,now_ns,ttl_ns,row,regime,rankings,
+                        social_exchange,rank_exchanges)
     except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError):
         raise ValueError("Unverified Whale input fixture") from None
     candidate = row.copy()

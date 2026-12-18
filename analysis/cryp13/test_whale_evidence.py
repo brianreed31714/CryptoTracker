@@ -5,13 +5,15 @@ from unittest import TestCase
 
 import test_cycle_inputs as base
 from analysis.cryp13.fixture_evidence import digest
-from analysis.cryp13.whale_evidence import FEEDS, LIMIT_NS, input_digest, screen_fixture
+from analysis.cryp13.whale_evidence import FEEDS, LIMIT_NS, RANKS, input_digest, screen_fixture
 
 
 class WhaleReceipts(TestCase):
     @classmethod
     def setUpClass(cls):
         from test_scan_evidence import compile_scan
+        cls.rank_source = compile_scan(original=True,functions=(
+            "load_birdeye_smart_money","candidate_birdeye_smart_score","safe_number"))
         cls.social_source = compile_scan(original=True,functions=(
             "token_social_signal","safe_number","_parse_utc","_normalize_post_text"))
 
@@ -24,6 +26,7 @@ class WhaleReceipts(TestCase):
         self.row["ai_confirmation_detail"]["summary"] = "private-text"
         self.regime = base.lab._regime([self.row])
         self.rankings = dict(smart_traders_no=[],net_flow=[self.row["birdeye_smart_detail"].copy()])
+        self.rankings["net_flow"][0]["trader_style"] = "trenchers"
         self.now = 100_000_000_000
         pins = {name:digest(["fixture",name]) for name in FEEDS}
         self.expected = dict(cycle="cycle-a",mint="fixture",config=digest("settings"),sources=pins)
@@ -36,6 +39,12 @@ class WhaleReceipts(TestCase):
                 request="private-text-"+str(i),cached=False,queried_ns=stamp,observed_ns=stamp,
                 received_ns=stamp+1,inputs=input_digest(name,self.row,self.regime,self.rankings))
         self.items["campaigns"]["signal_times"] = {"sample":"1970-01-01T00:01:29Z"}
+        self.rank_cache = {}
+        score,detail = self.load_ranks()
+        self.row.update(birdeye_smart_bonus=score,birdeye_smart_detail=detail)
+        for key in RANKS:
+            self.items[key]["inputs"] = input_digest(key,self.row,self.regime,self.rankings)
+        self.pin_ranks()
         self.render_social({"meta":{"result_count":0}})
         self.expected["evidence"] = digest(self.evidence)
 
@@ -44,11 +53,89 @@ class WhaleReceipts(TestCase):
         if repin:
             pins["evidence"] = digest(self.evidence)
         result = screen_fixture(base.lab,self.row,self.regime,self.rankings,self.evidence,pins,
-                                now_ns=self.now+delay,ttl_ns=ttl,social_exchange=self.exchange)
+                                now_ns=self.now+delay,ttl_ns=ttl,social_exchange=self.exchange,
+                                rank_exchanges=self.rank_exchanges)
         for flag in ("order_allowed","paper_execution_eligible","producer_authenticated","freshness_verified"):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
+
+    def load_ranks(self,*,fail=None):
+        from types import SimpleNamespace
+        self.rank_exchanges = []
+        def get(url,*,headers,params,timeout):
+            key = params["sort_by"]
+            status = 503 if key==fail else 200
+            body = dict(success=status==200,data=deepcopy(self.rankings[key]))
+            self.rank_exchanges.append(dict(request=self.items[key]["request"],method="GET",
+                url=url,chain=headers["x-chain"],params=params,status=status,body=deepcopy(body)))
+            return SimpleNamespace(ok=status==200,status_code=status,json=lambda:body,text="fixture")
+        env = dict(os=SimpleNamespace(getenv=lambda key:"fixture" if key=="BIRDEYE_API_KEY" else None),
+                   requests=SimpleNamespace(get=get),time=SimpleNamespace(time=lambda:96),
+                   _BIRDEYE_SMART_CACHE=self.rank_cache,_warn_api_once=lambda *args:None)
+        exec(self.rank_source,env)
+        merged = env["load_birdeye_smart_money"]({"BIRDEYE_SMART_MONEY_REFRESH_SECONDS":30})
+        self.pin_ranks()
+        return env["candidate_birdeye_smart_score"](self.row,merged,{})
+
+    def pin_ranks(self):
+        self.expected["rank_pair"] = digest([
+            self.expected["config"],[self.items[k] for k in RANKS],self.rank_exchanges])
+
+    def test_rank_cache_and_failed_refresh_return_identical_scores(self):
+        self.assertEqual(self.screen(),8)
+        original = self.row["birdeye_smart_bonus"],self.row["birdeye_smart_detail"]
+        self.assertEqual(self.load_ranks(),original)
+        self.assertEqual(self.rank_exchanges,[])
+        self.assertEqual(self.screen(),1)
+        self.rank_cache["fetched_at"] = 0
+        for n,key in enumerate(RANKS,1):
+            self.assertEqual(self.load_ranks(fail=key),original)
+            self.assertEqual(len(self.rank_exchanges),n)
+            self.assertEqual(self.screen(),1)
+
+    def test_rank_pages_bound_to_query_and_receipt(self):
+        saved = deepcopy(self.rank_exchanges)
+        self.rank_exchanges.reverse()
+        self.pin_ranks()
+        self.assertEqual(self.screen(),1)
+        for field,value in (("chain","wrong"),("request","previous"),("status",201),
+                            ("method","POST"),("url","other")):
+            self.rank_exchanges = deepcopy(saved)
+            self.rank_exchanges[1][field] = value
+            self.pin_ranks()
+            self.assertEqual(self.screen(),1)
+        for key,value in (("limit",19),("offset",False),("sort_by","net_flow"),("sort_type","asc"),
+                          ("interval","1h"),("trader_style","other")):
+            self.rank_exchanges = deepcopy(saved)
+            self.rank_exchanges[0]["params"][key] = value
+            self.pin_ranks()
+            self.assertEqual(self.screen(),1)
+        self.rank_exchanges = saved
+        self.items[RANKS[1]]["observed_ns"] -= 1
+        self.pin_ranks()
+        self.assertEqual(self.screen(repin=True),1)
+
+    def test_rank_fallback_and_body_substitution(self):
+        old = self.rank_exchanges[0]["body"]
+        self.rank_exchanges[0]["body"] = dict(old,extra="private-text")
+        self.assertEqual(self.screen(),1)
+        for body in ({},{"data":[]},dict(old,success=False),dict(old,error="private-text"),
+                     dict(old,data=self.rankings[RANKS[1]])):
+            self.rank_exchanges[0]["body"] = body
+            self.pin_ranks()
+            self.assertEqual(self.screen(),1)
+
+    def test_rank_boundary_and_order(self):
+        key = RANKS[0]
+        page = [dict(token="asset-"+str(i),smart_traders_no=20-i) for i in range(20)]
+        for rows,remaining in ((page,8),(page[::-1],1),(page+[dict(token="extra",smart_traders_no=0)],1),
+                               ([dict(token="missing")],1),([dict(token="bad",smart_traders_no=True)],1)):
+            self.rankings[key] = rows
+            self.rank_exchanges[0]["body"]["data"] = deepcopy(rows)
+            self.items[key]["inputs"] = input_digest(key,self.row,self.regime,self.rankings)
+            self.pin_ranks()
+            self.assertEqual(self.screen(repin=True),remaining)
 
     def pin_social(self):
         self.expected["social_exchange"] = digest([
