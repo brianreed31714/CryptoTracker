@@ -63,3 +63,25 @@ class Grouped(unittest.TestCase):
         self.assertEqual((item["groups"],item["passed"]),(3,61))
         self.assertRaises(ValueError,compare_frozen,order,old,groups[:-1])
         self.assertRaises(ValueError,compare_frozen,order,old,groups[::-1])
+
+    def test_roster_wide_pool_and_quote_ambiguity_on_either_side(self):
+        keys = [str(i) for i in range(31)]
+        pairs = [pool(k,"p"+k,30000) for k in keys]
+        for change in (dict(quoteToken={"address":"0"}),dict(pairAddress="p0")):
+            for side in ("individual","grouped"):
+                with self.subTest(change=change,side=side):
+                    individual = {k:[p] for k,p in zip(keys,pairs)}
+                    grouped = [pairs[:30],pairs[30:]]
+                    last = individual["30"] if side=="individual" else grouped[1]
+                    last[0] = dict(last[0],**change)
+                    self.assertRaises(ValueError,compare_frozen,keys,individual,grouped)
+
+    def test_incomplete_captures_are_distinct_and_never_comparable(self):
+        def blocked(reason,old,groups):
+            self.assertRaisesRegex(ValueError,reason,compare_frozen,["a","b"],old,groups)
+        blocked("missing individual",{"a":self.individual["a"]},[self.rows])
+        blocked("missing grouped",self.individual,[])
+        blocked("absent from nonempty",self.individual,[self.rows[::2]])
+        for response,reason in ((None,"failed request"),([],"empty response")):
+            blocked(reason,dict(self.individual,b=response),[self.rows])
+            blocked(reason,self.individual,[response])

@@ -37,7 +37,7 @@ class Scans(unittest.TestCase):
             scan, = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="scan_candidates"]
             cls.code = compile(ast.Module(body=[scan],type_ignores=[]),PRODUCER,"exec")
 
-    def scan(self,addresses,limit=100):
+    def scan(self,addresses,limit=100,clock=time_ns):
         def pairs(key):
             if key=="bad":
                 raise TimeoutError
@@ -52,9 +52,9 @@ class Scans(unittest.TestCase):
                    scanner_max_tokens=lambda:limit,scanner_safe_number=lambda x:float(x or 0),
                    calculate_cross_scan=lambda *_:{"score_delta":5},classify_state=lambda _:"SURGING",
                    scanner_request_delay=lambda:0,append_auto_snapshot=Mock(),
-                   time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
+                   time=SimpleNamespace(time_ns=clock,sleep=Mock()))
         exec(self.code,env)
-        trace = dict(session=1,attempt=1,started=time_ns())
+        trace = dict(session=1,attempt=1,started=clock())
         rows = env["scan_candidates"](dict(UNIVERSE_RETENTION_HOURS=1,PERSISTENT_WATCH_HOURS=1),trace)
         self.assertEqual([c.args[0] for c in get.call_args_list],addresses[:limit])
         return trace,rows
@@ -72,13 +72,28 @@ class Scans(unittest.TestCase):
         trace["outcomes"][0]["mint"] = "other"
         self.assertRaises(ValueError,inspect_scan,trace,rows,time_ns(),30_000_000_000,None)
 
+    def test_request_time_is_separate_from_enrichment(self):
+        ticks = iter([1, 5,7, 10,13, 14,25, 26,31, 34])
+        trace,rows = self.scan(["accepted","excluded","bad","empty"],clock=lambda:next(ticks))
+        trace["enriched"] = 49
+        report = inspect_scan(trace,rows,70,100,None,lab_start=52)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["timing"],dict(before_requests_ns=4,
+            requests_ns=dict(candidate=2,filtered=3,error=11,no_pair=5),
+            other_scan_ns=8,enrichment_ns=15,setup_ns=3,lab_to_check_ns=18))
+        for key,value in (("scan_returned",30),("enriched",33),("enriched",53)):
+            self.assertRaises(ValueError,inspect_scan,dict(trace,**{key:value}),rows,70,100,None,52)
+        error = trace["outcomes"][2]
+        self.assertEqual(error.pop("failed"),25)
+        self.assertRaises(ValueError,inspect_scan,trace,rows,70,100,None,52)
+
     def test_persisted_scan_resets_on_skips_and_restart(self):
         with closing(sqlite3.connect(":memory:")) as db:
             def control(rows,settings,**kw):
                 return "unchanged"
             for session,attempt,expected in ((1,1,1),(1,2,2),(1,4,1),(2,1,1)):
                 trace,rows = self.scan(["accepted"])
-                trace.update(session=session,attempt=attempt)
+                trace.update(session=session,attempt=attempt,enriched=time_ns())
                 result = run_cycle(control,rows,{},lab=base.lab,pilot_db=db,
                                    freshness_ns=30_000_000_000,scan_trace=trace)
                 self.assertEqual(result,"unchanged")
@@ -86,5 +101,8 @@ class Scans(unittest.TestCase):
                 report = json.loads(item[0])
                 self.assertEqual(report["scan"]["consecutive_rosters"],expected)
                 self.assertEqual(report["scan"]["attempt"],attempt)
+                timing = report["scan"]["timing"]
+                self.assertGreaterEqual(timing["enrichment_ns"],0)
+                self.assertEqual(set(timing["requests_ns"]),{"candidate"})
                 self.assertFalse(report["paper_execution_eligible"])
                 self.assertNotIn("accepted",item[0])

@@ -38,34 +38,52 @@
 +                    outcome["status"] = "filtered"
                  continue
 
-@@ -4620,4 +4631,6 @@
+@@ -4620,6 +4631,10 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
 +                outcome.update(status="candidate", mint=actual_address)
 
          except Exception as exc:
-@@ -8242,4 +8255,5 @@
++            if scan_trace is not None and "received" not in outcome:
++                outcome["failed"] = time.time_ns()
+             print(
+                 f"  Scanner warning "
+@@ -4638,4 +4653,6 @@
+     )
+
++    if scan_trace is not None:
++        scan_trace["scan_returned"] = time.time_ns()
+     return candidates
+
+@@ -8242,4 +8259,5 @@
      signer,
      wallet_address,
 +    scan_trace=None,
  ):
      print()
-@@ -8408,5 +8422,5 @@
+@@ -8408,5 +8426,5 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
 +    candidates = scan_candidates(settings, scan_trace=scan_trace)
      candidates = apply_social_scores(candidates, settings)
      candidates = apply_whale_scores(candidates, settings)
-@@ -8480,5 +8494,5 @@
+@@ -8460,4 +8478,6 @@
+         for candidate in candidates:
+             candidate["research_entry_path"] = surge_entry_path(candidate, settings)
++        if scan_trace is not None:
++            scan_trace["enriched"] = time.time_ns()
+         try:
+             strategy16_observer = None
+@@ -8480,5 +8500,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -9003,6 +9017,12 @@
+@@ -9003,6 +9023,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -78,7 +96,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9032,6 @@
+@@ -9012,5 +9038,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,

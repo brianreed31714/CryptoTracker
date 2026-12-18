@@ -6,10 +6,13 @@ import market_scanner_2 as scanner
 from analysis.cryp13.fixture_evidence import digest, require
 
 
-def _buckets(addresses, rows):
-    require(type(rows) is list and rows)
+def _buckets(addresses, rows, roster, seen):
+    if rows is None:
+        raise ValueError("failed request")
+    require(type(rows) is list)
+    if not rows:
+        raise ValueError("empty response")
     buckets = {mint:[] for mint in addresses}
-    seen = set()
     for pair in rows:
         require(pair["chainId"]=="solana")
         pool = pair["pairAddress"]
@@ -18,11 +21,12 @@ def _buckets(addresses, rows):
         mint = pair["baseToken"]["address"]
         # A pool mentioning another requested token on the quote side
         # cannot be silently attributed to that token as a base observation.
-        require(mint in buckets and pair["quoteToken"]["address"] not in buckets)
+        require(mint in buckets and pair["quoteToken"]["address"] not in roster)
         usd = pair["liquidity"]["usd"]
         require(type(usd) in (int,float) and isfinite(usd) and usd>=0)
         buckets[mint].append(pair)
-    require(all(buckets.values()))
+    if not all(buckets.values()):
+        raise ValueError("mint absent from nonempty response")
     return buckets
 
 
@@ -44,18 +48,28 @@ def compare_frozen(addresses, individual, grouped):
 
     The individual inventory is essential. A response containing one pair
     per mint can still omit a higher-liquidity pool. No fallback requests.
+    Use [] for captured empty responses, None for explicit request failure.
+    Missing keys or groups mean missing captures. All three block comparison.
     """
     require(type(addresses) is list and 0<len(addresses)<=scanner.MAX_TOKENS_PER_RUN)
     require(all(type(m) is str and m.strip() for m in addresses))
-    require(len(addresses)==len(set(addresses)) and set(individual)==set(addresses))
+    roster = set(addresses)
+    require(len(addresses)==len(roster) and type(individual) is dict)
+    if roster-set(individual):
+        raise ValueError("missing individual capture")
+    require(set(individual)==roster)
     chunks = [addresses[i:i+30] for i in range(0,len(addresses),30)]
-    require(type(grouped) is list and len(chunks)==len(grouped))
+    require(type(grouped) is list)
+    if len(grouped)<len(chunks):
+        raise ValueError("missing grouped capture")
+    require(len(grouped)==len(chunks))
+    old_seen, new_seen = set(),set()
     reference, proposed = [],[]
     changed = 0
     for batch,rows in zip(chunks,grouped):
-        buckets = _buckets(batch,rows)
+        buckets = _buckets(batch,rows,roster,new_seen)
         for mint in batch:
-            original = _buckets([mint],individual[mint])[mint]
+            original = _buckets([mint],individual[mint],roster,old_seen)[mint]
             candidate = buckets[mint]
             changed += sorted(map(digest,original))!=sorted(map(digest,candidate))
             reference.append(_selected(original))

@@ -3,7 +3,7 @@ from collections import Counter
 from analysis.cryp13.fixture_evidence import digest, require
 
 
-def inspect_scan(trace, rows, checked_ns, ttl, prior):
+def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
     require(session <= start <= checked_ns and ttl <= 30_000_000_000)
@@ -16,6 +16,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior):
     if prior and prior["session"]==session:
         require(prior["attempt"] < attempt and prior["started"] < start)
     counts = Counter()
+    durations = Counter()
+    timed = 'scan_returned' in trace
     passed = []
     previous = start
     oldest = None
@@ -24,10 +26,15 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior):
         require(status in ("candidate","filtered","error","no_pair"))
         counts[status] += 1
         req = outcome["requested"]
-        received = outcome.get("received",req if status=="error" else None)
+        if "failed" in outcome:
+            require(status=="error" and "received" not in outcome)
+            received = outcome["failed"]
+        else:
+            received = outcome.get("received",req if not timed and status=="error" else None)
         require(type(req) is int and type(received) is int)
         require(previous <= req <= received <= checked_ns)
         previous = received
+        durations[status] += received-req
         if status=="candidate":
             require(outcome["address"]==outcome["mint"])
             passed.append(outcome["mint"])
@@ -40,7 +47,22 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior):
     usable = complete and age <= ttl and checked_ns-start <= ttl
     adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
     consecutive = (prior["consecutive_rosters"] if adjacent else 0)+1 if usable else 0
-    return dict(session=session,attempt=attempt,started=start,source="selected_watchlist",
+    timing = None
+    if timed:
+        returned = trace["scan_returned"]
+        require(type(returned) is int and previous <= returned <= checked_ns)
+        first = outcomes[0]["requested"] if outcomes else returned
+        timing = dict(before_requests_ns=first-start, requests_ns=dict(durations),
+                      other_scan_ns=returned-first-sum(durations.values()))
+        if "enriched" in trace:
+            enriched = trace["enriched"]
+            require(type(enriched) is int and type(lab_start) is int)
+            require(returned <= enriched <= lab_start <= checked_ns)
+            timing.update(enrichment_ns=enriched-returned, setup_ns=lab_start-enriched,
+                          lab_to_check_ns=checked_ns-lab_start)
+    else:
+        require("enriched" not in trace)
+    return dict(timing=timing,session=session,attempt=attempt,started=start,source="selected_watchlist",
                 selected=len(selected),capped=capped,counts=dict(counts),complete=complete,
                 oldest_candidate_age_ns=age,checked_ns=checked_ns,roster_fresh=usable,
                 consecutive_rosters=consecutive,trace_sha256=digest(trace),

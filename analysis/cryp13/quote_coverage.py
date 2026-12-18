@@ -175,7 +175,8 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             expected = (dict(binding,caller=dict(caller,sequence=caller["sequence"]-1))
                         if disposable else binding)
             previous = prior.get("scan") if prior.get("binding")==expected else None
-            report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous)
+            report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous,
+                                          lab_start=record["start_utc_ns"])
             if disposable:
                 from analysis.cryp13.regime_engine import stage_disposable
                 report["fixture_trial"] = stage_disposable(lab,record,json.loads(frozen),report,prior,ttl)
