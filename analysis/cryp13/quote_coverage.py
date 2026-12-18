@@ -176,6 +176,44 @@ def evidence_scope(binding, traced):
     return "unbound_diagnostic"
 
 
+def annotate_receipt_rosters(report):
+    """Retrospective scanner diagnostics only. Keep callback and final checks separate."""
+    require(report["evidence_scope"] == "scanner_coverage")
+    require(report["order_allowed"] is False and report["paper_execution_eligible"] is False)
+    scan = report["scan"]
+    start, lab_start = scan["started"], report["start_utc_ns"]
+    end, checked, ttl = report["end_utc_ns"], scan["checked_ns"], report["freshness_ns"]
+    require(all(type(x) is int for x in (start, lab_start, end, checked, ttl)))
+    require(0 < start <= lab_start <= end <= checked and 0 < ttl <= 30_000_000_000)
+    require(type(scan["complete"]) is bool and type(scan["capped"]) is int and scan["capped"] >= 0)
+    require(not scan["complete"] or scan["capped"] == 0)
+    # Only the enriched trace establishes scanner return before lab start.
+    timing = scan["timing"]
+    traced = timing is not None and "lab_to_check_ns" in timing
+    if traced:
+        require(type(timing["lab_to_check_ns"]) is int)
+        require(timing["lab_to_check_ns"] == checked - lab_start)
+    previous = lab_start
+    for item in report["timings"]:
+        if "at_receipt" not in item:
+            continue
+        point = item["at_receipt"]
+        at = point["checked_utc_ns"]
+        received = item["received_utc_ns"]
+        require(item["kind"] == "roundtrip" and type(at) is int and type(received) is int)
+        require(previous <= received <= at <= end)
+        previous = at
+        elapsed = at - start
+        status = ("incomplete" if not scan["complete"] else
+                  "unverified" if not traced else
+                  "stale" if elapsed > ttl else "within_bound")
+        # The raw callback match does not guarantee a complete, timely roster.
+        matched = status == "within_bound" and point["status"] == "matched"
+        point["roster"] = dict(status=status, elapsed_ns=elapsed, within_ttl=elapsed <= ttl,
+                               matched_arms=list(point["arms"]) if matched else [],
+                               grants_eligibility=False)
+
+
 def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck, scan="null"):
     """Stage one row. Only the caller that reserved the writer can commit."""
     require(db.in_transaction)
@@ -204,6 +242,8 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             previous = prior.get("scan") if prior.get("binding")==expected else None
             report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous,
                                           lab_start=record["start_utc_ns"])
+            if report["evidence_scope"] == "scanner_coverage":
+                annotate_receipt_rosters(report)
             if disposable:
                 from analysis.cryp13.regime_engine import stage_disposable
                 report["fixture_trial"] = stage_disposable(lab,record,json.loads(frozen),report,prior,ttl)
