@@ -303,3 +303,65 @@ def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, tt
                                 birdeye_rankings=rankings if set(RANKS)<=usable else None)
     result.update(producer_authenticated=False, withheld_feeds=sorted(set(FEEDS)-usable))
     return result
+
+
+def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
+    """Compare nominations across an ordered synthetic scan before any quotes.
+
+    A missing weighted observation could change the winner, even when another
+    candidate passes. Never replace it with the control or a lower-ranked mint.
+    The roster pin binds order but cannot prove discovery was exhaustive.
+    """
+    try:
+        require(type(packets) is list and packets and digest(packets)==roster_sha256)
+        regime = lab._regime([p["row"] for p in packets])
+        screens = []
+        mints = set()
+        shared = None
+        ranking_pin = None
+        requests = {}
+        for packet in packets:
+            require(set(packet)=={"row","rankings","evidence","expected","rank_exchanges",
+                                  "social_exchange","ai_exchange"})
+            bundle,pins = packet["evidence"],packet["expected"]
+            mint = packet["row"]["token_address"]
+            require(mint==mint.strip() and mint not in mints)
+            mints.add(mint)
+            cycle = digest([bundle["cycle"],bundle["started_ns"],bundle["decision_ns"],
+                            pins["sources"],pins["config"]])
+            if shared is None:
+                shared = cycle
+            require(cycle==shared)
+            for feed,item in bundle["receipts"].items():
+                # A shared ranking page can serve several mints. Per-mint
+                # social and AI requests cannot be reused across candidates.
+                binding = (feed,item["source"],item["queried_ns"],item["observed_ns"],
+                           item["received_ns"],item["cached"])
+                request = item["request"]
+                if request in requests:
+                    require(feed not in ("social","ai") and requests[request]==binding)
+                requests[request] = binding
+            result = screen_fixture(lab,regime=regime,now_ns=now_ns,ttl_ns=ttl_ns,**packet)
+            if not set(RANKS).intersection(result["withheld_feeds"]):
+                pin = digest(packet["rank_exchanges"])
+                if ranking_pin is None:
+                    ranking_pin = pin
+                require(pin==ranking_pin)
+            screens.append(result["decisions"])
+    except (KeyError,TypeError,ValueError,ArithmeticError,AttributeError,RecursionError):
+        raise ValueError("Unverified Whale roster") from None
+
+    decisions = {}
+    for arm,first in screens[0].items():
+        rows = [screen[arm] for screen in screens]
+        missing = sum(r["status"]=="UNAVAILABLE" for r in rows)
+        winner = None
+        if not missing:
+            # Stable descending order matches the parent loop's first safe row.
+            ranked = sorted(range(len(rows)),key=lambda i:rows[i]["score"],reverse=True)
+            winner = next((i for i in ranked if rows[i]["status"]=="SIGNAL"),None)
+        status = "UNAVAILABLE" if missing else "NO_SIGNAL" if winner is None else "NOMINATED"
+        decisions[arm] = dict(terms_sha256=first["terms_sha256"],status=status,
+                              unavailable=missing,candidate_index=winner)
+    return dict(decisions=decisions,candidate_count=len(packets),producer_authenticated=False,
+                freshness_verified=False,order_allowed=False,paper_execution_eligible=False)

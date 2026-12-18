@@ -5,7 +5,9 @@ from unittest import TestCase
 
 import test_cycle_inputs as base
 from analysis.cryp13.fixture_evidence import digest
-from analysis.cryp13.whale_evidence import FEEDS, LIMIT_NS, RANKS, input_digest, screen_fixture
+from analysis.cryp13.whale_evidence import (
+    FEEDS, LIMIT_NS, RANKS, input_digest, rank_fixtures, screen_fixture,
+)
 
 
 class WhaleReceipts(TestCase):
@@ -65,6 +67,160 @@ class WhaleReceipts(TestCase):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
+
+    def roster(self,*,scores=(108,84),confidence=(40,100),liquidity=(70000,70000)):
+        # Two candidates, one shared ranking response, independent mint reads.
+        mints = ("fixture-a","fixture-b")
+        rows = [dict(deepcopy(self.row),token_address=mint,quant_score_raw=score,
+                     momentum_score=score,liquidity=liq)
+                for mint,score,liq in zip(mints,scores,liquidity)]
+        self.regime = base.lab._regime(rows)
+        self.rankings["net_flow"] = [dict(self.rankings["net_flow"][0],token=m) for m in mints]
+        packets = []
+        for i,row in enumerate(rows):
+            self.row = row
+            mint = mints[i]
+            row["whale_activity"][0].update(token_mint=mint,campaign_id=mint)
+            self.items["campaigns"]["signal_times"] = {mint:"1970-01-01T00:01:29Z"}
+            self.expected["mint"] = self.evidence["mint"] = mint
+            for name,item in self.items.items():
+                item["mint"] = mint
+                if name in ("ai","social"):
+                    item["request"] = name+"-"+mint
+            self.rank_cache = {}
+            score,detail = self.load_ranks()
+            row.update(birdeye_smart_bonus=score,birdeye_smart_detail=detail)
+            self.render_social({"meta":{"result_count":0}})
+            self.render_ai(dict(self.review,confidence=confidence[i]))
+            for name,item in self.items.items():
+                item["inputs"] = input_digest(name,row,self.regime,self.rankings)
+            self.pin_ranks()
+            self.expected["evidence"] = digest(self.evidence)
+            packets.append(deepcopy(dict(row=row,rankings=self.rankings,evidence=self.evidence,
+                expected=self.expected,rank_exchanges=self.rank_exchanges,
+                social_exchange=self.exchange,ai_exchange=self.ai_exchange)))
+        return packets
+
+    def winners(self,packets,pin=None):
+        before = deepcopy(packets)
+        result = rank_fixtures(base.lab,packets,pin or digest(packets),now_ns=self.now,ttl_ns=LIMIT_NS)
+        self.assertEqual(before,packets)
+        self.assertEqual(result["candidate_count"],len(packets))
+        self.assertEqual(len(result["decisions"]),8)
+        for flag in ("order_allowed","paper_execution_eligible","producer_authenticated","freshness_verified"):
+            self.assertIs(result[flag],False)
+        encoded = json.dumps(result,allow_nan=False)
+        for value in ("fixture-a","fixture-b","private-text"):
+            self.assertNotIn(value,encoded)
+        return {k.split("whale_luna.")[1]:v for k,v in result["decisions"].items()}
+
+    def test_independent_winners_and_no_control_substitution(self):
+        packets = self.roster()
+        spec = base.lab.MODEL_SPECS["whale_luna"]
+        scores = [base.lab._model_score(p["row"],spec,self.regime) for p in packets]
+        # The control uses a balanced composite. Its winner differs from six
+        # variants that use the frozen quant feature directly.
+        self.assertAlmostEqual(scores[1]-scores[0],4.8)
+        for packet,score in zip(packets,scores):
+            self.assertTrue(base.lab._model_safety_pass(
+                "whale_luna",packet["row"],spec,self.regime,score)[0])
+        winners = self.winners(packets)
+        second = {"weights_pct.2","omit_and_renormalize.1"}
+        for name,decision in winners.items():
+            self.assertEqual(decision["status"],"NOMINATED")
+            self.assertEqual(decision["candidate_index"],int(name in second))
+        # Losing the second AI receipt can also invalidate the first candidate's win.
+        packets[1]["ai_exchange"] = None
+        for name,decision in self.winners(packets).items():
+            if name in ("weights_pct.3","omit_and_renormalize.3"):
+                self.assertEqual(decision["candidate_index"],0)
+            else:
+                self.assertEqual(decision["unavailable"],1)
+                self.assertEqual(decision["status"],"UNAVAILABLE")
+                self.assertIsNone(decision["candidate_index"])
+
+    def test_ties_preserve_observed_order_and_pin(self):
+        packets = self.roster(scores=(96,96),confidence=(90,90))
+        pin = digest(packets)
+        for order in (packets,packets[::-1]):
+            self.assertEqual({x["candidate_index"] for x in self.winners(order).values()},{0})
+        for altered in ([],packets[:1],packets[::-1]):
+            self.assertRaises(ValueError,self.winners,altered,pin)
+        self.assertRaises(ValueError,self.winners,[])
+        self.assertRaises(ValueError,self.winners,[packets[0]]*2)
+
+    def test_equal_weighted_totals_with_different_components(self):
+        # With whale=23 and social=0, these pairs have exactly equal
+        # normalized scores. Rounding the components used to favor row 2.
+        for name,quant,ai in (("weights_pct.1",(60,66),(71,46)),
+                              ("weights_pct.2",(78,60),(42,67)),
+                              ("weights_pct.4",(65,62),(41,51)),
+                              ("omit_and_renormalize.4",(67,60),(43,68))):
+            with self.subTest(name=name):
+                packets = self.roster(scores=quant,confidence=ai)
+                for order in (packets,packets[::-1]):
+                    self.assertEqual(self.winners(order)[name]["candidate_index"],0)
+        # A genuinely higher score still wins. Never round to a fixed epsilon.
+        packets = self.roster(scores=(60,66.000000001),confidence=(71,46))
+        self.assertEqual(self.winners(packets)["weights_pct.1"]["candidate_index"],1)
+
+    def test_either_candidate_can_block_only_dependent_arms(self):
+        packets = self.roster()
+        complete = self.winners(packets)
+        whale_free = {"omit_and_renormalize.2"}
+        independent = {"campaigns":whale_free,"smart_traders_no":whale_free,"net_flow":whale_free,
+                       "social":{"weights_pct.4","omit_and_renormalize.4"},
+                       "ai":{"weights_pct.3","omit_and_renormalize.3"}}
+        for index in range(2):
+            for feed,unaffected in independent.items():
+                with self.subTest(index=index,feed=feed):
+                    partial = deepcopy(packets)
+                    packet = partial[index]
+                    del packet["evidence"]["receipts"][feed]
+                    packet["expected"]["evidence"] = digest(packet["evidence"])
+                    result = self.winners(partial)
+                    for name,decision in result.items():
+                        if name in unaffected:
+                            self.assertEqual(decision,complete[name])
+                        else:
+                            self.assertEqual(decision["status"],"UNAVAILABLE")
+                            self.assertIsNone(decision["candidate_index"])
+
+    def test_known_rejection_is_distinct_from_missing_evidence(self):
+        packets = self.roster(scores=(110,96),confidence=(100,90),liquidity=(19999,70000))
+        self.assertEqual({x["candidate_index"] for x in self.winners(packets).values()},{1})
+        for packet in packets:
+            packet["rank_exchanges"] = None
+        for name,decision in self.winners(packets).items():
+            if name=="omit_and_renormalize.2":
+                self.assertEqual(decision["candidate_index"],1)
+            else:
+                self.assertEqual(decision["unavailable"],2)
+                self.assertIsNone(decision["candidate_index"])
+
+    def test_whole_roster_rejected_and_mixed_receipts(self):
+        packets = self.roster(liquidity=(19000,19000))
+        for decision in self.winners(packets).values():
+            self.assertEqual(decision["status"],"NO_SIGNAL")
+            self.assertIsNone(decision["candidate_index"])
+        for key,value in (("cycle","other"),("decision_ns",self.now-1)):
+            altered = deepcopy(packets)
+            altered[1]["evidence"][key] = value
+            altered[1]["expected"]["evidence"] = digest(altered[1]["evidence"])
+            self.assertRaises(ValueError,self.winners,altered)
+        second = packets[1]
+        second["evidence"]["receipts"]["ai"]["request"] = packets[0]["evidence"]["receipts"]["ai"]["request"]
+        second["expected"]["evidence"] = digest(second["evidence"])
+        self.assertRaises(ValueError,self.winners,packets)
+
+    def test_shared_ranking_cannot_change_between_candidates(self):
+        packets = self.roster()
+        other = packets[1]
+        other["rank_exchanges"][0]["body"]["page"] = "other"
+        bundle,pins = other["evidence"],other["expected"]
+        pins["rank_pair"] = digest([pins["config"],[bundle["receipts"][k] for k in RANKS],
+                                    other["rank_exchanges"]])
+        self.assertRaises(ValueError,self.winners,packets)
 
     def pin_ai(self):
         self.expected["ai_exchange"] = digest([

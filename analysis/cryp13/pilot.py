@@ -1,4 +1,5 @@
 """Provisional v1 signal screen. No provider, order routing, or runtime access."""
+from fractions import Fraction
 from math import isfinite
 from analysis.cryp13.screen import pilot_rows
 import json
@@ -19,7 +20,8 @@ def pilot_terms(row):
                      capped_control_equivalent=stop > 4 or hold > 30)
     if arm["control"] == "Whale Luna":
         terms.update(features=["quant", "whale", "ai", "social"], scale=WHALE_SCALE,
-                     omission_base=WHALE_BASE, threshold=58)
+                     omission_base=WHALE_BASE, threshold=58,
+                     score_arithmetic="decimal_inputs_rational_sum_float_output")
     return terms
 
 
@@ -50,9 +52,11 @@ def whale_weights(change):
 
 def score_whale(change, obs):
     weights = whale_weights(change)
-    total = sum(w * min(1, max(0, number(obs[k])/scale))
+    # Normalize recorded decimal values exactly. Rounding each contribution
+    # separately can reverse the stable order of mathematically tied mints.
+    total = sum(w * min(1, max(0, Fraction(str(number(obs[k])))/scale))
                 for (k,w),scale in zip(weights.items(),WHALE_SCALE) if w)
-    return 100 * total / sum(weights.values())
+    return float(100 * total / sum(weights.values()))
 
 
 def signal(arm, obs):
