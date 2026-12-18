@@ -4,6 +4,9 @@ import csv
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from functools import partial
+from time import time_ns
+from types import SimpleNamespace
+from test_quote_source import producer
 import json
 from pathlib import Path
 import sqlite3
@@ -117,7 +120,7 @@ class ObservedTrial(unittest.TestCase):
         blocked.assert_not_called()
         self.assertEqual(self.phase(),(1,"complete"))
 
-    def paired_cycles(self,coverage):
+    def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings)
         lab = self.lab
@@ -141,12 +144,30 @@ class ObservedTrial(unittest.TestCase):
         fixture.setUp()
         calls, outputs = [], []
 
+        def transport(url,*,headers,timeout,params=None):
+            if params is None:
+                body = {"data":{"attributes":{"price_usd":"1"}}}
+            else:
+                body = {"outAmount":"100" if params["inputMint"]=="unit" else "990000"}
+            return SimpleNamespace(ok=True,json=lambda:body)
+        http = Mock(side_effect=transport)
+        source = producer(http) if scan else None
+        session = time_ns()
+
         def integrity(row,size):
             calls.append((sequence,"roundtrip",row["token_address"],size))
+            if scan and size==1:
+                check = source["execution_integrity_check"](row,None,size,settings)
+                if short:
+                    check["samples"] = check["samples"][:1]
+                return check
             return next(iter(fixture.cache.values())) if size == 1 else {}
 
         def sell(pos):
             calls.append((sequence,"sell",pos["token_address"],pos["entry_token_raw"]))
+            if scan:
+                return source["jupiter_liquidation_value_usdc"](
+                    None,pos["token_address"],pos["entry_token_raw"])
             return 0.91
 
         # Freeze only the synthetic control/observer clocks. Coverage measures
@@ -156,7 +177,18 @@ class ObservedTrial(unittest.TestCase):
             for sequence,price in enumerate((1.0,1.01,0.91),1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=sequence*2)
                 guarded = partial(run_trial,lab,sequence,enrollment=self.enrollment,policy=self.policy)
-                invoke = configured_run(root,guarded,release["producer_sha256"],lab)
+                trace = None
+                if scan:
+                    now = time_ns()
+                    trace = dict(session=session,attempt=sequence,started=now,active=2 if cap else 1,
+                                 selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
+                                 requested=now,received=now,status="candidate")])
+                if tamper and sequence==2:
+                    with closing(sqlite3.connect(ledger)) as db, db:
+                        payload = json.loads(db.execute("SELECT payload FROM cryp13_quote_coverage").fetchone()[0])
+                        payload["fixture_trial"]["models"] = {}
+                        db.execute("UPDATE cryp13_quote_coverage SET payload=?",(json.dumps(payload),))
+                invoke = configured_run(root,guarded,release["producer_sha256"],lab,scan_trace=trace)
                 rows = [dict(fixture.c,price_usd=price)]
                 outcome = invoke(rows,settings,strategy16_observer=self.observer,
                                  integrity_lookup=integrity,exit_value_lookup=sell,
@@ -180,7 +212,44 @@ class ObservedTrial(unittest.TestCase):
                     reports.append(item)
         else:
             self.assertFalse(directory.exists())
-        return (calls,self.quote.call_args_list,outputs,study,files),reports
+        return (calls,http.call_args_list,self.quote.call_args_list,outputs,study,files),reports
+
+    def test_guarded_seven_books_reuse_actual_quote_helpers(self):
+        control,_ = self.paired_cycles(False,scan=True)
+        observed,reports = self.paired_cycles(True,scan=True)
+        self.assertEqual(observed,control)
+        self.assertTrue(observed[1])
+        self.assertEqual([x["scan"]["consecutive_rosters"] for x in reports],[1,2,3])
+        for sequence,report in enumerate(reports,1):
+            result = report["fixture_trial"]
+            self.assertFalse(report["paper_execution_eligible"])
+            self.assertEqual(result["source"],"synthetic_callbacks")
+            self.assertEqual(result["cycle"],report["cycle"])
+            self.assertEqual(set(result["models"]),set(ARMS))
+            self.assertEqual(list(result["states"].values()).count("flat"),1)
+            state = "pending_exit" if sequence==3 else "open"
+            self.assertEqual(list(result["states"].values()).count(state),6)
+            for model in result["models"].values():
+                self.assertEqual(model["completed"],0)
+                if model["position"]:
+                    self.assertEqual(model["position"]["entry_token_raw"],100)
+                    self.assertEqual(model["position"]["roundtrip_pct"],99)
+        self.assertTrue(any(t.get("sell_coverage")=="ambiguous" for t in reports[-1]["timings"]))
+
+    def test_short_samples_and_capped_scans_never_enter(self):
+        for options in (dict(short=True),dict(cap=True)):
+            _,reports = self.paired_cycles(True,scan=True,**options)
+            self.assertEqual(len(reports),3)
+            for report in reports:
+                trial = report["fixture_trial"]
+                self.assertEqual(set(trial["states"].values()),{"flat"})
+                self.assertEqual(trial["entry_receipts"],{})
+
+    def test_changed_trial_stops_book_chain_but_controls_finish(self):
+        baseline,_ = self.paired_cycles(False,scan=True)
+        observed,reports = self.paired_cycles(True,scan=True,tamper=True)
+        self.assertEqual(observed,baseline)
+        self.assertEqual(len(reports),1)
 
     def test_coverage_preserves_control_and_observer_effects(self):
         baseline,_ = self.paired_cycles(False)
@@ -192,7 +261,7 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual(len(reports),3)
         self.assertEqual(len({r["cycle"] for r in reports}),3)
         self.assertEqual({call[1] for call in observed[0]},{"roundtrip","sell"})
-        self.assertTrue(observed[1])
+        self.assertTrue(observed[2])
         for seq,report in enumerate(reports,1):
             self.assertEqual(set(report["decisions"]),set(ARMS))
             for key in ("paper_execution_eligible","order_allowed","producer_authenticated"):

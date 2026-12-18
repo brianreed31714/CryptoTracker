@@ -1,4 +1,4 @@
-"""Local observation coverage only. No positions, trade rows or account state."""
+"""Local coverage. Only the disposable test caller stages synthetic books."""
 from collections import Counter
 from dataclasses import replace
 from decimal import Decimal
@@ -167,14 +167,24 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             from analysis.cryp13.scan_evidence import inspect_scan
             last = db.execute("SELECT payload FROM cryp13_quote_coverage ORDER BY rowid DESC LIMIT 1").fetchone()
             prior = json.loads(last[0]) if last else {}
-            previous = prior.get("scan") if prior.get("binding")==binding else None
+            caller = (binding or {}).get("caller",{})
+            disposable = caller.get("kind")=="disposable_trial"
+            expected = (dict(binding,caller=dict(caller,sequence=caller["sequence"]-1))
+                        if disposable else binding)
+            previous = prior.get("scan") if prior.get("binding")==expected else None
             report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous)
+            if disposable:
+                from analysis.cryp13.regime_engine import stage_disposable
+                report["fixture_trial"] = stage_disposable(lab,record,json.loads(frozen),report,prior,ttl)
+                report["fixture_sha256"] = digest(report["fixture_trial"])
         report["cycle_sha256"] = digest([record,binding,json.loads(frozen),ttl,trace])
         payload = json.dumps(report,allow_nan=False)
         db.execute("INSERT INTO cryp13_quote_coverage VALUES (?,?)",(record["cycle"],payload))
         require(db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
                            (record["cycle"],)).fetchall() == [(payload,)])
         recheck()
+        if "fixture_trial" in report:
+            require(0 <= time_ns()-report["scan"]["started"] <= ttl)
         db.execute("RELEASE coverage_insert")
     except BaseException:
         if db.in_transaction:

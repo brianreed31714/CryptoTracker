@@ -73,7 +73,7 @@ def coverage_manifest(producer,lab,settings):
                       "EXEC_REQUIRE_JUPITER_PRICE_CONSENSUS")},
                   sizes={k:settings.get(k) for k in ("NORMAL_TRADE_SIZE_USDC","EARLY_ACCEL_TRADE_SIZE_USDC")})
     modules = ("coverage_binding","cycle_guard","paper_hook","producer_capture","quote_coverage","scan_evidence",
-               "regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")
+               "regime_engine","regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")
     files = {k:_loaded(import_module("analysis.cryp13."+k),Path(__file__).with_name(k+".py"))
              for k in modules}
     return dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v2",producer_sha256=producer,
