@@ -1,0 +1,757 @@
+{
+  "arms": {
+    "dec13.consensus.2.gate0": {
+      "definition": {
+        "control": "Strict Baseline",
+        "id": "dec13.consensus.2.gate0",
+        "min_votes": 2,
+        "require_risk_on": false,
+        "votes": [
+          "Regime Filtered",
+          "Whale Luna",
+          "Early Breakout"
+        ]
+      },
+      "definition_sha256": "93e8b6eac84334aa149301561b3b2329188073cb53c1b0113a269c54b0a0a3ec",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.consensus.2.gate0/state.json",
+        "dec13.consensus.2.gate0/decisions.jsonl",
+        "dec13.consensus.2.gate0/paper_ledger.jsonl"
+      ],
+      "reason": "same_mint_cycle_votes_unverified",
+      "required_evidence": "all three same-cycle mint votes, quorum, gate and Strict Baseline exits"
+    },
+    "dec13.consensus.2.gate1": {
+      "definition": {
+        "control": "Strict Baseline",
+        "id": "dec13.consensus.2.gate1",
+        "min_votes": 2,
+        "require_risk_on": true,
+        "votes": [
+          "Regime Filtered",
+          "Whale Luna",
+          "Early Breakout"
+        ]
+      },
+      "definition_sha256": "a93b5e6a48c6a9314f257931494dfca38d0c61a144466aa6c8b3f683b1475884",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.consensus.2.gate1/state.json",
+        "dec13.consensus.2.gate1/decisions.jsonl",
+        "dec13.consensus.2.gate1/paper_ledger.jsonl"
+      ],
+      "reason": "same_mint_cycle_votes_unverified",
+      "required_evidence": "all three same-cycle mint votes, quorum, gate and Strict Baseline exits"
+    },
+    "dec13.consensus.3.gate0": {
+      "definition": {
+        "control": "Strict Baseline",
+        "id": "dec13.consensus.3.gate0",
+        "min_votes": 3,
+        "require_risk_on": false,
+        "votes": [
+          "Regime Filtered",
+          "Whale Luna",
+          "Early Breakout"
+        ]
+      },
+      "definition_sha256": "46199cfe147d087aab67d55fbcf498b03b84f457cd181948bd389a1f83ef5974",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.consensus.3.gate0/state.json",
+        "dec13.consensus.3.gate0/decisions.jsonl",
+        "dec13.consensus.3.gate0/paper_ledger.jsonl"
+      ],
+      "reason": "same_mint_cycle_votes_unverified",
+      "required_evidence": "all three same-cycle mint votes, quorum, gate and Strict Baseline exits"
+    },
+    "dec13.consensus.3.gate1": {
+      "definition": {
+        "control": "Strict Baseline",
+        "id": "dec13.consensus.3.gate1",
+        "min_votes": 3,
+        "require_risk_on": true,
+        "votes": [
+          "Regime Filtered",
+          "Whale Luna",
+          "Early Breakout"
+        ]
+      },
+      "definition_sha256": "e939a939d510f79955222e5c854e916d7b0c4ffc6e6aa626e0f277560ccf5588",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.consensus.3.gate1/state.json",
+        "dec13.consensus.3.gate1/decisions.jsonl",
+        "dec13.consensus.3.gate1/paper_ledger.jsonl"
+      ],
+      "reason": "same_mint_cycle_votes_unverified",
+      "required_evidence": "all three same-cycle mint votes, quorum, gate and Strict Baseline exits"
+    },
+    "dec13.early_breakout.confirmations.1": {
+      "definition": {
+        "change": {
+          "confirmations": 2
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.confirmations.1"
+      },
+      "definition_sha256": "68f5016b90ecb3f2f8f06272bad80f21ba3a954d30d620fd7a7f6a03c34b05be",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.confirmations.1/state.json",
+        "dec13.early_breakout.confirmations.1/decisions.jsonl",
+        "dec13.early_breakout.confirmations.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "consecutive eligible scheduled observations of identical mint"
+    },
+    "dec13.early_breakout.max_hold_minutes.1": {
+      "definition": {
+        "change": {
+          "max_hold_minutes": 30
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.max_hold_minutes.1"
+      },
+      "definition_sha256": "f80294caf14547a4d6a4ca1c66c648c8fed7b41b9481310db891f43cf29b2f41",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.max_hold_minutes.1/state.json",
+        "dec13.early_breakout.max_hold_minutes.1/decisions.jsonl",
+        "dec13.early_breakout.max_hold_minutes.1/paper_ledger.jsonl"
+      ],
+      "reason": "control_equivalent",
+      "required_evidence": "preserve existing thirty minute maximum"
+    },
+    "dec13.early_breakout.max_hold_minutes.2": {
+      "definition": {
+        "change": {
+          "max_hold_minutes": 45
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.max_hold_minutes.2"
+      },
+      "definition_sha256": "9ac48c6a88b0c66e7d66388351ea8923fae6276d0e19f160a4662f07d9befa76",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.max_hold_minutes.2/state.json",
+        "dec13.early_breakout.max_hold_minutes.2/decisions.jsonl",
+        "dec13.early_breakout.max_hold_minutes.2/paper_ledger.jsonl"
+      ],
+      "reason": "widens_control_exit",
+      "required_evidence": "preserve existing thirty minute maximum"
+    },
+    "dec13.early_breakout.max_hold_minutes.3": {
+      "definition": {
+        "change": {
+          "max_hold_minutes": 60
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.max_hold_minutes.3"
+      },
+      "definition_sha256": "0f458d510710290b1988f7a768fc4b0306786b019934d4b8bfb0694abfb67d23",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.max_hold_minutes.3/state.json",
+        "dec13.early_breakout.max_hold_minutes.3/decisions.jsonl",
+        "dec13.early_breakout.max_hold_minutes.3/paper_ledger.jsonl"
+      ],
+      "reason": "widens_control_exit",
+      "required_evidence": "preserve existing thirty minute maximum"
+    },
+    "dec13.early_breakout.pullback_reacceleration.1": {
+      "definition": {
+        "change": {
+          "pullback_reacceleration": true
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.pullback_reacceleration.1"
+      },
+      "definition_sha256": "061e3c45aff78b3427cdd882c420072e7f9db9cab2505459967a4a4aa032695a",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.pullback_reacceleration.1/state.json",
+        "dec13.early_breakout.pullback_reacceleration.1/decisions.jsonl",
+        "dec13.early_breakout.pullback_reacceleration.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "three consecutive completed closes A>B and C>A"
+    },
+    "dec13.early_breakout.risk_on_only.1": {
+      "definition": {
+        "change": {
+          "risk_on_only": true
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.risk_on_only.1"
+      },
+      "definition_sha256": "ddff417711ae610f50f7f89d10b333bc69d784c67796f8b210b1fce3e8dd392e",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.risk_on_only.1/state.json",
+        "dec13.early_breakout.risk_on_only.1/decisions.jsonl",
+        "dec13.early_breakout.risk_on_only.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "observed market flag from the same cycle"
+    },
+    "dec13.early_breakout.score_floor.1": {
+      "definition": {
+        "change": {
+          "score_floor": 62
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.score_floor.1"
+      },
+      "definition_sha256": "d0d58042ab3804c01ad8a80d151267ed9ad2c0b6f352ae1c8711bf2a5a7d203e",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.score_floor.1/state.json",
+        "dec13.early_breakout.score_floor.1/decisions.jsonl",
+        "dec13.early_breakout.score_floor.1/paper_ledger.jsonl"
+      ],
+      "reason": "control_equivalent",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.early_breakout.score_floor.2": {
+      "definition": {
+        "change": {
+          "score_floor": 68
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.score_floor.2"
+      },
+      "definition_sha256": "cbac22d272a259aeb887dcc46e5d61d64ff2bf4564549ae2dd95f9ed67fd2d95",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.score_floor.2/state.json",
+        "dec13.early_breakout.score_floor.2/decisions.jsonl",
+        "dec13.early_breakout.score_floor.2/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.early_breakout.score_floor.3": {
+      "definition": {
+        "change": {
+          "score_floor": 74
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.score_floor.3"
+      },
+      "definition_sha256": "66df704a7b029d15492e52c6f22d8ec5964734ddb202135df957faef16dc5edd",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.score_floor.3/state.json",
+        "dec13.early_breakout.score_floor.3/decisions.jsonl",
+        "dec13.early_breakout.score_floor.3/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.early_breakout.stop_loss_pct.1": {
+      "definition": {
+        "change": {
+          "stop_loss_pct": 4
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.stop_loss_pct.1"
+      },
+      "definition_sha256": "06cd059abe229af153b24becde5d49044d54f375804e612e71d2f9ebd583fbe1",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.stop_loss_pct.1/state.json",
+        "dec13.early_breakout.stop_loss_pct.1/decisions.jsonl",
+        "dec13.early_breakout.stop_loss_pct.1/paper_ledger.jsonl"
+      ],
+      "reason": "control_equivalent",
+      "required_evidence": "preserve existing four percent stop and all independent limits"
+    },
+    "dec13.early_breakout.stop_loss_pct.2": {
+      "definition": {
+        "change": {
+          "stop_loss_pct": 5
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.stop_loss_pct.2"
+      },
+      "definition_sha256": "bb9f19a7cbc264acf1b2281ca4eef760e323a24fd8a78c4b68f3f1b072e43cb3",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.stop_loss_pct.2/state.json",
+        "dec13.early_breakout.stop_loss_pct.2/decisions.jsonl",
+        "dec13.early_breakout.stop_loss_pct.2/paper_ledger.jsonl"
+      ],
+      "reason": "widens_control_exit",
+      "required_evidence": "preserve existing four percent stop and all independent limits"
+    },
+    "dec13.early_breakout.stop_loss_pct.3": {
+      "definition": {
+        "change": {
+          "stop_loss_pct": 6
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.stop_loss_pct.3"
+      },
+      "definition_sha256": "695ca18f66b86dd50e83c455f269593a5a52bde2572a6f53a8f8467c807c85fd",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.stop_loss_pct.3/state.json",
+        "dec13.early_breakout.stop_loss_pct.3/decisions.jsonl",
+        "dec13.early_breakout.stop_loss_pct.3/paper_ledger.jsonl"
+      ],
+      "reason": "widens_control_exit",
+      "required_evidence": "preserve existing four percent stop and all independent limits"
+    },
+    "dec13.early_breakout.volume_ratio_floor.1": {
+      "definition": {
+        "change": {
+          "volume_ratio_floor": 1.5
+        },
+        "control": "Early Breakout",
+        "id": "dec13.early_breakout.volume_ratio_floor.1"
+      },
+      "definition_sha256": "229e1afada07d8d4336b25048970adc8ef9432032bbdf763b8a2f1869f34c9c6",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.early_breakout.volume_ratio_floor.1/state.json",
+        "dec13.early_breakout.volume_ratio_floor.1/decisions.jsonl",
+        "dec13.early_breakout.volume_ratio_floor.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "completed five-minute volume and twelve prior complete windows"
+    },
+    "dec13.regime_filtered.breadth_pct.1": {
+      "definition": {
+        "change": {
+          "breadth_pct": 8
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.breadth_pct.1"
+      },
+      "definition_sha256": "77e7856d45231d70a2432fd6c3721747c7b70159f7766c3ff0488cff00cec28b",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.breadth_pct.1/state.json",
+        "dec13.regime_filtered.breadth_pct.1/decisions.jsonl",
+        "dec13.regime_filtered.breadth_pct.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "complete universe, numerator, denominator and missing count"
+    },
+    "dec13.regime_filtered.breadth_pct.2": {
+      "definition": {
+        "change": {
+          "breadth_pct": 12
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.breadth_pct.2"
+      },
+      "definition_sha256": "448cc32fc4b7c53e12a9f40fc0965c101197c150a5d5f240986ef2ca11ef76fe",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.breadth_pct.2/state.json",
+        "dec13.regime_filtered.breadth_pct.2/decisions.jsonl",
+        "dec13.regime_filtered.breadth_pct.2/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "complete universe, numerator, denominator and missing count"
+    },
+    "dec13.regime_filtered.breadth_pct.3": {
+      "definition": {
+        "change": {
+          "breadth_pct": 16
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.breadth_pct.3"
+      },
+      "definition_sha256": "b4fe0b2b768afbbf010e33ce01a4fc9d65975520bea98b7b4b64de774a55c248",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.breadth_pct.3/state.json",
+        "dec13.regime_filtered.breadth_pct.3/decisions.jsonl",
+        "dec13.regime_filtered.breadth_pct.3/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "complete universe, numerator, denominator and missing count"
+    },
+    "dec13.regime_filtered.breadth_pct.4": {
+      "definition": {
+        "change": {
+          "breadth_pct": 20
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.breadth_pct.4"
+      },
+      "definition_sha256": "385db90de04ae454d9138e51c94ed51fbb83f836e0501c944b1fa07f19c8f596",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.breadth_pct.4/state.json",
+        "dec13.regime_filtered.breadth_pct.4/decisions.jsonl",
+        "dec13.regime_filtered.breadth_pct.4/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "complete universe, numerator, denominator and missing count"
+    },
+    "dec13.regime_filtered.consecutive_samples.1": {
+      "definition": {
+        "change": {
+          "consecutive_samples": 2
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.consecutive_samples.1"
+      },
+      "definition_sha256": "87a60b2d08d6c871333eac137fbb03a7dd6ff3bbb528f69be7da1fba5fafff9c",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.consecutive_samples.1/state.json",
+        "dec13.regime_filtered.consecutive_samples.1/decisions.jsonl",
+        "dec13.regime_filtered.consecutive_samples.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "unbroken scheduled breadth samples, reset on gaps"
+    },
+    "dec13.regime_filtered.consecutive_samples.2": {
+      "definition": {
+        "change": {
+          "consecutive_samples": 3
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.consecutive_samples.2"
+      },
+      "definition_sha256": "d3f571c7ca6e655361bf5ab5dd8838f1104166e435ea412ada603082582708a2",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.consecutive_samples.2/state.json",
+        "dec13.regime_filtered.consecutive_samples.2/decisions.jsonl",
+        "dec13.regime_filtered.consecutive_samples.2/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "unbroken scheduled breadth samples, reset on gaps"
+    },
+    "dec13.regime_filtered.liquidity_usd.1": {
+      "definition": {
+        "change": {
+          "liquidity_usd": 20000
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.liquidity_usd.1"
+      },
+      "definition_sha256": "2a01aef4cf8b84f2531286bc6b896115dc9558999caa5d76eac287ebb0c53f6d",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.liquidity_usd.1/state.json",
+        "dec13.regime_filtered.liquidity_usd.1/decisions.jsonl",
+        "dec13.regime_filtered.liquidity_usd.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "as-of liquidity in USD with source timestamp"
+    },
+    "dec13.regime_filtered.liquidity_usd.2": {
+      "definition": {
+        "change": {
+          "liquidity_usd": 50000
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.liquidity_usd.2"
+      },
+      "definition_sha256": "14518e895426d2bcd3c0a3e78ec6d6c498051391d943065a434be8841d4399d7",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.liquidity_usd.2/state.json",
+        "dec13.regime_filtered.liquidity_usd.2/decisions.jsonl",
+        "dec13.regime_filtered.liquidity_usd.2/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "as-of liquidity in USD with source timestamp"
+    },
+    "dec13.regime_filtered.liquidity_usd.3": {
+      "definition": {
+        "change": {
+          "liquidity_usd": 100000
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.liquidity_usd.3"
+      },
+      "definition_sha256": "818921df488f9674a4ae7a5ed2576557db603d6cf59a2e311f2d6fc5a6a1ac62",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.liquidity_usd.3/state.json",
+        "dec13.regime_filtered.liquidity_usd.3/decisions.jsonl",
+        "dec13.regime_filtered.liquidity_usd.3/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "as-of liquidity in USD with source timestamp"
+    },
+    "dec13.regime_filtered.score_floor.1": {
+      "definition": {
+        "change": {
+          "score_floor": 55
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.score_floor.1"
+      },
+      "definition_sha256": "f8b8b851068c262b93bec65ea741044fc2a635fd1aeb1c31b04a9626ff285ece",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.score_floor.1/state.json",
+        "dec13.regime_filtered.score_floor.1/decisions.jsonl",
+        "dec13.regime_filtered.score_floor.1/paper_ledger.jsonl"
+      ],
+      "reason": "control_equivalent",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.regime_filtered.score_floor.2": {
+      "definition": {
+        "change": {
+          "score_floor": 60
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.score_floor.2"
+      },
+      "definition_sha256": "a278338bf07f738d7a2d7c900f7602fac006763ef0d88c68959c68804d75ba18",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.score_floor.2/state.json",
+        "dec13.regime_filtered.score_floor.2/decisions.jsonl",
+        "dec13.regime_filtered.score_floor.2/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.regime_filtered.score_floor.3": {
+      "definition": {
+        "change": {
+          "score_floor": 65
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.score_floor.3"
+      },
+      "definition_sha256": "64c58d013f3ee4bfc9641cc1893267c434746e561efa58dcb001456c2bc365e5",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.score_floor.3/state.json",
+        "dec13.regime_filtered.score_floor.3/decisions.jsonl",
+        "dec13.regime_filtered.score_floor.3/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.regime_filtered.score_floor.4": {
+      "definition": {
+        "change": {
+          "score_floor": 70
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.score_floor.4"
+      },
+      "definition_sha256": "3302f7e79c4c816b149356d51ec4a074719fadff655821fd3395423bd348e150",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.score_floor.4/state.json",
+        "dec13.regime_filtered.score_floor.4/decisions.jsonl",
+        "dec13.regime_filtered.score_floor.4/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "frozen pre-allocation score and independent safety checks"
+    },
+    "dec13.regime_filtered.strictly_rising.1": {
+      "definition": {
+        "change": {
+          "strictly_rising": true
+        },
+        "control": "Regime Filtered",
+        "id": "dec13.regime_filtered.strictly_rising.1"
+      },
+      "definition_sha256": "f90762da8f886db1bee3ee8505adffb61529aead2b9b6220063bc59e5bbbe278",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.regime_filtered.strictly_rising.1/state.json",
+        "dec13.regime_filtered.strictly_rising.1/decisions.jsonl",
+        "dec13.regime_filtered.strictly_rising.1/paper_ledger.jsonl"
+      ],
+      "reason": "requires_input_and_policy_validation",
+      "required_evidence": "complete current and immediately preceding breadth samples"
+    },
+    "dec13.whale_luna.omit_and_renormalize.1": {
+      "definition": {
+        "change": {
+          "omit_and_renormalize": "quant"
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.omit_and_renormalize.1"
+      },
+      "definition_sha256": "d41c17f199d313c83f4be80344c8736f8f9d284a0ff25eaa096156f84ddfced8",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.omit_and_renormalize.1/state.json",
+        "dec13.whale_luna.omit_and_renormalize.1/decisions.jsonl",
+        "dec13.whale_luna.omit_and_renormalize.1/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve base feature identity before weight normalization"
+    },
+    "dec13.whale_luna.omit_and_renormalize.2": {
+      "definition": {
+        "change": {
+          "omit_and_renormalize": "whale"
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.omit_and_renormalize.2"
+      },
+      "definition_sha256": "520f0e1677698e7e6d8edb2bb056f2c18e2ff99a598ab61add64a6b6b15570d0",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.omit_and_renormalize.2/state.json",
+        "dec13.whale_luna.omit_and_renormalize.2/decisions.jsonl",
+        "dec13.whale_luna.omit_and_renormalize.2/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve base feature identity before weight normalization"
+    },
+    "dec13.whale_luna.omit_and_renormalize.3": {
+      "definition": {
+        "change": {
+          "omit_and_renormalize": "ai"
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.omit_and_renormalize.3"
+      },
+      "definition_sha256": "e5bc27f424e179d769f4279db4fcd5efdbdf43c623a2668566c85cdf240b86d6",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.omit_and_renormalize.3/state.json",
+        "dec13.whale_luna.omit_and_renormalize.3/decisions.jsonl",
+        "dec13.whale_luna.omit_and_renormalize.3/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve base feature identity before weight normalization"
+    },
+    "dec13.whale_luna.omit_and_renormalize.4": {
+      "definition": {
+        "change": {
+          "omit_and_renormalize": "social"
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.omit_and_renormalize.4"
+      },
+      "definition_sha256": "fba152342aca325405232b22ac192d74a999e5c034c04c13fbfed1c9066b269d",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.omit_and_renormalize.4/state.json",
+        "dec13.whale_luna.omit_and_renormalize.4/decisions.jsonl",
+        "dec13.whale_luna.omit_and_renormalize.4/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve base feature identity before weight normalization"
+    },
+    "dec13.whale_luna.weights_pct.1": {
+      "definition": {
+        "change": {
+          "weights_pct": [
+            50,
+            35,
+            10,
+            5
+          ]
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.weights_pct.1"
+      },
+      "definition_sha256": "79014b18d2257f22bdbba927d48db89d893977b66525710c350cde856a42c08b",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.weights_pct.1/state.json",
+        "dec13.whale_luna.weights_pct.1/decisions.jsonl",
+        "dec13.whale_luna.weights_pct.1/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve quant versus composite balanced feature before scoring"
+    },
+    "dec13.whale_luna.weights_pct.2": {
+      "definition": {
+        "change": {
+          "weights_pct": [
+            50,
+            15,
+            30,
+            5
+          ]
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.weights_pct.2"
+      },
+      "definition_sha256": "a26fc6cca71eec4b7252693072814e8c4c27740dee9e2d73383bd2fb042ca37a",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.weights_pct.2/state.json",
+        "dec13.whale_luna.weights_pct.2/decisions.jsonl",
+        "dec13.whale_luna.weights_pct.2/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve quant versus composite balanced feature before scoring"
+    },
+    "dec13.whale_luna.weights_pct.3": {
+      "definition": {
+        "change": {
+          "weights_pct": [
+            70,
+            22,
+            0,
+            8
+          ]
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.weights_pct.3"
+      },
+      "definition_sha256": "b2a6bb7c7d229bbf133ffbc8b5c9995662cc9dd97aeb26334e46aac277571253",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.weights_pct.3/state.json",
+        "dec13.whale_luna.weights_pct.3/decisions.jsonl",
+        "dec13.whale_luna.weights_pct.3/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve quant versus composite balanced feature before scoring"
+    },
+    "dec13.whale_luna.weights_pct.4": {
+      "definition": {
+        "change": {
+          "weights_pct": [
+            60,
+            25,
+            15,
+            0
+          ]
+        },
+        "control": "Whale Luna",
+        "id": "dec13.whale_luna.weights_pct.4"
+      },
+      "definition_sha256": "fd9d13a7cd396528b2bb3d6c315b99c8ce85b6c0df10e9ead9f3840ad1cf47f7",
+      "enabled": false,
+      "proposed_names_only": [
+        "dec13.whale_luna.weights_pct.4/state.json",
+        "dec13.whale_luna.weights_pct.4/decisions.jsonl",
+        "dec13.whale_luna.weights_pct.4/paper_ledger.jsonl"
+      ],
+      "reason": "balanced_not_quant",
+      "required_evidence": "resolve quant versus composite balanced feature before scoring"
+    }
+  },
+  "execution_enabled": false,
+  "order_route": null,
+  "paired_days": 0,
+  "paper_only": true,
+  "release": "HOLD",
+  "report_date": "2026-12-16",
+  "required_before_enrollment": [
+    "seven verified consecutive paired days",
+    "resolve exclusions and feature definitions",
+    "frozen runtime and configuration",
+    "shared executable quotes, costs and risk constraints",
+    "review and hosted CI",
+    "release authorization and rollback readiness"
+  ],
+  "runtime_observed": false
+}
