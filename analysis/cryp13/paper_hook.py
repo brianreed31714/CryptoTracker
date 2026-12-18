@@ -1,14 +1,16 @@
 """Optional post-control capture. No database discovery or runtime enable switch."""
 import json
+from time import monotonic_ns
 from analysis.cryp13.producer_capture import observe, snapshot
 from analysis.cryp13.fixture_evidence import digest, require
 
 
-def _trial_hold(lab, db, binding, traced, schema):
+def _trial_hold(lab, db, binding, trace, schema, entered):
     """Check only the disposable caller, under the reserved pilot writer."""
     from contextlib import closing
     import sqlite3
     caller = binding["caller"]
+    traced = trace is not None
     expected = caller["sequence"]-1
     row = None
     count = 0
@@ -28,12 +30,15 @@ def _trial_hold(lab, db, binding, traced, schema):
         return f"control sequence {control}, pilot rows {count}"
     if not traced:
         return "missing scan trace"
+    require(type(trace.get("monotonic_started")) is int and 0 < trace["monotonic_started"] <= entered)
     if expected:
         previous = dict(binding,caller=dict(caller,sequence=expected))
         if (row[0]!=expected or row[1]!=prior.get("cycle") or prior.get("binding")!=previous
                 or "fixture_trial" not in prior or digest(prior["fixture_trial"])!=prior.get("fixture_sha256")
                 or prior["fixture_trial"].get("control_effects")!=effects):
             return "pilot history mismatch"
+        from analysis.cryp13.trial_commit import verify_commits
+        require(verify_commits(db,lab,expected) <= trace["started"])
     return None
 
 
@@ -61,6 +66,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
               validate=None, scan_trace=None, **kwargs):
     if pilot_db is None or type(candidates) not in (list,tuple):
         return run(candidates, settings, **kwargs)
+    entered = monotonic_ns()
     status = {"state":"unavailable"}
     receipts = []
     try:
@@ -90,13 +96,16 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         receipts.append(digest(event))
 
     def save(data):
-        from analysis.cryp13.quote_coverage import append_coverage, check_write_window
-        window = append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
+        from analysis.cryp13.quote_coverage import append_coverage
+        staged = append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
                                  inputs=initial,receipts=tuple(receipts),recheck=recheck,scan=scan)
         recheck()
-        # Revalidating the binding after RELEASE can consume the remaining time.
-        check_write_window(window)
-        pilot_db.commit()
+        if disposable and scan_trace is not None:
+            from analysis.cryp13.trial_commit import commit_trial
+            commit_trial(pilot_db,lab,caller["sequence"],staged,recheck)
+        else:
+            require(staged is None)
+            pilot_db.commit()
         status["state"] = "recorded"
 
     def check(prefix):
@@ -113,9 +122,11 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             require(pilot_db.execute("PRAGMA application_id").fetchone() == (0x43523133,))
             schema = pilot_db.execute("SELECT type,name FROM sqlite_master "
                                       "WHERE name NOT GLOB 'sqlite_*'").fetchall()
-            require(schema in ([],[("table","cryp13_quote_coverage")]))
+            coverage = [("table","cryp13_quote_coverage")]
+            require(schema in ([],coverage) or (disposable and
+                    sorted(schema)==[("table","cryp13_commit_receipts")]+coverage))
             if disposable:
-                hold = _trial_hold(lab,pilot_db,binding,scan_trace is not None,schema)
+                hold = _trial_hold(lab,pilot_db,binding,scan_trace,schema,entered)
             if schema and not hold:
                 _check_scope(pilot_db,binding,scan_trace is not None)
     except Exception:

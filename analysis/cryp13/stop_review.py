@@ -52,11 +52,13 @@ def trial_stop_snapshot(lab, settings, policy, enrollment, binding, config_hash)
     terms = {key:identity(value) for key,value in ARMS.items()}
     require(len(terms)==7 and digest(terms)==binding["terms_sha256"])
     trial = digest([enrollment,asdict(policy)])
+    from analysis.cryp13.trial_commit import verify_commits
     with closing(_read(ledger)) as db:
         require(db.execute("PRAGMA application_id").fetchone()==(0x43523133,))
         require(db.execute("PRAGMA quick_check").fetchall()==[("ok",)])
         require(db.execute("SELECT count(*),count(DISTINCT cycle) FROM cryp13_quote_coverage").fetchone()
                 ==(sequence,sequence))
+        verify_commits(db,lab,sequence)
         for n,(idx,cycle,payload) in enumerate(db.execute(
                 "SELECT rowid,cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"),1):
             report = json.loads(payload)

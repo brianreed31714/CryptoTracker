@@ -225,7 +225,7 @@ def check_write_window(window):
 
 
 def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck, scan="null"):
-    """Stage one row and return the disposable trial's remaining commit window."""
+    """Return the exact staged row and commit window for disposable trials."""
     require(db.in_transaction)
     db.execute("SAVEPOINT coverage_insert")
     try:
@@ -255,6 +255,7 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             if report["evidence_scope"] == "scanner_coverage":
                 annotate_receipt_rosters(report)
             if disposable:
+                report["scan"]["monotonic_started"] = trace["monotonic_started"]
                 from analysis.cryp13.regime_engine import stage_disposable
                 report["fixture_trial"] = stage_disposable(lab,record,json.loads(frozen),report,prior,ttl)
                 from analysis.cryp13.cycle_guard import trial_receipt
@@ -271,7 +272,7 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             timing = report["scan"]
             window = check_write_window((timing["checked_ns"],timing["started"]+ttl))
         db.execute("RELEASE coverage_insert")
-        return window
+        return (window,record["cycle"],payload) if window else None
     except BaseException:
         if db.in_transaction:
             db.execute("ROLLBACK TO coverage_insert")

@@ -4,7 +4,7 @@ import csv
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from time import time_ns
+from time import monotonic_ns, time_ns
 from types import SimpleNamespace
 from test_quote_source import producer
 import json
@@ -147,7 +147,7 @@ class ObservedTrial(unittest.TestCase):
                    scanner_request_delay=lambda:ms.REQUEST_DELAY,append_auto_snapshot=Mock(),
                    time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
         exec(code,env)
-        trace = dict(session=session,attempt=sequence,started=time_ns())
+        trace = dict(session=session,attempt=sequence,monotonic_started=monotonic_ns(),started=time_ns())
         with patch.object(ms.requests,"get",side_effect=fetch) as get:
             rows = env["scan_candidates"](dict(UNIVERSE_RETENTION_HOURS=24,PERSISTENT_WATCH_HOURS=2),trace)
         self.assertEqual([c.args[0].rsplit("/",1)[-1] for c in get.call_args_list],addresses)
@@ -255,8 +255,9 @@ class ObservedTrial(unittest.TestCase):
                 guarded = partial(run_trial,lab,sequence,enrollment=self.enrollment,policy=self.policy)
                 trace = None
                 if scan:
+                    tick = monotonic_ns()
                     now = time_ns()
-                    trace = dict(session=session,attempt=sequence,started=now,active=2 if cap else 1,
+                    trace = dict(session=session,attempt=sequence,monotonic_started=tick,started=now,active=2 if cap else 1,
                                  selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
                                  requested=now,received=now,status="candidate",base_matches=True)])
                 rows = [dict(fixture.c,price_usd=price)]
@@ -315,8 +316,12 @@ class ObservedTrial(unittest.TestCase):
                 rollbacks = []
 
                 class DelayedWriter(sqlite3.Connection):
+                    coverage_write = False
+
                     def execute(self,sql,*args):
                         result = super().execute(sql,*args)
+                        if sql.startswith("INSERT INTO cryp13_quote_coverage"):
+                            self.coverage_write = True
                         if len(commits)==1 and not delayed and sql.startswith(boundary):
                             delayed.append(True)
                         if sql=="ROLLBACK TO coverage_insert":
@@ -324,8 +329,9 @@ class ObservedTrial(unittest.TestCase):
                         return result
 
                     def commit(self):
-                        if self.in_transaction:
+                        if self.in_transaction and self.coverage_write:
                             commits.append(True)
+                            self.coverage_write = False
                         return super().commit()
 
                 def open_db(path,*args,**kwargs):
@@ -346,6 +352,70 @@ class ObservedTrial(unittest.TestCase):
                 self.assertEqual([r["scan"]["attempt"] for r in reports],[1])
                 self.assertFalse(reports[0]["paper_execution_eligible"])
                 self.assertFalse(reports[0]["order_allowed"])
+
+    def test_bad_commit_return_never_feeds_reopened_trial(self):
+        from analysis.cryp13 import trial_commit
+        connect = sqlite3.connect
+        options = dict(scan=True,attribute_exit=True,restart=True)
+        baseline,_ = self.paired_cycles(False,**options)
+        for fault in ("utc","elapsed","missing"):
+            with self.subTest(fault=fault):
+                committed = []
+                injected = []
+
+                class Fault(sqlite3.Connection):
+                    coverage_write = False
+
+                    def execute(self,sql,*args):
+                        if sql.startswith("INSERT INTO cryp13_quote_coverage"):
+                            self.coverage_write = True
+                        if (fault=="missing" and len(committed)==2
+                                and sql.startswith("INSERT INTO cryp13_commit_receipts")):
+                            injected.append(fault)
+                            raise sqlite3.OperationalError("interrupted receipt")
+                        return super().execute(sql,*args)
+
+                    def commit(self):
+                        result = super().commit()
+                        if self.coverage_write:
+                            committed.append(True)
+                            self.coverage_write = False
+                        return result
+
+                def open_db(path,*args,**kwargs):
+                    if "regime.sqlite3" in str(path):
+                        kwargs["factory"] = Fault
+                    return connect(path,*args,**kwargs)
+
+                def sample(clock,kind):
+                    if len(committed)==2 and fault==kind and not injected:
+                        injected.append(kind)
+                        return clock()+31_000_000_000
+                    return clock()
+
+                with patch.object(sqlite3,"connect",open_db), \
+                        patch.object(trial_commit,"time_ns",lambda:sample(time_ns,"utc")), \
+                        patch.object(trial_commit,"monotonic_ns",lambda:sample(monotonic_ns,"elapsed")):
+                    effects,reports = self.paired_cycles(True,**options)
+                self.assertEqual(injected,[fault])
+                self.assertEqual(effects,baseline)
+                self.assertEqual(self.phase(),(3,"complete"))
+                self.assertEqual([r["scan"]["attempt"] for r in reports],[1,2])
+                self.assertFalse(any(r["order_allowed"] or r["paper_execution_eligible"] for r in reports))
+                ledger = self.lab.DATA_DIR.parent/"cryp13/regime.sqlite3"
+                with closing(connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                    db.execute("BEGIN")
+                    self.assertEqual(db.execute("SELECT sequence FROM cryp13_commit_receipts").fetchall(),[(1,)])
+                    self.assertRaises(ValueError,trial_commit.verify_commits,db,self.lab,2)
+
+    def test_commit_deadlines_are_independent_and_inclusive(self):
+        from analysis.cryp13.trial_commit import _timing
+        scan = dict(started=100,checked_ns=103,monotonic_started=900)
+        _timing(scan,10,104,110,904,910)
+        for sample in [(104,111,904,910),(104,110,904,911),(104,103,904,910),
+                       (104,110,904,903),(102,110,904,910),(104,110,899,910),
+                       (104,None,904,910),(True,110,904,910)]:
+            self.assertRaises(ValueError,_timing,scan,10,*sample)
 
     def test_guarded_seven_books_reuse_actual_quote_helpers(self):
         control,_ = self.paired_cycles(False,scan=True)
@@ -477,6 +547,19 @@ class ObservedTrial(unittest.TestCase):
         ledger = self.lab.DATA_DIR.parent/"cryp13/regime.sqlite3"
         from analysis.cryp13.fixture_evidence import digest as checksum
         with closing(sqlite3.connect(ledger)) as db:
+            receipt = db.execute("SELECT * FROM cryp13_commit_receipts WHERE sequence=1").fetchone()
+            for change in ("DELETE FROM cryp13_commit_receipts WHERE sequence=1",
+                           "UPDATE cryp13_commit_receipts SET tock=tock+1 WHERE sequence=1",
+                           "UPDATE cryp13_commit_receipts SET proof='changed' WHERE sequence=1"):
+                with db:
+                    db.execute(change)
+                self.assertRaises(ValueError,self.stop_snapshot)
+                with db:
+                    db.execute("INSERT OR REPLACE INTO cryp13_commit_receipts VALUES (?,?,?,?,?,?)",receipt)
+                # Restoring a logical record still changes the SQLite file history.
+                restored = self.stop_snapshot()
+                self.assertNotEqual(restored["history"],snapshot["history"])
+                self.assertEqual(restored,dict(snapshot,history=restored["history"]))
             original = db.execute("SELECT payload FROM cryp13_quote_coverage WHERE rowid=3").fetchone()[0]
             for fault in ("effects","pending"):
                 item = json.loads(original)
