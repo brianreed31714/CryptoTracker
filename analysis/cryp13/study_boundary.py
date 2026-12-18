@@ -5,7 +5,7 @@ import json
 import os
 import stat
 
-from research.strategy16_paper import BOOKS, PaperStudy, digest
+from research.strategy16_paper import BOOKS, PaperStudy, canonical, capture_cycle, digest
 from analysis.cryp13.fixture_evidence import require
 
 
@@ -38,6 +38,51 @@ def _history(path):
     _no_sidecars(path)
     return dict(device=str(initial[0]),file_id=str(initial[1]),length=initial[2],
                 modified_ns=initial[3],sha256=fingerprint.hexdigest())
+
+
+def verify_observation(path, policy, lab_hash, sequence, captures, report):
+    """Reopen a disposable study and compare its last cycle to actual lab inputs.
+
+    Occupied books are allowed during collection only. This is not a cutover.
+    """
+    require(len(captures) == 1 and captures[0]["source_sha256"] == lab_hash)
+    inputs = captures[0]
+    cycle = inputs["observed_at"]
+    expected = capture_cycle(cycle_id=cycle,**inputs)
+    study = PaperStudy(path,policy,read_only=True)
+    with study.connect() as db:
+        db.execute("BEGIN")
+        require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
+        persisted = study._report(db)
+        require(persisted["cycles"] == sequence and persisted["status"] == "PAPER_STUDY_COLLECTING")
+        require(persisted["source_identity_sha256"] == digest([lab_hash,inputs["configuration_sha256"]]))
+        view = json.loads(path.with_name("latest.json").read_bytes())
+        require(digest(persisted) == digest(report) == digest(view))
+        last = persisted["as_of_utc"]
+        rows = db.execute("SELECT id,sha,payload FROM cycles WHERE stamp=?",(last,)).fetchall()
+        require(len(rows) == 1 and rows[0][0] == cycle)
+        record = json.loads(rows[0][2])
+        require(rows[0][1] == digest(record) and record["capture_sha256"] == digest(expected))
+        require(record["captured_at"] == expected["observed_at"])
+        require(datetime.fromisoformat(record["captured_at"]) <= datetime.fromisoformat(last))
+        expected["observed_at"] = last
+        ballots = {}
+        for observation in expected["observations"]:
+            observation["evaluated_at"] = last
+            observation["rows"].sort(key=canonical)
+        expected["observations"].sort(key=canonical)
+        for observation in expected["observations"]:
+            key = observation["observation_id"], observation["token_address"]
+            ballots.setdefault(key,[]).append(observation)
+        for key,group in ballots.items():
+            require(db.execute("SELECT sha FROM observations WHERE id=? AND token=?",key)
+                    .fetchall() == [(digest(group),)])
+        for field in expected.keys() - {"entry_quotes","liquidation_quotes"}:
+            require(digest(record[field]) == digest(expected[field]))
+        states = dict(db.execute("SELECT name,state FROM books"))
+        snapshots = dict(db.execute("SELECT book,state FROM book_snapshots WHERE cycle=? AND stamp=?",
+                                    (cycle,last)))
+        require(set(states) == set(BOOKS) and states == snapshots)
 
 
 def flat_snapshot(path, policy, lab_hash, config_hash):

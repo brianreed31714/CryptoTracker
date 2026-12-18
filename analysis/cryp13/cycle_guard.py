@@ -5,6 +5,7 @@ claim is durable before entering the lab. A pending cycle requires inspection
 of all effects. This is neither an atomic multi-file commit nor OS custody.
 """
 from contextlib import closing
+from copy import deepcopy
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -43,27 +44,48 @@ def _ledgers(lab):
             lab.EQUITY_FILE,lab.DATA_DIR/"signal_actions.csv")
 
 
-def _pin(lab, settings):
+def _study(lab):
+    return lab.DATA_DIR.parent/"strategy16"/"study.sqlite3"
+
+
+def _pin(lab, settings, policy=None):
     directory = lab.DATA_DIR
     path = directory/"fixture_cycles.sqlite3"
     files = list(_ledgers(lab))
     files += [p.with_suffix(".csv.head.sqlite3") for p in files[:-1]]
     ids = [(p.name,_file_id(p)) for p in files+[path]]
+    if policy is not None:
+        from research.strategy16_runtime import release_identity
+        study = _study(lab)
+        manifest = study.with_name("activation.json")
+        expected = dict(mode="PAPER_ONLY",release=release_identity(directory.parent.parent),
+                        policy=asdict(policy))
+        if _digest(json.loads(manifest.read_bytes())) != _digest(expected):
+            raise ValueError("Observer manifest changed")
+        ids.append((_file_id(study),_file_id(manifest),expected))
     return _digest([str(directory),directory.stat().st_dev,directory.stat().st_ino,
                     ids,_identity(lab,settings)])
 
 
-def _effect_head(lab):
+def _effect_head(lab,policy=None):
     # Test copies only. Full scans here are not a production latency claim.
     paths = list(_ledgers(lab))
     paths += [p.with_suffix(".csv.head.sqlite3") for p in paths[:-1]]
     paths.extend(sorted(lab.DATA_DIR.glob("observer-*.receipt")))
     if lab.STATE_FILE.exists():
         paths.append(lab.STATE_FILE)
-    return _digest([(p.name,_file_id(p),sha256(p.read_bytes()).hexdigest()) for p in paths])
+    effects = [(p.name,_file_id(p),sha256(p.read_bytes()).hexdigest()) for p in paths]
+    if policy is not None:
+        from analysis.cryp13.study_boundary import _history
+        study = _study(lab)
+        effects.append(_history(study))
+        view = study.with_name("latest.json")
+        if os.path.lexists(view):
+            effects.append((_file_id(view),sha256(view.read_bytes()).hexdigest()))
+    return _digest(effects)
 
 
-def prepare_trial(lab,settings,seed):
+def prepare_trial(lab,settings,seed,*,policy=None):
     """Claim a new directory. Never bootstrap beside existing evidence."""
     directory = lab.DATA_DIR
     if directory.resolve() != directory.absolute():
@@ -74,13 +96,19 @@ def prepare_trial(lab,settings,seed):
     seed()
     if lab.STATE_FILE.exists():
         raise ValueError("Existing state")
-    enrollment = (_pin(lab,settings), uuid4().hex)
+    if policy is not None:
+        from research.strategy16_paper import PaperStudy
+        study = _study(lab)
+        if (os.path.lexists(study.with_name("latest.json")) or
+                PaperStudy(study,policy,read_only=True).report()["status"] != "NO_OBSERVATIONS"):
+            raise ValueError("Existing observer evidence")
+    enrollment = (_pin(lab,settings,policy), uuid4().hex)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE cycle (slot INTEGER PRIMARY KEY CHECK(slot=1), "
                    "binding TEXT NOT NULL, cohort TEXT NOT NULL, sequence INTEGER NOT NULL, "
                    "phase TEXT NOT NULL, effects TEXT NOT NULL)")
         db.execute("INSERT INTO cycle VALUES(1, ?, ?, 0, 'complete', ?)",
-                   (*enrollment,_effect_head(lab)))
+                   (*enrollment,_effect_head(lab,policy)))
     return enrollment
 
 
@@ -109,11 +137,11 @@ def _verify_rows(lab,before,candidates):
         raise ValueError("Missing equity evidence")
 
 
-def run_trial(lab, sequence, candidates, settings, *, enrollment, **callbacks):
+def run_trial(lab, sequence, candidates, settings, *, enrollment, policy=None, **callbacks):
     if type(sequence) is not int or sequence < 1:
         raise ValueError("Invalid cycle sequence")
     path = lab.DATA_DIR/"fixture_cycles.sqlite3"
-    if not path.is_file() or _pin(lab,settings) != enrollment[0]:
+    if not path.is_file() or _pin(lab,settings,policy) != enrollment[0]:
         raise ValueError("Missing or changed journal, ledger or configuration")
     with closing(sqlite3.connect(path.as_uri()+"?mode=rw", uri=True, timeout=0)) as db:
         db.execute("PRAGMA synchronous=FULL")
@@ -122,7 +150,7 @@ def run_trial(lab, sequence, candidates, settings, *, enrollment, **callbacks):
             changed = db.execute("UPDATE cycle SET sequence=?, phase='pending' WHERE "
                                  "slot=1 AND binding=? AND cohort=? AND sequence=? "
                                  "AND phase='complete' AND effects=?",
-                                 (sequence,*enrollment,sequence-1,_effect_head(lab)))
+                                 (sequence,*enrollment,sequence-1,_effect_head(lab,policy)))
             if changed.rowcount != 1:
                 raise ValueError("Incomplete, duplicate or out-of-order cycle")
         # Commit before entering the lab, including its independent observer.
@@ -130,29 +158,47 @@ def run_trial(lab, sequence, candidates, settings, *, enrollment, **callbacks):
         receipt = lab.DATA_DIR/f"observer-{sequence}.receipt"
         if receipt.exists():
             raise ValueError("Unexpected prior observer receipt")
+        if policy is not None:
+            observer = callbacks["strategy16_observer"]
+            captures = []
+
+            def record(**inputs):
+                captures.append(deepcopy(inputs))
+                return observer(**inputs)
+
+            callbacks["strategy16_observer"] = record
         result = lab.run_paper_research(candidates,settings,**callbacks)
+        status = "FIXTURE" if policy is None else "PAPER_STUDY_COLLECTING"
         if (set(result.get("models",{})) != set(lab.MODEL_SPECS) or
-                result.get("strategy16",{}).get("status") != "FIXTURE" or
-                lab._pending or _pin(lab,settings) != enrollment[0]):
+                result.get("strategy16",{}).get("status") != status or
+                lab._pending or _pin(lab,settings,policy) != enrollment[0]):
             raise ValueError("Incomplete lab result")
-        if not receipt.is_file() or receipt.is_symlink() or receipt.stat().st_nlink != 1:
-            raise ValueError("Missing observer receipt")
-        evidence = json.loads(receipt.read_bytes())
-        if (evidence != dict(sequence=sequence,source=lab._STRATEGY16_LAB_SOURCE_SHA256,
-                             cohort=enrollment[1],status="FIXTURE",
-                             tokens=[c["token_address"] for c in candidates])):
-            raise ValueError("Mismatched observer receipt")
+        if policy is None:
+            if not receipt.is_file() or receipt.is_symlink() or receipt.stat().st_nlink != 1:
+                raise ValueError("Missing observer receipt")
+            evidence = json.loads(receipt.read_bytes())
+            if (evidence != dict(sequence=sequence,source=lab._STRATEGY16_LAB_SOURCE_SHA256,
+                                 cohort=enrollment[1],status="FIXTURE",
+                                 tokens=[c["token_address"] for c in candidates])):
+                raise ValueError("Mismatched observer receipt")
         state = json.loads(lab.STATE_FILE.read_bytes())
         if state["models"] != result["models"] or state["last_regime"] != result["regime"]:
             raise ValueError("State readback mismatch")
         _verify_rows(lab,before,candidates)
         if lab._written.get(lab.TRADE_FILE,[]) != result.get("trade_events"):
             raise ValueError("Missing trades")
+        effects = _effect_head(lab,policy)
+        if policy is not None:
+            from analysis.cryp13.study_boundary import verify_observation
+            verify_observation(_study(lab),policy,lab._STRATEGY16_LAB_SOURCE_SHA256,
+                               sequence,captures,result["strategy16"])
+            if effects != _effect_head(lab,policy):
+                raise ValueError("Observer effects changed during verification")
         with db:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("UPDATE cycle SET phase='complete',effects=? WHERE "
                                  "slot=1 AND binding=? AND cohort=? AND sequence=? AND phase='pending'",
-                                 (_effect_head(lab),*enrollment,sequence))
+                                 (effects,*enrollment,sequence))
             if changed.rowcount != 1:
                 raise ValueError("Lost cycle claim")
         return result
