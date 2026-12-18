@@ -65,6 +65,8 @@ jobs:
           python -m py_compile publish_daily_evidence.py
           python -m py_compile build_daily_review_bundle.py
           python -m py_compile auto_trader_with_alerts_v11_10_research_fairness.py
+      - name: Verify isolated provisional paper inputs and accounting
+        run: python -B -m unittest discover -s analysis/cryp13
       - name: Smoke test research module
         run: |
           python - <<'PY'
