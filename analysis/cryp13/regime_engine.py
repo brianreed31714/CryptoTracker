@@ -209,7 +209,52 @@ def _early_exits(arms, spec):
     return exits
 
 
-def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
+CONFIRM = "dec13.early_breakout.confirmations.1"
+
+
+def _confirmation(lab,record,prior,ranked,regime,ttl):
+    """Consecutive scheduled pre-allocation signals, never consecutive file rows."""
+    from analysis.cryp13.scan_evidence import inspect_scan
+    trace = record.get("early_scan")
+    if trace is None:
+        return None,None
+    try:
+        start = record["start_utc_ns"]
+        checked = time_ns()
+        require(trace["cycle"]==record["cycle"] and trace["started"]<=start)
+        require(record["end_utc_ns"]<=checked and 0<=record["elapsed_ns"]<=ttl)
+        require(trace["enriched_sha256"]==digest(record["candidates"]))
+        require(all(o.get("received",start+1)<=start for o in trace["outcomes"]))
+        interval,due = trace["interval_ns"],trace["scheduled_ns"]
+        require(type(interval) is int and interval>0 and type(due) is int)
+        require(trace["session"] <= due <= trace["started"] < due+interval)
+        scan = inspect_scan(trace,record["candidates"],checked,ttl,None,lab_start=start)
+        require(scan["roster_fresh"])
+        owner = "early_breakout"
+        spec = lab.MODEL_SPECS[owner]
+        qualified = []
+        for row,score in ranked:
+            safe,why = lab._model_safety_pass(owner,row,spec,regime,score)
+            if safe and not why and row["price_usd"]>0:
+                qualified.append(row["token_address"])
+        current = dict(cycle=record["cycle"],session=scan["session"],attempt=scan["attempt"],
+                       started=scan["started"],scheduled_ns=due,interval_ns=interval,
+                       qualified=sorted(qualified),trace_sha256=scan["trace_sha256"])
+        previous = prior.get("confirmation") if prior else None
+        if not previous or previous["session"]!=current["session"]:
+            return current,None
+        require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=scan["started"])
+        require(digest(previous)==prior["confirmation_sha256"])
+        if (previous["attempt"]+1!=current["attempt"] or previous["interval_ns"]!=interval
+                or previous["started"]+interval!=due):
+            return current,None
+        return current,set(previous["qualified"])
+    except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
+        # Losing optional confirmation evidence cannot prevent a required exit.
+        return None,None
+
+
+def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns, include_confirmation=False):
     """Offline only. Follow a new Early entry, never a previously held position."""
     from analysis.cryp13.cycle_inputs import measures
     require(settings.get("LIVE_TRADING") is False and record["order_allowed"] is False)
@@ -219,7 +264,10 @@ def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
     arms = {k:v for k,v in pilot_rows().items() if k.startswith((
         "dec13.early_breakout.score_floor.","dec13.early_breakout.risk_on_only.",
         "dec13.early_breakout.stop_loss_pct.","dec13.early_breakout.max_hold_minutes."))}
-    require(len(arms)==10)
+    require(len(arms)==10 and type(include_confirmation) is bool)
+    if include_confirmation:
+        arms[CONFIRM] = pilot_rows()[CONFIRM]
+        require(arms[CONFIRM]["definition"]["change"]=={"confirmations":2})
     regime = checked_regime(lab,record)
     spec = lab.MODEL_SPECS[owner]
     require(spec.size_key=="EARLY" and spec.roundtrip_floor==99 and spec.threshold==62)
@@ -233,6 +281,9 @@ def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
         require(actual["scores"][owner]==lab._model_score(row,spec,regime))
         ranked.append((row,actual["scores"][owner]))
     ranked.sort(key=lambda pair:pair[1],reverse=True)
+    confirmation,previous = None,None
+    if include_confirmation:
+        confirmation,previous = _confirmation(lab,record,prior,ranked,regime,freshness_ns)
     # Measure the participation constraint before applying it. A safety pass
     # without a matching parent BUY is not an executable opportunity.
     allowed, coverage = {}, {}
@@ -240,10 +291,15 @@ def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
         if prior and prior["models"][key].get("position"):
             coverage[key] = "held_at_cycle_start"
             continue
+        if key==CONFIRM and previous is None:
+            coverage[key] = "confirmation_unavailable"
+            continue
         effective = _variant_spec(spec,arm["definition"]["change"])
         for row,score in ranked:
             safe,why = lab._model_safety_pass(owner,row,effective,regime,score)
             if not safe or why or row["price_usd"]<=0:
+                continue
+            if key==CONFIRM and row["token_address"] not in previous:
                 continue
             if entry is None:
                 coverage[key] = "no_parent_buy"
@@ -256,10 +312,17 @@ def simulate_early_fixture(lab, record, settings, prior, *, freshness_ns):
         else:
             coverage[key] = "no_signal"
     result = _cycle(_trial_lab(lab),record,settings,prior,freshness_ns,None,allowed,early=arms)
+    if confirmation is not None and time_ns()-confirmation["started"]>freshness_ns:
+        # Do not persist a late signal for the next attempt or credit a late BUY.
+        require(not any(t.get("model")==CONFIRM and t.get("action")=="BUY"
+                        for _,t in result["events"]))
+        confirmation = None
     _link_entries(lab,result,record,entry,owner)
     for key,model in result["models"].items():
         if model.get("position") and not (prior and prior["models"][key].get("position")):
             require("parent_link" in model["position"])
+    if include_confirmation:
+        result.update(confirmation=confirmation,confirmation_sha256=digest(confirmation))
     result.update(source="synthetic_callbacks",states=_states(result),order_allowed=False,
                   exit_terms=exits,entry_coverage=coverage,
                   paper_execution_eligible=False)
