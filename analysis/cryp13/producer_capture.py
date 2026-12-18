@@ -33,7 +33,7 @@ def legs(check):
                          for s in check["samples"]])
 
 
-def observe(run, candidates, settings, *, sink=None, at_receipt=None, **kwargs):
+def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, **kwargs):
     if sink is None or type(candidates) not in (list, tuple):
         return run(candidates, settings, **kwargs)
     try:
@@ -87,6 +87,8 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, **kwargs):
                     check = at_receipt(prefix)
                     check["completed_offset_ns"] = monotonic_ns()-start
                     event["at_receipt"] = check
+                if seal is not None:
+                    seal(event)
             except Exception:
                 record["invalid"] = True
             return result

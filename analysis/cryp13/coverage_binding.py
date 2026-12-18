@@ -1,10 +1,13 @@
 """Consistency checks for diagnostic coverage. No authority or execution grant."""
 from dataclasses import asdict
+from functools import lru_cache, partial
 from hashlib import sha256
+from importlib import import_module
+from inspect import CO_NEWLOCALS
 import os
 from pathlib import Path
 import re
-from types import CodeType
+from types import CodeType, FunctionType
 
 from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.pilot import identity
@@ -12,19 +15,46 @@ from analysis.cryp13.regime_inputs import ARMS
 from analysis.cryp13.screen import pilot_rows
 
 
+def _functions(path,raw):
+    code = compile(raw,str(path),"exec",dont_inherit=True)
+    return {c.co_name:c for c in code.co_consts if isinstance(c,CodeType)
+            and c.co_flags & CO_NEWLOCALS and not c.co_name.startswith("<")}
+
+
+_compiled = lru_cache(maxsize=32)(_functions)
+
+
+def _loaded(module,path):
+    require(Path(module.__file__).resolve() == path.resolve())
+    raw = path.read_bytes()
+    require(_compiled.__wrapped__ is _functions)
+    functions = _compiled(path,raw)
+    require(functions)
+    for name,code in functions.items():
+        fn = getattr(module,name)
+        require(type(fn) is FunctionType and fn.__globals__ is vars(module) and fn.__code__ == code)
+    return sha256(raw).hexdigest()
+
+
+def caller_identity(run,lab):
+    """Only the direct paper function or the explicit disposable trial is supported."""
+    from analysis.cryp13.cycle_guard import run_trial
+    if run is lab.run_paper_research:
+        return dict(kind="paper_lab")
+    require(type(run) is partial and run.func is run_trial and len(run.args)==2
+            and run.args[0] is lab and type(run.args[1]) is int and run.args[1]>0
+            and set(run.keywords)=={"enrollment","policy"})
+    return dict(kind="disposable_trial",sequence=run.args[1],
+                trial_sha256=digest([run.keywords["enrollment"],asdict(run.keywords["policy"])]))
+
+
 def coverage_manifest(producer,lab,settings):
     """Compare the scoring functions actually used with the supplied lab bytes."""
     require(type(producer) is str and re.fullmatch("[0-9a-f]{64}",producer))
     path = Path(lab.__file__)
     raw = path.read_bytes()
-    source = sha256(raw).hexdigest()
-    require(source == lab._STRATEGY16_LAB_SOURCE_SHA256)
-    code = compile(raw,str(path),"exec",dont_inherit=True)
-    functions = {c.co_name:c for c in code.co_consts if isinstance(c,CodeType)}
-    for name in ("_num","_features","_regime","_model_score","_model_safety_pass",
-                 "_run_paper_research","run_paper_research"):
-        fn = getattr(lab,name)
-        require(fn.__globals__ is vars(lab) and fn.__code__ == functions[name])
+    source = _loaded(lab,path)
+    require(source == lab._STRATEGY16_LAB_SOURCE_SHA256 == sha256(raw).hexdigest())
     frozen = {key:row for key,row in pilot_rows().items() if key.startswith(
         ("dec13.regime_filtered.score_floor.","dec13.regime_filtered.liquidity_usd."))}
     require(len(frozen) == 7 and digest(frozen) == digest(ARMS))
@@ -44,7 +74,8 @@ def coverage_manifest(producer,lab,settings):
                   sizes={k:settings.get(k) for k in ("NORMAL_TRADE_SIZE_USDC","EARLY_ACCEL_TRADE_SIZE_USDC")})
     modules = ("coverage_binding","cycle_guard","paper_hook","producer_capture","quote_coverage",
                "regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")
-    files = {k:sha256(Path(__file__).with_name(k+".py").read_bytes()).hexdigest() for k in modules}
+    files = {k:_loaded(import_module("analysis.cryp13."+k),Path(__file__).with_name(k+".py"))
+             for k in modules}
     return dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v2",producer_sha256=producer,
                 lab_sha256=source,config_sha256=digest(inputs),modules_sha256=digest(files),
                 terms_sha256=digest(terms))

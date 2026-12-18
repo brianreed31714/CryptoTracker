@@ -88,7 +88,7 @@ class PairedCaller(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),
                                      [("cryp13_quote_coverage",)])
                     self.assertEqual(len(data["decisions"]),7)
-                    self.assertEqual(data["binding"],manifest)
+                    self.assertEqual(data["binding"],dict(manifest,caller={"kind":"paper_lab"}))
                     self.assertFalse(data["paper_execution_eligible"])
                     self.assertEqual(data["data_quality"]["helius_status"],"AVAILABLE")
                     statuses = [e["at_receipt"]["status"] for e in data["timings"]

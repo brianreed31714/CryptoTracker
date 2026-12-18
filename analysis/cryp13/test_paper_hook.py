@@ -77,20 +77,19 @@ class Hook(unittest.TestCase):
             db.close()
             self.assertRaises(ValueError,configured_run,tmp,run,"other",base.lab)
             bound = configured_run(tmp,run,producer,base.lab)
-            with patch("analysis.cryp13.paper_hook.run_cycle") as capture:
+            with patch("builtins.print") as warning:
                 for settings in ({},{"LIVE_TRADING":True},{"LIVE_TRADING":0}):
                     bound([],settings,strategy16_observer=object())
                 bound([],{"LIVE_TRADING":False})
-                capture.assert_not_called()
+                warning.assert_not_called()
                 bound([],{"LIVE_TRADING":False},strategy16_observer=object())
-                capture.assert_called_once()
-                self.assertEqual(capture.call_args.kwargs["freshness_ns"],30000000000)
-                self.assertEqual(run.call_count,4)
+                # A substituted callable must never be attributed to the lab.
+                warning.assert_called_once_with("CRYP13 ledger unavailable")
+                self.assertEqual(run.call_count,5)
                 path.unlink()
                 bound([],{"LIVE_TRADING":False},strategy16_observer=object())
                 self.assertFalse(path.exists())
-                capture.assert_called_once()
-                self.assertEqual(run.call_count,5)
+                self.assertEqual(run.call_count,6)
 
     def test_binding_drift_never_replays_or_suppresses_controls(self):
         from analysis.cryp13.paper_hook import configured_run
@@ -98,9 +97,10 @@ class Hook(unittest.TestCase):
         producer = "a"*64
         settings = dict(LIVE_TRADING=False,NORMAL_TRADE_SIZE_USDC=1)
         lab = base.lab
-        calls = Mock(return_value="control")
-        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print"), \
-                patch("analysis.cryp13.paper_hook.run_cycle") as capture:
+        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print") as warning, ExitStack() as stack:
+            for attr in ("DATA_DIR","STATE_FILE","OBS_FILE","DECISION_FILE","TRADE_FILE",
+                         "SHADOW_TRADE_FILE","EQUITY_FILE","SUMMARY_DIR"):
+                stack.enter_context(patch.object(lab,attr,Path(tmp)/getattr(lab,attr).name))
             folder = Path(tmp)/"data"/"cryp13"
             folder.mkdir(parents=True)
             manifest = folder/"activation.json"
@@ -108,13 +108,14 @@ class Hook(unittest.TestCase):
             path = folder/"regime.sqlite3"
             with closing(sqlite3.connect(path)) as db:
                 db.execute("PRAGMA application_id=0x43523133")
-            bound = configured_run(tmp,calls,producer,lab)
+            bound = configured_run(tmp,lab.run_paper_research,producer,lab)
 
             def controls_only(config=settings):
-                calls.reset_mock()
-                self.assertEqual(bound([],config,strategy16_observer=object()),"control")
-                calls.assert_called_once()
-                capture.assert_not_called()
+                warning.reset_mock()
+                observer = Mock(return_value={})
+                bound([],config,strategy16_observer=observer)
+                observer.assert_called_once()
+                warning.assert_any_call("CRYP13 ledger unavailable")
 
             controls_only(dict(settings,NORMAL_TRADE_SIZE_USDC=2))
             controls_only(dict(settings,EXEC_ROUNDTRIP_SAMPLES=1))
@@ -122,6 +123,11 @@ class Hook(unittest.TestCase):
             with patch.dict(os.environ,PAPER_EXIT_CONFIRMATIONS="changed"):
                 controls_only()
             with patch.object(lab,"_model_score",lambda *_:0):
+                controls_only()
+            for helper in ("_clip","_name_novelty","_safety_pass"):
+                with patch.object(lab,helper,lambda *_:0):
+                    controls_only()
+            with patch("analysis.cryp13.quote_coverage.summarize",lambda *_:{}):
                 controls_only()
             with patch.dict(lab.MODEL_SPECS,regime_filtered=replace(
                     lab.MODEL_SPECS["regime_filtered"],threshold=0)):
@@ -136,8 +142,6 @@ class Hook(unittest.TestCase):
             controls_only()
 
     def test_post_callback_config_change_discards_coverage_only(self):
-        from analysis.cryp13.paper_hook import configured_run
-        producer = "a"*64
         settings = dict(LIVE_TRADING=False,NORMAL_TRADE_SIZE_USDC=1)
         fixture = base.Inputs()
         fixture.setUp()
@@ -145,16 +149,60 @@ class Hook(unittest.TestCase):
             config["NORMAL_TRADE_SIZE_USDC"] = 2
             return "control"
         run = Mock(side_effect=change)
-        with tempfile.TemporaryDirectory() as tmp, patch("builtins.print") as warning:
-            folder = Path(tmp)/"data"/"cryp13"
-            folder.mkdir(parents=True)
-            (folder/"activation.json").write_text(json.dumps(coverage_manifest(producer,base.lab,settings)))
-            path = folder/"regime.sqlite3"
-            with closing(sqlite3.connect(path)) as db:
-                db.execute("PRAGMA application_id=0x43523133")
-            bound = configured_run(tmp,run,producer,base.lab)
-            self.assertEqual(bound([fixture.c],settings,strategy16_observer=object()),"control")
+        with closing(sqlite3.connect(":memory:")) as db, patch("builtins.print") as warning:
+            result = run_cycle(run,[fixture.c],settings,lab=base.lab,pilot_db=db,
+                               freshness_ns=30000000000,validate=lambda:dict(settings))
+            self.assertEqual(result,"control")
             run.assert_called_once()
             warning.assert_called_once_with("CRYP13 paper cycle unavailable")
-            with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),[])
+
+    def test_transient_drift_during_entry_or_sell_disables_receipt(self):
+        for side in ("integrity_lookup","exit_value_lookup"):
+            fixture = base.Inputs()
+            fixture.setUp()
+            original = dict(fixture.c)
+            def control(rows,config,**kwargs):
+                rows[0]["liquidity"] = 1
+                result = kwargs[side](rows[0],1) if side=="integrity_lookup" else kwargs[side](rows[0])
+                rows[0].update(original)
+                return result
+            answer = next(iter(fixture.cache.values())) if side=="integrity_lookup" else 0.99
+            callback = Mock(return_value=answer)
+            with closing(sqlite3.connect(":memory:")) as db, patch("builtins.print") as warning:
+                result = run_cycle(control,[fixture.c],{},lab=base.lab,pilot_db=db,
+                                   freshness_ns=30000000000,**{side:callback})
+                self.assertIs(result,answer)
+                self.assertEqual(fixture.c,original)
+                callback.assert_called_once()
+                warning.assert_called_once_with("CRYP13 paper cycle unavailable")
                 self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),[])
+
+    def test_changed_binding_after_insert_rolls_back_new_row(self):
+        from analysis.cryp13.quote_coverage import append_coverage
+        from analysis.cryp13.fixture_evidence import digest
+        from time import time_ns
+        now = time_ns()
+        record = dict(cycle="trial",start_utc_ns=now,end_utc_ns=now,elapsed_ns=0,
+                      candidates=[],scored=[],events=[],data_quality={},
+                      order_allowed=False,producer_authenticated=False)
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE cryp13_quote_coverage(cycle TEXT PRIMARY KEY,payload TEXT)")
+            db.execute("INSERT INTO cryp13_quote_coverage VALUES ('prior','intact')")
+            db.commit()
+            seen = []
+            def verify():
+                self.assertTrue(db.in_transaction)
+                seen.append(db.execute("SELECT count(*) FROM cryp13_quote_coverage").fetchone()[0])
+                if seen[-1]==2:
+                    raise ValueError("Lost binding")
+            def append(receipts):
+                append_coverage(db,json.dumps(record).encode(),"{}",30000000000,lab=base.lab,
+                                binding=None,inputs=digest([]),receipts=receipts,recheck=verify)
+            with self.assertRaisesRegex(ValueError,"Lost binding"):
+                append(())
+            self.assertEqual(seen,[1,2])
+            self.assertRaises(ValueError,append,("unmatched",))
+            self.assertFalse(db.in_transaction)
+            self.assertEqual(db.execute("SELECT * FROM cryp13_quote_coverage").fetchall(),
+                             [("prior","intact")])

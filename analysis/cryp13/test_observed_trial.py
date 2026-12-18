@@ -172,7 +172,11 @@ class ObservedTrial(unittest.TestCase):
                 for cycle,payload in db.execute("SELECT cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"):
                     item = json.loads(payload)
                     self.assertEqual(item["cycle"],cycle)
+                    caller = item["binding"].pop("caller")
+                    self.assertEqual(caller["kind"],"disposable_trial")
+                    self.assertEqual(caller["sequence"],len(reports)+1)
                     self.assertEqual(item["binding"],manifest)
+                    self.assertEqual(len(item["receipt_digests"]),len(item["timings"]))
                     reports.append(item)
         else:
             self.assertFalse(directory.exists())

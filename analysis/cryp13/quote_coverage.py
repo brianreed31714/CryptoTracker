@@ -6,7 +6,7 @@ import json
 from time import time_ns
 
 from analysis.cryp13.cycle_inputs import roundtrip
-from analysis.cryp13.fixture_evidence import require
+from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.pilot import identity
 from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
@@ -147,16 +147,26 @@ def summarize(record, settings, ttl, *, lab):
     return report
 
 
-def append_coverage(db, record, settings, ttl, *, lab, binding):
+def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck):
     require(not db.in_transaction)
-    report = summarize(record,settings,ttl,lab=lab)
-    report["binding"] = binding
-    payload = json.dumps(report,allow_nan=False)
     db.execute("BEGIN IMMEDIATE")
     try:
+        recheck()
+        record = json.loads(data)
+        require(digest(record["candidates"]) == inputs)
+        require(tuple(map(digest,record["events"])) == receipts)
+        report = summarize(record,json.loads(frozen),ttl,lab=lab)
+        report["binding"] = binding
+        report["inputs_sha256"] = inputs
+        report["receipt_digests"] = receipts
+        report["cycle_sha256"] = digest([record,binding,json.loads(frozen),ttl])
+        payload = json.dumps(report,allow_nan=False)
         db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("
                    "cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
         db.execute("INSERT INTO cryp13_quote_coverage VALUES (?,?)",(record["cycle"],payload))
+        require(db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
+                           (record["cycle"],)).fetchall() == [(payload,)])
+        recheck()
         db.commit()
     except BaseException:
         db.rollback()

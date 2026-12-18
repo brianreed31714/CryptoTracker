@@ -1,26 +1,45 @@
 """Optional post-control capture. No database discovery or runtime enable switch."""
 import json
-from analysis.cryp13.producer_capture import observe
+from analysis.cryp13.producer_capture import observe, snapshot
+from analysis.cryp13.fixture_evidence import digest, require
 
 
 def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=None,
               validate=None, **kwargs):
-    if pilot_db is None:
+    if pilot_db is None or type(candidates) not in (list,tuple):
         return run(candidates, settings, **kwargs)
     status = {"state":"unavailable"}
+    receipts = []
+    try:
+        initial = digest([snapshot(row) for row in candidates])
+        config = {k:settings[k] for k in ("NORMAL_TRADE_SIZE_USDC","EXECUTION_INTEGRITY_ENABLED",
+                  "EXEC_ROUNDTRIP_SAMPLES") if k in settings}
+        frozen = json.dumps(config,sort_keys=True,allow_nan=False)
+        binding = validate() if validate is not None else None
+    except Exception:
+        return run(candidates, settings, **kwargs)
+
+    def recheck():
+        require(digest([snapshot(row) for row in candidates]) == initial)
+        if validate is not None:
+            require(validate() == binding)
+
+    def seal(event):
+        recheck()
+        receipts.append(digest(event))
 
     def save(data):
         from analysis.cryp13.quote_coverage import append_coverage
-        record = json.loads(data)
-        binding = validate() if validate is not None else None
-        append_coverage(pilot_db, record, settings, freshness_ns,lab=lab,binding=binding)
+        append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
+                        inputs=initial,receipts=tuple(receipts),recheck=recheck)
         status["state"] = "recorded"
 
     def check(prefix):
         from analysis.cryp13.quote_coverage import check_receipt
-        return check_receipt(prefix, settings, freshness_ns,lab=lab)
+        recheck()
+        return check_receipt(prefix,json.loads(frozen),freshness_ns,lab=lab)
 
-    result = observe(run,candidates,settings,sink=save,at_receipt=check,**kwargs)
+    result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,**kwargs)
     if status["state"] != "recorded":
         print("CRYP13 paper cycle unavailable")
     return result
@@ -39,7 +58,7 @@ def configured_run(root, run, producer, lab):
     if (path.resolve() != path or manifest.resolve() != manifest or
             not path.is_file() or path.stat().st_nlink != 1):
         raise ValueError("Missing or redirected pilot ledger")
-    from analysis.cryp13.coverage_binding import coverage_manifest
+    from analysis.cryp13.coverage_binding import coverage_manifest, caller_identity
     from analysis.cryp13.cycle_guard import _file_id
     expected = json.loads(manifest.read_text(encoding="utf-8"))
     files = (_file_id(path),_file_id(manifest))
@@ -56,7 +75,7 @@ def configured_run(root, run, producer, lab):
                     settings.get("LIVE_TRADING") is not False or
                     coverage_manifest(producer,lab,settings) != expected):
                 raise ValueError("Coverage binding changed")
-            return expected
+            return dict(expected,caller=caller_identity(run,lab))
 
         try:
             validate()
