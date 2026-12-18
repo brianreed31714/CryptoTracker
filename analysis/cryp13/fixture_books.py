@@ -1,6 +1,6 @@
 """Synthetic pilot accounting tests only. No order interface or persistent balances."""
 from decimal import Decimal
-from pilot import VERSION
+from pilot import VERSION, identity, pilot_terms
 from packet import packet
 import json
 
@@ -13,7 +13,10 @@ def amount(value):
 
 def limits(row):
     # Preserve the frozen control limits even when a design asks for more.
-    return {"Early Breakout": (4,30), "Whale Luna": (5,60),
+    terms = pilot_terms(row)
+    if "stop" in terms:
+        return terms["stop"], terms["hold"]
+    return {"Whale Luna": (5,60),
             "Regime Filtered": (5,45), "Strict Baseline": (6,30)}[row["definition"]["control"]]
 
 
@@ -27,7 +30,7 @@ class FixtureBooks:
 
     def mark(self, key, decision, quote, *, size, cap, second):
         row = self.rows[key]
-        if (decision["version"] != VERSION or decision["definition"] != row["definition_sha256"]
+        if (decision["version"] != VERSION or decision["definition"] != identity(row)
                 or decision["order_allowed"] is not False or quote["fixture"] is not True
                 or quote["risk_checked"] is not True or type(second) is not int
                 or second <= self.last.get(key,-1) or type(quote["second"]) is not int

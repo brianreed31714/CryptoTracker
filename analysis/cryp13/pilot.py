@@ -3,7 +3,29 @@ from math import isfinite
 from packet import packet
 import json
 
-VERSION = "dec17.provisional.v1"
+VERSION = "dec17.provisional.v1.10956"
+WHALE_SCALE = (120, 25, 100, 10)
+WHALE_BASE = (60, 18, 14, 8)
+
+
+def pilot_terms(row):
+    arm = row["definition"]
+    change = arm.get("change", {})
+    terms = dict(version=VERSION, frozen=row["definition_sha256"])
+    if arm["control"] == "Early Breakout":
+        stop = change.get("stop_loss_pct", 4)
+        hold = change.get("max_hold_minutes", 30)
+        terms.update(stop=min(stop, 4), hold=min(hold, 30),
+                     capped_control_equivalent=stop > 4 or hold > 30)
+    if arm["control"] == "Whale Luna":
+        terms.update(features=["quant", "whale", "ai", "social"], scale=WHALE_SCALE,
+                     omission_base=WHALE_BASE, threshold=58)
+    return terms
+
+
+def identity(row):
+    from hashlib import sha256
+    return sha256(json.dumps(pilot_terms(row),sort_keys=True).encode()).hexdigest()
 
 
 def number(x):
@@ -20,11 +42,11 @@ def flag(x):
 
 def score_whale(change, obs):
     names = ("quant", "whale", "ai", "social")
-    weights = list(change.get("weights_pct", [60, 18, 14, 8]))
+    weights = list(change.get("weights_pct", WHALE_BASE))
     if "omit_and_renormalize" in change:
         weights[names.index(change["omit_and_renormalize"])] = 0
     total = sum(w * min(1, max(0, number(obs[k])/scale))
-                for k, scale, w in zip(names, (120, 25, 100, 10), weights) if w)
+                for k, scale, w in zip(names, WHALE_SCALE, weights) if w)
     return 100 * total / sum(weights)
 
 
@@ -99,5 +121,5 @@ def evaluate(obs):
         except (KeyError, ValueError, TypeError, OverflowError):
             status = "UNAVAILABLE"
         result[key] = dict(version=VERSION, mint=obs.get("mint"), cycle=obs.get("cycle"), status=status, order_allowed=False,
-                           definition=row["definition_sha256"], constraint=row["reason"])
+                           definition=identity(row), constraint=("capped_control_equivalent" if pilot_terms(row).get("capped_control_equivalent") else row["reason"]))
     return result

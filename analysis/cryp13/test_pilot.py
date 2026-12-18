@@ -42,3 +42,16 @@ class SignalTests(unittest.TestCase):
     def test_gaps(self):
         rows = evaluate(dict(sample(),completed_volumes=[0]*13,scheduled_breadth=[]))
         self.assertEqual(sum(r["status"]=="UNAVAILABLE" for r in rows.values()),8)
+
+    def test_pilot_identity_and_caps(self):
+        rows = evaluate(sample())
+        self.assertEqual(len({r["definition"] for r in rows.values()}),39)
+        self.assertEqual({k for k,r in rows.items() if r["constraint"]=="capped_control_equivalent"},
+                         {"dec13.early_breakout."+field+"."+index
+                          for field in ("stop_loss_pct","max_hold_minutes") for index in ("2","3")})
+
+    def test_whale_pilot_clipping(self):
+        obs = dict(sample(), quant=240, whale=0, ai=0, social=0)
+        self.assertEqual(score_whale({"omit_and_renormalize":"quant"},obs),0)
+        self.assertAlmostEqual(score_whale({"omit_and_renormalize":"whale"},obs),6000/82)
+        self.assertRaises(KeyError,score_whale,{"weights_pct":[50,35,10,5]},dict(balanced=100))
