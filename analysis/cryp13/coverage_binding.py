@@ -48,10 +48,31 @@ def caller_identity(run,lab):
                 trial_sha256=digest([run.keywords["enrollment"],asdict(run.keywords["policy"])]))
 
 
+def _mark_source(scanner, root):
+    """Bind the optional mark dependency without importing it into legacy controls."""
+    import sys
+    aliases = ("_positive_usd","_solana_key")
+    if not hasattr(scanner,"get_requested_pair"):
+        require(not any(hasattr(scanner,k) for k in aliases))
+        return None
+    helper = sys.modules.get("research.paper_mark_identity")
+    require(helper is not None and getattr(sys.modules.get("research"),"paper_mark_identity",None) is helper)
+    path = root/"research"/"paper_mark_identity.py"
+    require(path.resolve()==path and path.is_file())
+    source = _loaded(helper,path)
+    for name in aliases:
+        require(getattr(scanner,name,None) is getattr(helper,name,None)
+                and type(getattr(helper,name,None)) is FunctionType)
+    require(getattr(helper,"_BASE58",None)=="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+    return source
+
+
 def freeze_selection(scanner,settings):
     """Freeze only the scalar inputs used to discover and select the watchlist."""
     require(scanner is import_module("market_scanner_2"))
-    scanner_source = _loaded(scanner,Path(__file__).resolve().parents[2]/"market_scanner_2.py")
+    root = Path(__file__).resolve().parents[2]
+    scanner_source = _loaded(scanner,root/"market_scanner_2.py")
+    marks = _mark_source(scanner,root)
     scanner_config = {k:getattr(scanner,k) for k in (
         "DEXSCREENER_BASE","MIN_LIQUIDITY","MIN_MARKET_CAP","MAX_MARKET_CAP",
         "MIN_24H_VOLUME","MAX_TOKENS_PER_RUN","REQUEST_DELAY")}
@@ -65,7 +86,10 @@ def freeze_selection(scanner,settings):
     limit = scanner_config["MAX_TOKENS_PER_RUN"]
     require(type(limit) is int and limit>0)
     cap = min(limit,max(25,int(discovery.get("MAX_ACTIVE_SCAN_TOKENS",100))))
-    identity = digest(dict(source=scanner_source,scanner=scanner_config,discovery=discovery))
+    sources = dict(source=scanner_source,scanner=scanner_config,discovery=discovery)
+    if marks is not None:
+        sources["mark_helper_sha256"] = marks
+    identity = digest(sources)
     # Reuse the loaded filter code with private scalar globals. The control still
     # calls the original function exactly once and owns its decision.
     compare = FunctionType(scanner.passes_filters.__code__,
@@ -247,7 +271,10 @@ def coverage_manifest(producer,lab,settings):
     terms = {key:identity(row) for key,row in frozen.items()}
     # Keep unrelated process settings and credentials out of the evidence.
     names = set(re.findall(r'["\'](PAPER_[A-Z0-9_]+)["\']',raw.decode("utf-8-sig")))
-    scan = scanner_binding(import_module("market_scanner_2"),settings)
+    scanner = import_module("market_scanner_2")
+    uses_marks = "research.paper_mark_identity" in lab._current_price.__code__.co_names
+    require(uses_marks == hasattr(scanner,"get_requested_pair"))
+    scan = scanner_binding(scanner,settings)
     inputs = dict(scanner_sha256=scan,
                   quote_policy_sha256=quote_policy(settings)[1],
                   environment={k:os.getenv(k) for k in names},
