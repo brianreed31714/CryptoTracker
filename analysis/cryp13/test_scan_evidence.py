@@ -22,20 +22,24 @@ from research.strategy16_runtime import PRODUCER
 HERE = Path(__file__).resolve().parent
 
 
+def compile_scan():
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp)/PRODUCER
+        target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
+        for name in ("disabled-caller.patch","disabled-scan.patch"):
+            subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,env=os.environ.copy(),
+                           input=(HERE/name).read_text(encoding="utf-8").encode())
+        source = target.read_bytes()
+        compile(source,PRODUCER,"exec")
+        tree = ast.parse(source)
+        scan, = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="scan_candidates"]
+        return compile(ast.Module(body=[scan],type_ignores=[]),PRODUCER,"exec")
+
+
 class Scans(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp)/PRODUCER
-            target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
-            for name in ("disabled-caller.patch","disabled-scan.patch"):
-                subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,env=os.environ.copy(),
-                               input=(HERE/name).read_text(encoding="utf-8").encode())
-            source = target.read_bytes()
-            compile(source,PRODUCER,"exec")
-            tree = ast.parse(source)
-            scan, = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="scan_candidates"]
-            cls.code = compile(ast.Module(body=[scan],type_ignores=[]),PRODUCER,"exec")
+        cls.code = compile_scan()
 
     def scan(self,addresses,limit=100,clock=time_ns):
         def pairs(key):

@@ -120,8 +120,49 @@ class ObservedTrial(unittest.TestCase):
         blocked.assert_not_called()
         self.assertEqual(self.phase(),(1,"complete"))
 
+    def scanned_rows(self, code, session, sequence, first, target, clock):
+        # Run the producer loop and original pair selection, filtering and scoring.
+        # Supply discovery, transport, cross-scan and enrichment fixtures only.
+        import market_scanner_2 as ms
+        from test_grouped_pairs import pool
+        addresses = ["other","fixture"]
+        def fetch(url,*,timeout,headers):
+            key = url.rsplit("/",1)[-1]
+            if key=="other" and first=="error":
+                raise TimeoutError
+            rows = [] if key=="other" and first=="no_pair" else [pool(key,key,20000)]
+            if key=="fixture":
+                rows[0].update(liquidity={"usd":target["liquidity"]},priceUsd=str(target["price_usd"]),
+                    volume=dict(m5=50000,h1=150000,h24=900000),priceChange=dict(m5=4,h1=10),
+                    txns=dict(m5=dict(buys=60,sells=20)))
+            return SimpleNamespace(raise_for_status=lambda:None,json=lambda:rows)
+        market = SimpleNamespace(load_universe=dict,discover_tokens=lambda:addresses,
+            save_universe=lambda _:None,get_token_pairs=ms.get_token_pairs,
+            choose_best_pair=ms.choose_best_pair,calculate_metrics=ms.calculate_metrics,
+            passes_filters=ms.passes_filters,calculate_score=ms.calculate_score)
+        env = dict(ms=market,datetime=clock,print=Mock(),load_previous_snapshots=dict,
+                   external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
+                   scanner_max_tokens=lambda:100,scanner_safe_number=ms.safe_number,
+                   calculate_cross_scan=lambda *_:{"score_delta":65},classify_state=lambda _:"SURGING",
+                   scanner_request_delay=lambda:ms.REQUEST_DELAY,append_auto_snapshot=Mock(),
+                   time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
+        exec(code,env)
+        trace = dict(session=session,attempt=sequence,started=time_ns())
+        with patch.object(ms.requests,"get",side_effect=fetch) as get:
+            rows = env["scan_candidates"](dict(UNIVERSE_RETENTION_HOURS=24,PERSISTENT_WATCH_HOURS=2),trace)
+        self.assertEqual([c.args[0].rsplit("/",1)[-1] for c in get.call_args_list],addresses)
+        self.assertEqual([o["status"] for o in trace["outcomes"]],[first,"candidate"])
+        self.assertEqual(len(rows),1)
+        for key,value in target.items():
+            if key in rows[0]:
+                self.assertEqual(rows[0][key],value)
+            else:
+                rows[0][key] = value
+        trace["enriched"] = time_ns()
+        return trace,rows
+
     def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
-                      restart=False,interrupt=False,resume=False,omit_trace=False,flat=False):
+                      restart=False,interrupt=False,resume=False,omit_trace=False,flat=False,scan_cases=None):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -161,6 +202,9 @@ class ObservedTrial(unittest.TestCase):
         http = Mock(side_effect=transport)
         source = producer(http) if scan else None
         session = time_ns()
+        if scan_cases:
+            from test_scan_evidence import compile_scan
+            code = compile_scan()
 
         def integrity(row,size):
             calls.append((sequence,"roundtrip",row["token_address"],size))
@@ -214,6 +258,9 @@ class ObservedTrial(unittest.TestCase):
                     trace = dict(session=session,attempt=sequence,started=now,active=2 if cap else 1,
                                  selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
                                  requested=now,received=now,status="candidate")])
+                rows = [dict(fixture.c,price_usd=price)]
+                if scan_cases:
+                    trace,rows = self.scanned_rows(code,session,sequence,scan_cases[sequence-1],rows[0],Clock)
                 if omit_trace and sequence==2:
                     trace = None
                 if tamper and sequence==2:
@@ -222,7 +269,6 @@ class ObservedTrial(unittest.TestCase):
                         payload["fixture_trial"]["models"] = {}
                         db.execute("UPDATE cryp13_quote_coverage SET payload=?",(json.dumps(payload),))
                 invoke = configured_run(root,guarded,release["producer_sha256"],lab,scan_trace=trace)
-                rows = [dict(fixture.c,price_usd=price)]
                 outcome = invoke(rows,settings,strategy16_observer=self.observer,
                                  integrity_lookup=integrity,exit_value_lookup=sell,
                                  data_quality={"helius_status":"AVAILABLE","flags":""})
@@ -403,6 +449,50 @@ class ObservedTrial(unittest.TestCase):
             warning.assert_any_call("CRYP13 disposable trial held: control sequence 2, pilot rows 1")
         self.assertEqual(len(reports),1)
         self.assertEqual(self.phase(),(3,"complete"))
+
+    def test_failed_pair_then_success_cannot_open_or_extend_coverage(self):
+        cases = ("error","no_pair","filtered")
+        control,_ = self.paired_cycles(False,scan=True,scan_cases=cases)
+        observed,reports = self.paired_cycles(True,scan=True,scan_cases=cases)
+        self.assertEqual(control,observed)
+        self.assertEqual([r["scan"]["consecutive_rosters"] for r in reports],[0,0,1])
+        for i,report in enumerate(reports[:2]):
+            self.assertEqual(report["scan"]["counts"],{cases[i]:1,"candidate":1})
+            self.assertFalse(report["scan"]["roster_fresh"])
+            trial = report["fixture_trial"]
+            self.assertEqual(set(trial["states"].values()),{"flat"})
+            self.assertEqual(trial["entry_receipts"],{})
+            self.assertFalse(any(e.get("action")=="BUY" for _,e in trial["events"]))
+            self.assertFalse(report["paper_execution_eligible"])
+        self.assertTrue(any(d["status"]=="matched" for d in reports[0]["decisions"].values()))
+
+    def test_interrupted_roster_resets_without_discarding_positions(self):
+        cases = ("filtered","error","filtered")
+        _,reports = self.paired_cycles(True,scan=True,scan_cases=cases,attribute_exit=True)
+        self.assertEqual([r["scan"]["consecutive_rosters"] for r in reports],[1,0,1])
+        first,second,last = [r["fixture_trial"] for r in reports]
+        self.assertEqual(second["entry_receipts"],{})
+        for trial in (first,second):
+            self.assertEqual(list(trial["states"].values()).count("open"),6)
+        sells = [e for _,e in last["events"] if e.get("action")=="SELL"]
+        self.assertEqual(len(sells),6)
+        self.assertTrue(all(e["parent_link"]["cycle"]==first["cycle"] for e in sells))
+
+    def test_incomplete_scan_keeps_independently_matched_exits(self):
+        cases = ("filtered","filtered","no_pair")
+        _,reports = self.paired_cycles(True,scan=True,scan_cases=cases,attribute_exit=True)
+        self.assertEqual([r["scan"]["consecutive_rosters"] for r in reports],[1,2,0])
+        last = reports[-1]
+        self.assertFalse(last["scan"]["complete"])
+        self.assertFalse(last["order_allowed"])
+        trial = last["fixture_trial"]
+        self.assertEqual(trial["entry_receipts"],{})
+        trades = [e for _,e in trial["events"] if e.get("action") in ("BUY","SELL")]
+        self.assertEqual([t["action"] for t in trades],["SELL"]*6)
+        for trade in trades:
+            i = trade["parent_sell_index"]
+            self.assertEqual(trade["parent_receipt_sha256"],last["receipt_digests"][i])
+            self.assertEqual(trade["parent_position_sha256"],last["timings"][i]["regime_position"])
 
     def test_short_samples_and_capped_scans_never_enter(self):
         for options in (dict(short=True),dict(cap=True)):
