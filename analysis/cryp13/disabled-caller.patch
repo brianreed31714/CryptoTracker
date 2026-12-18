@@ -8,7 +8,7 @@
 +                try:
 +                    from analysis.cryp13.paper_hook import configured_run
 +                    paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
-+                                               paper_lab._STRATEGY16_LAB_SOURCE_SHA256)
++                                               paper_lab)
 +                except Exception as exc:
 +                    print(f"  CRYP13 unavailable: {type(exc).__name__}")
 +            paper_result = paper_run(

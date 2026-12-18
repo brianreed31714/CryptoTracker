@@ -30,7 +30,7 @@ class Coverage(unittest.TestCase):
 
     def report(self,now=11*S):
         with patch("analysis.cryp13.quote_coverage.time_ns",return_value=now):
-            return summarize(self.record,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+            return summarize(self.record,{"NORMAL_TRADE_SIZE_USDC":1},30*S,lab=base.lab)
 
     def test_breakdown_and_no_credit(self):
         r = self.report()
@@ -82,7 +82,7 @@ class Coverage(unittest.TestCase):
             out = []
             checked = []
             def boundary(prefix):
-                result = check_receipt(prefix,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+                result = check_receipt(prefix,{"NORMAL_TRADE_SIZE_USDC":1},30*S,lab=base.lab)
                 checked.append(result["status"])
                 return result
             def run(rows,settings,**kw):
@@ -98,7 +98,7 @@ class Coverage(unittest.TestCase):
                         integrity_lookup=lambda *_:next(iter(fixture.cache.values())))
             record = json.loads(out[0])
             with patch("analysis.cryp13.quote_coverage.time_ns",return_value=152*S):
-                report = summarize(record,{"NORMAL_TRADE_SIZE_USDC":1},30*S)
+                report = summarize(record,{"NORMAL_TRADE_SIZE_USDC":1},30*S,lab=base.lab)
             item = report["timings"][0]["at_receipt"]
             self.assertEqual(item["status"],expected)
             self.assertEqual(KEY in item["arms"],wait == 2)

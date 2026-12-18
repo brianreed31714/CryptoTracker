@@ -12,7 +12,7 @@ from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
 
 
-def check_receipt(prefix, settings, ttl):
+def check_receipt(prefix, settings, ttl, *, lab):
     """Check the current entry callback before the control lab resumes."""
     current = len(prefix["events"])-1
     event = prefix["events"][current]
@@ -21,7 +21,7 @@ def check_receipt(prefix, settings, ttl):
     if (prefix["elapsed_ns"] > ttl or
             prefix["end_utc_ns"]-prefix["start_utc_ns"] > ttl):
         return dict(status="stale_snapshot", arms=[], checked_utc_ns=time_ns())
-    report = summarize(prefix, settings, ttl)
+    report = summarize(prefix, settings, ttl,lab=lab)
     checked = report.get("checked_utc_ns")
     if checked is None:
         return dict(status="unavailable", arms=[], checked_utc_ns=time_ns())
@@ -32,8 +32,7 @@ def check_receipt(prefix, settings, ttl):
                 checked_utc_ns=checked)
 
 
-def summarize(record, settings, ttl):
-    import paper_research_lab_v11_10 as lab
+def summarize(record, settings, ttl, *, lab):
     require(type(ttl) is int and 0 < ttl <= 30_000_000_000)
     require(record["order_allowed"] is False and record["producer_authenticated"] is False)
     start, end = record["start_utc_ns"], record["end_utc_ns"]
@@ -134,9 +133,11 @@ def summarize(record, settings, ttl):
     return report
 
 
-def append_coverage(db, record, settings, ttl):
+def append_coverage(db, record, settings, ttl, *, lab, binding):
     require(not db.in_transaction)
-    payload = json.dumps(summarize(record,settings,ttl),allow_nan=False)
+    report = summarize(record,settings,ttl,lab=lab)
+    report["binding"] = binding
+    payload = json.dumps(report,allow_nan=False)
     db.execute("BEGIN IMMEDIATE")
     try:
         db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("

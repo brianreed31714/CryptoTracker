@@ -15,6 +15,7 @@ from test_cycle_parity import isolated, run, seed_files, SETTINGS
 import test_cycle_inputs
 from test_strategy16_runtime import policy, response
 from analysis.cryp13.cycle_guard import prepare_trial, run_trial
+from analysis.cryp13.coverage_binding import coverage_manifest
 from analysis.cryp13.paper_hook import configured_run
 from analysis.cryp13.pilot import identity
 from analysis.cryp13.regime_inputs import ARMS
@@ -126,8 +127,7 @@ class ObservedTrial(unittest.TestCase):
         ledger = directory/"regime.sqlite3"
         if coverage:
             directory.mkdir()
-            manifest = dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
-                            producer_sha256=release["producer_sha256"],lab_sha256=release["lab_sha256"])
+            manifest = coverage_manifest(release["producer_sha256"],lab,settings)
             (directory/"activation.json").write_text(json.dumps(manifest),encoding="utf-8")
             with closing(sqlite3.connect(ledger)) as db:
                 db.execute("PRAGMA application_id=0x43523133")
@@ -156,7 +156,7 @@ class ObservedTrial(unittest.TestCase):
             for sequence,price in enumerate((1.0,1.01,0.91),1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=sequence*2)
                 guarded = partial(run_trial,lab,sequence,enrollment=self.enrollment,policy=self.policy)
-                invoke = configured_run(root,guarded,release["producer_sha256"],release["lab_sha256"])
+                invoke = configured_run(root,guarded,release["producer_sha256"],lab)
                 rows = [dict(fixture.c,price_usd=price)]
                 outcome = invoke(rows,settings,strategy16_observer=self.observer,
                                  integrity_lookup=integrity,exit_value_lookup=sell,
@@ -172,6 +172,7 @@ class ObservedTrial(unittest.TestCase):
                 for cycle,payload in db.execute("SELECT cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"):
                     item = json.loads(payload)
                     self.assertEqual(item["cycle"],cycle)
+                    self.assertEqual(item["binding"],manifest)
                     reports.append(item)
         else:
             self.assertFalse(directory.exists())
@@ -179,7 +180,9 @@ class ObservedTrial(unittest.TestCase):
 
     def test_coverage_preserves_control_and_observer_effects(self):
         baseline,_ = self.paired_cycles(False)
-        observed,reports = self.paired_cycles(True)
+        # The isolated trial must not silently rescore against the repository lab.
+        with patch.object(test_cycle_inputs.lab,"_model_score",side_effect=AssertionError):
+            observed,reports = self.paired_cycles(True)
         self.assertEqual(observed,baseline)
         self.assertEqual(len(observed[-1]),7)
         self.assertEqual(len(reports),3)

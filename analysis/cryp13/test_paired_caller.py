@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import test_cycle_inputs as base
 from research.strategy16_runtime import PRODUCER, release_identity
 from test_strategy16_runtime import policy, response
+from analysis.cryp13.coverage_binding import coverage_manifest
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -49,9 +50,8 @@ class PairedCaller(unittest.TestCase):
                 pilot.mkdir()
                 with closing(sqlite3.connect(ledger)) as db:
                     db.execute("PRAGMA application_id=0x43523133")
-                (pilot/"activation.json").write_text(json.dumps(dict(
-                    mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
-                    producer_sha256=release["producer_sha256"],lab_sha256=release["lab_sha256"])))
+                manifest = coverage_manifest(release["producer_sha256"],lab,{"NORMAL_TRADE_SIZE_USDC":1})
+                (pilot/"activation.json").write_text(json.dumps(manifest))
             folder = root/"controls"
             stack.enter_context(patch.object(lab,"DATA_DIR",folder))
             for key in ("STATE_FILE","OBS_FILE","DECISION_FILE","TRADE_FILE",
@@ -88,6 +88,7 @@ class PairedCaller(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),
                                      [("cryp13_quote_coverage",)])
                     self.assertEqual(len(data["decisions"]),7)
+                    self.assertEqual(data["binding"],manifest)
                     self.assertFalse(data["paper_execution_eligible"])
                     self.assertEqual(data["data_quality"]["helius_status"],"AVAILABLE")
                     statuses = [e["at_receipt"]["status"] for e in data["timings"]
