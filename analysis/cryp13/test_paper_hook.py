@@ -111,10 +111,12 @@ class Hook(unittest.TestCase):
                 db.execute("PRAGMA application_id=0x43523133")
 
             session = time_ns()
-            from analysis.cryp13.coverage_binding import scanner_binding
+            from analysis.cryp13.coverage_binding import scanner_binding, selection_record
+            from analysis.cryp13.producer_capture import snapshot
+            from analysis.cryp13.fixture_evidence import digest
             stages = ("before_discovery","after_selection","after_scan")
             drift = scanner_binding(scanner,dict(settings,MAX_ACTIVE_SCAN_TOKENS=99))
-            for attempt in range(1,8):
+            for attempt in range(1,11):
                 f = base.Inputs()
                 f.setUp()
                 now = time_ns()
@@ -123,6 +125,14 @@ class Hook(unittest.TestCase):
                              outcomes=[dict(address="fixture",mint="fixture",requested=now,
                                             received=now,status="candidate")])
                 trace.update(dict.fromkeys(stages,scanner_binding(scanner,settings)))
+                trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"])
+                trace["enriched_sha256"] = digest([snapshot(f.c)])
+                if attempt==7:
+                    trace["selection"]["cap"] = 99
+                if attempt==8:
+                    trace["selection"]["attempt_sha256"] = "0"*64
+                if attempt==9:
+                    f.c["liquidity"] += 1
                 if attempt in (3,4,5):
                     trace[stages[attempt-3]] = drift
                 if attempt==6:
@@ -145,7 +155,7 @@ class Hook(unittest.TestCase):
                     records = [json.loads(row[0]) for row in db.execute(
                         "SELECT payload FROM cryp13_quote_coverage ORDER BY rowid")]
                 self.assertEqual([r["scan"]["attempt"] for r in records],
-                                 [1] if attempt<7 else [1,7])
+                                 [1] if attempt<10 else [1,10])
                 for record in records:
                     self.assertEqual(record["binding"],dict(expected,caller=dict(kind="paper_lab")))
                     self.assertEqual(record["scan"]["consecutive_rosters"],1)

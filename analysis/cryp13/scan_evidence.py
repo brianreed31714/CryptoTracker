@@ -42,6 +42,17 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                 oldest = req
     require(sorted(passed)==sorted(r["token_address"] for r in rows))
     capped = trace["active"]-len(selected)
+    # A comparison denominator only. Never use this to release the cap hold.
+    selected_only = dict(scope="offline_selected_control_roster",active=trace["active"],
+                         selected=len(selected),excluded=capped,ordered_sha256=digest(selected),
+                         candidates=len(passed),filtered=counts["filtered"],
+                         failed=counts["error"],no_pair=counts["no_pair"],
+                         outcomes_complete=bool(selected) and not (counts["error"] or counts["no_pair"]),
+                         grants_eligibility=False)
+    if trace.get("selection") is not None:
+        proof = trace["selection"]
+        selected_only["selection"] = {k:proof[k] for k in (
+            "active_sha256","scanner_sha256","attempt_sha256","cap")}
     complete = bool(passed) and not (capped or counts["error"] or counts["no_pair"])
     age = None if oldest is None else checked_ns-oldest
     usable = complete and age <= ttl and checked_ns-start <= ttl
@@ -62,7 +73,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                           lab_to_check_ns=checked_ns-lab_start)
     else:
         require("enriched" not in trace)
-    return dict(timing=timing,session=session,attempt=attempt,started=start,source="selected_watchlist",
+    return dict(timing=timing,selected_diagnostic=selected_only,session=session,attempt=attempt,started=start,source="selected_watchlist",
                 selected=len(selected),capped=capped,counts=dict(counts),complete=complete,
                 oldest_candidate_age_ns=age,checked_ns=checked_ns,roster_fresh=usable,
                 consecutive_rosters=consecutive,trace_sha256=digest(trace),

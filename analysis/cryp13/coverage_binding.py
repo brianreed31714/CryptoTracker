@@ -7,7 +7,7 @@ from inspect import CO_NEWLOCALS
 import os
 from pathlib import Path
 import re
-from types import CodeType, FunctionType
+from types import CodeType, FunctionType, MappingProxyType
 
 from analysis.cryp13.fixture_evidence import digest, require
 from analysis.cryp13.pilot import identity
@@ -48,20 +48,54 @@ def caller_identity(run,lab):
                 trial_sha256=digest([run.keywords["enrollment"],asdict(run.keywords["policy"])]))
 
 
-def scanner_binding(scanner,settings):
-    """Return only a digest of the verified scanner and discovery inputs."""
+def freeze_selection(scanner,settings):
+    """Freeze only the scalar inputs used to discover and select the watchlist."""
     require(scanner is import_module("market_scanner_2"))
     scanner_source = _loaded(scanner,Path(__file__).resolve().parents[2]/"market_scanner_2.py")
     scanner_config = {k:getattr(scanner,k) for k in (
         "DEXSCREENER_BASE","MIN_LIQUIDITY","MIN_MARKET_CAP","MAX_MARKET_CAP",
         "MIN_24H_VOLUME","MAX_TOKENS_PER_RUN","REQUEST_DELAY")}
-    discovery = {k:settings.get(k) for k in (
+    discovery = {k:settings[k] for k in (
         "SCAN_INTERVAL_SECONDS","PERSISTENT_WATCH_HOURS","UNIVERSE_RETENTION_HOURS",
         "MAX_ACTIVE_SCAN_TOKENS","MULTISOURCE_DISCOVERY_ENABLED","WHALE_DISCOVERY_ENABLED",
         "WHALE_DISCOVERY_MAX_AGE_MINUTES","WHALE_DISCOVERY_MIN_SPEND_USD",
         "WHALE_DISCOVERY_MAX_TOKENS","GECKO_DISCOVERY_ENABLED",
-        "GECKO_DISCOVERY_REFRESH_SECONDS","GECKO_DISCOVERY_MAX_TOKENS")}
-    return digest(dict(source=scanner_source,scanner=scanner_config,discovery=discovery))
+        "GECKO_DISCOVERY_REFRESH_SECONDS","GECKO_DISCOVERY_MAX_TOKENS") if k in settings}
+    require(all(type(v) in (int,float,bool,str) for v in (*scanner_config.values(),*discovery.values())))
+    limit = scanner_config["MAX_TOKENS_PER_RUN"]
+    require(type(limit) is int and limit>0)
+    cap = min(limit,max(25,int(discovery.get("MAX_ACTIVE_SCAN_TOKENS",100))))
+    identity = digest(dict(source=scanner_source,scanner=scanner_config,discovery=discovery))
+    return MappingProxyType(discovery),cap,identity
+
+
+def scanner_binding(scanner,settings):
+    return freeze_selection(scanner,settings)[2]
+
+
+def selection_record(trace,active,selected,cap,identity):
+    """Check the original prefix at selection time, keeping excluded mints out of storage."""
+    require(type(cap) is int and cap>0 and selected==active[:cap])
+    require(all(type(m) is str and m.strip() for m in active) and len(active)==len(set(active)))
+    return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,
+                attempt_sha256=digest([trace["session"],trace["attempt"],trace["started"],
+                                       len(active),selected,cap,identity,digest(active)]))
+
+
+def check_selection(trace,scanner,settings,candidates):
+    from analysis.cryp13.producer_capture import snapshot
+    _,cap,identity = freeze_selection(scanner,settings)
+    proof = trace["selection"]
+    require(type(proof["cap"]) is int and proof["cap"]==cap and proof["scanner_sha256"]==identity)
+    active,selected = trace["active"],trace["selected"]
+    require(type(active) is int and active>=0 and len(selected)==min(active,cap))
+    ledger = proof["active_sha256"]
+    require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
+    if active==len(selected):
+        require(digest(selected)==ledger)
+    require(proof["attempt_sha256"]==digest([trace["session"],trace["attempt"],trace["started"],
+                                              active,selected,cap,identity,ledger]))
+    require(trace["enriched_sha256"]==digest([snapshot(c) for c in candidates]))
 
 
 def coverage_manifest(producer,lab,settings):

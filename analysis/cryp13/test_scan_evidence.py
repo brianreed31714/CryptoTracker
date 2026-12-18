@@ -22,11 +22,11 @@ from research.strategy16_runtime import PRODUCER
 HERE = Path(__file__).resolve().parent
 
 
-def compile_scan():
+def compile_scan(*,original=False):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)/PRODUCER
         target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
-        for name in ("disabled-caller.patch","disabled-scan.patch"):
+        for name in (() if original else ("disabled-caller.patch","disabled-scan.patch")):
             subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,env=os.environ.copy(),
                            input=(HERE/name).read_text(encoding="utf-8").encode())
         source = target.read_bytes()
@@ -101,6 +101,92 @@ class Scans(unittest.TestCase):
             self.assertEqual(scanner_binding(ms,settings),baseline)
             self.assertNotIn("MAX_ACTIVE_SCAN_TOKENS",json.dumps(trace))
 
+    def test_frozen_discovery_uses_the_original_order_and_one_request_per_selection(self):
+        from unittest.mock import patch
+        import market_scanner_2 as ms
+        from analysis.cryp13.coverage_binding import check_selection
+        from analysis.cryp13.fixture_evidence import digest
+        # Give one late discovery priority and exclude one earlier ordinary mint.
+        discovery = {f"mint{i}":dict(source="GECKO_NEW_POOL") for i in range(27)}
+        discovery["mint26"]["source"] = "WHALE"
+        expected = ["mint26"]+list(discovery)[:25]
+
+        def exercise(original,mutate):
+            settings = dict(PERSISTENT_WATCH_HOURS=1,UNIVERSE_RETENTION_HOURS=1,
+                            MAX_ACTIVE_SCAN_TOKENS=26,unrelated="omit")
+            requests = []
+            def response(url,**kwargs):
+                if "/token-pairs/" in url:
+                    requests.append(url.rsplit("/",1)[-1])
+                    settings["MAX_ACTIVE_SCAN_TOKENS"] = 26
+                elif mutate:
+                    settings["MAX_ACTIVE_SCAN_TOKENS"] = 25
+                return SimpleNamespace(raise_for_status=lambda:None,json=lambda:[])
+
+            def external(source):
+                self.assertEqual(source["MAX_ACTIVE_SCAN_TOKENS"],26)
+                if not original:
+                    self.assertNotIn("unrelated",source)
+                    with self.assertRaises(TypeError):
+                        source["MAX_ACTIVE_SCAN_TOKENS"] = 25
+                return discovery
+
+            env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
+                       external_discovery_tokens=external,parse_iso_datetime=datetime.fromisoformat,
+                       scanner_max_tokens=lambda:ms.MAX_TOKENS_PER_RUN,scanner_request_delay=lambda:0,
+                       time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
+            exec(compile_scan(original=True) if original else self.code,env)
+            trace = dict(session=1,attempt=2,started=time_ns())
+            with tempfile.TemporaryDirectory() as tmp, patch.object(ms,"DATA_DIR",tmp), \
+                    patch.object(ms,"SNAPSHOT_DIR",str(Path(tmp)/"snapshots")), \
+                    patch.object(ms,"UNIVERSE_FILE",str(Path(tmp)/"universe.json")), \
+                    patch.object(ms.requests,"get",side_effect=response) as get:
+                options = {} if original else dict(scan_trace=trace)
+                self.assertEqual(env["scan_candidates"](settings,**options),[])
+                self.assertEqual(get.call_count,3+len(expected))
+            self.assertEqual(requests,expected)
+            if not original:
+                self.assertEqual(trace["selected"],requests)
+                self.assertEqual(trace["active"],27)
+                self.assertEqual(trace["selection"]["active_sha256"],digest(expected+["mint25"]))
+                self.assertEqual(trace["after_selection"]!=trace["before_discovery"],mutate)
+                self.assertNotIn("omit",json.dumps(trace))
+                report = inspect_scan(trace,[],time_ns(),30_000_000_000,None)
+                self.assertEqual(report["selected_diagnostic"]["no_pair"],26)
+                self.assertFalse(report["complete"])
+                trace["enriched_sha256"] = digest([])
+                check_selection(trace,ms,settings,[])
+                with self.assertRaises(ValueError):
+                    check_selection(dict(trace,selected=requests[::-1]),ms,settings,[])
+                with self.assertRaises(ValueError):
+                    check_selection(dict(trace,attempt=3),ms,settings,[])
+            return requests
+
+        control = exercise(True,False)
+        self.assertEqual(exercise(False,False),control)
+        self.assertEqual(exercise(False,True),control)
+
+    def test_selection_rejects_wrong_prefix_mutable_settings_and_changed_enrichment(self):
+        import market_scanner_2 as ms
+        from analysis.cryp13.coverage_binding import freeze_selection, selection_record, check_selection
+        from analysis.cryp13.fixture_evidence import digest
+        from analysis.cryp13.producer_capture import snapshot
+        self.assertRaises(ValueError,freeze_selection,ms,dict(PERSISTENT_WATCH_HOURS=[]))
+        _,cap,stamp = freeze_selection(ms,{})
+        self.assertEqual(cap,min(100,ms.MAX_TOKENS_PER_RUN))
+        selected = ["a","b"]
+        trace = dict(session=1,attempt=1,started=2,active=2,selected=selected)
+        self.assertRaises(ValueError,selection_record,trace,selected,selected[::-1],cap,stamp)
+        self.assertRaises(ValueError,selection_record,trace,["a","a"],["a","a"],cap,stamp)
+        trace["selection"] = selection_record(trace,selected,selected,cap,stamp)
+        # The producer re-ranks after enrichment. Freeze that order separately.
+        rows = [dict(token_address=m,price_usd=1) for m in selected[::-1]]
+        trace["enriched_sha256"] = digest([snapshot(c) for c in rows])
+        check_selection(trace,ms,{},rows)
+        self.assertRaises(ValueError,check_selection,trace,ms,{},rows[::-1])
+        rows[0]["price_usd"] = 2
+        self.assertRaises(ValueError,check_selection,trace,ms,{},rows)
+
     def test_coverage_counts_and_source_age(self):
         trace,rows = self.scan(["accepted","excluded","bad","empty","capped"],4)
         result = inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
@@ -113,6 +199,27 @@ class Scans(unittest.TestCase):
         self.assertRaises(ValueError,inspect_scan,trace,[],time_ns(),30_000_000_000,None)
         trace["outcomes"][0]["mint"] = "other"
         self.assertRaises(ValueError,inspect_scan,trace,rows,time_ns(),30_000_000_000,None)
+
+    def test_selected_diagnostic_does_not_release_cap_hold(self):
+        from analysis.cryp13.fixture_evidence import digest
+        def read(addresses):
+            trace,rows = self.scan(addresses,2)
+            return inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
+        report = read(["accepted","excluded","outside"])
+        diag = report["selected_diagnostic"]
+        self.assertEqual(diag,dict(scope="offline_selected_control_roster",active=3,
+            selected=2,excluded=1,ordered_sha256=digest(["accepted","excluded"]),
+            candidates=1,filtered=1,failed=0,no_pair=0,outcomes_complete=True,
+            grants_eligibility=False))
+        self.assertFalse(report["complete"])
+        self.assertFalse(report["roster_fresh"])
+        self.assertEqual(report["consecutive_rosters"],0)
+        reverse = read(["excluded","accepted","outside"])["selected_diagnostic"]
+        self.assertNotEqual(reverse["ordered_sha256"],diag["ordered_sha256"])
+        for problem in ("bad","empty"):
+            result = read(["accepted",problem,"outside"])
+            self.assertFalse(result["selected_diagnostic"]["outcomes_complete"])
+            self.assertFalse(result["roster_fresh"])
 
     def test_request_time_is_separate_from_enrichment(self):
         ticks = iter([1, 5,7, 10,13, 14,25, 26,31, 34])

@@ -1,31 +1,50 @@
 --- a/auto_trader_with_alerts_v11_10_research_fairness.py
 +++ b/auto_trader_with_alerts_v11_10_research_fairness.py
-@@ -4410,5 +4410,15 @@
+@@ -4410,5 +4410,23 @@
 
 
 -def scan_candidates(settings):
 +def scan_candidates(settings, scan_trace=None):
++    original_settings = settings
++    frozen_cap = None
++
 +    def scanner_stamp():
 +        try:
 +            from analysis.cryp13.coverage_binding import scanner_binding
-+            return scanner_binding(ms, settings)
++            return scanner_binding(ms, original_settings)
 +        except Exception:
 +            # A missing diagnostic must never interrupt the original scan.
 +            return None
 +
 +    if scan_trace is not None:
-+        scan_trace["before_discovery"] = scanner_stamp()
++        try:
++            from analysis.cryp13.coverage_binding import freeze_selection, selection_record
++            settings, frozen_cap, stamp = freeze_selection(ms, original_settings)
++            scan_trace["before_discovery"] = stamp
++        except Exception:
++            scan_trace["before_discovery"] = None
      if hasattr(ms, "ensure_directories"):
          ms.ensure_directories()
-@@ -4518,4 +4528,7 @@
+@@ -4507,4 +4525,4 @@
+-    max_tokens = min(
++    max_tokens = frozen_cap if frozen_cap is not None else min(
+         scanner_max_tokens(),
+         max(25, int(settings.get("MAX_ACTIVE_SCAN_TOKENS", 100))),
+     )
+@@ -4518,4 +4536,12 @@
 
      addresses = active_watch[:max_tokens]
 +    if scan_trace is not None:
 +        scan_trace["after_selection"] = scanner_stamp()
++        if frozen_cap is not None:
++            try:
++                scan_trace["selection"] = selection_record(scan_trace, active_watch, addresses, max_tokens, stamp)
++            except Exception:
++                scan_trace["selection"] = None
 +        scan_trace.update(active=len(active_watch), selected=list(addresses), outcomes=[])
 
      persistent_count = sum(
-@@ -4536,9 +4549,16 @@
+@@ -4536,9 +4562,16 @@
 
      for token_address in addresses:
 +        if scan_trace is not None:
@@ -42,14 +61,14 @@
 +                    outcome["status"] = "no_pair"
                  continue
 
-@@ -4546,4 +4566,6 @@
+@@ -4546,4 +4579,6 @@
 
              if not ms.passes_filters(pair, metrics):
 +                if scan_trace is not None:
 +                    outcome["status"] = "filtered"
                  continue
 
-@@ -4620,6 +4642,10 @@
+@@ -4620,6 +4655,10 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
@@ -60,7 +79,7 @@
 +                outcome["failed"] = time.time_ns()
              print(
                  f"  Scanner warning "
-@@ -4638,4 +4664,7 @@
+@@ -4638,4 +4677,7 @@
      )
 
 +    if scan_trace is not None:
@@ -68,34 +87,40 @@
 +        scan_trace["scan_returned"] = time.time_ns()
      return candidates
 
-@@ -8242,4 +8271,5 @@
+@@ -8242,4 +8284,5 @@
      signer,
      wallet_address,
 +    scan_trace=None,
  ):
      print()
-@@ -8408,5 +8438,5 @@
+@@ -8408,5 +8451,5 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
 +    candidates = scan_candidates(settings, scan_trace=scan_trace)
      candidates = apply_social_scores(candidates, settings)
      candidates = apply_whale_scores(candidates, settings)
-@@ -8460,4 +8490,6 @@
+@@ -8460,4 +8503,12 @@
          for candidate in candidates:
              candidate["research_entry_path"] = surge_entry_path(candidate, settings)
 +        if scan_trace is not None:
 +            scan_trace["enriched"] = time.time_ns()
++            try:
++                from analysis.cryp13.producer_capture import snapshot
++                from analysis.cryp13.fixture_evidence import digest
++                scan_trace["enriched_sha256"] = digest([snapshot(c) for c in candidates])
++            except Exception:
++                scan_trace["enriched_sha256"] = None
          try:
              strategy16_observer = None
-@@ -8480,5 +8512,5 @@
+@@ -8480,5 +8531,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -9003,6 +9035,12 @@
+@@ -9003,6 +9054,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -108,7 +133,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9050,6 @@
+@@ -9012,5 +9069,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,
