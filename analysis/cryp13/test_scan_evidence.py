@@ -1,6 +1,7 @@
 """Compile the proposed patches in a temporary tree. No trader startup or HTTP."""
 import ast
 from collections import defaultdict
+import csv
 from datetime import datetime
 import json
 import os
@@ -10,7 +11,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from contextlib import closing
 from time import time_ns
 
@@ -530,6 +531,39 @@ class Scans(unittest.TestCase):
         self.assertEqual(timing()["after_last_append"],dict(elapsed_ns=0,requests_ns={},other_ns=0))
         trace["outcomes"][0]["appended"] = 2
         self.assertRaises(ValueError,timing)
+
+    def test_observation_log_limit_does_not_define_the_scanner_roster(self):
+        from test_cycle_parity import isolated, SETTINGS
+
+        fixture = base.Inputs()
+        fixture.setUp()
+        addresses = [f"fixture{i}" for i in range(26)]
+        with tempfile.TemporaryDirectory() as tmp, isolated(Path(tmp), False) as lab, \
+                closing(sqlite3.connect(":memory:")) as db, \
+                patch.dict(os.environ, {"PAPER_RESEARCH_LOG_TOP_N": "25"}):
+            trace, _ = self.scan(addresses)
+            # Put the strongest candidate just beyond the logged prefix.
+            rows = [dict(fixture.c, token_address=mint, liquidity=10000,
+                         quant_score_raw=3) for mint in addresses]
+            rows[-1].update(liquidity=70000, quant_score_raw=96)
+            quote = Mock(return_value={})
+            run_cycle(lab.run_paper_research, rows, dict(SETTINGS), lab=lab, pilot_db=db,
+                      freshness_ns=30_000_000_000, scan_trace=trace, integrity_lookup=quote,
+                      data_quality={"helius_status": "AVAILABLE", "flags": ""})
+            with lab.OBS_FILE.open(encoding="utf-8-sig", newline="") as stream:
+                logged = list(csv.DictReader(stream))
+            self.assertEqual([r["token_address"] for r in logged], addresses[:25])
+            self.assertIn(addresses[-1], [call.args[0]["token_address"]
+                                          for call in quote.call_args_list])
+            (payload,), = db.execute("SELECT payload FROM cryp13_quote_coverage").fetchall()
+            report = json.loads(payload)
+            self.assertTrue(report["scan"]["complete"])
+            self.assertEqual(report["scan"]["counts"]["candidate"], 26)
+            self.assertIn(addresses[-1], [t["mint"] for t in report["timings"]])
+            self.assertFalse(report["paper_execution_eligible"])
+            self.assertFalse(report["order_allowed"])
+            with self.assertRaises(ValueError):
+                inspect_scan(trace, logged, time_ns(), 30_000_000_000, None)
 
     def test_persisted_scan_resets_on_skips_and_restart(self):
         with closing(sqlite3.connect(":memory:")) as db:
