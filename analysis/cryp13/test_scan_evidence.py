@@ -603,6 +603,26 @@ class Scans(unittest.TestCase):
                     stages[:-1]+[["ai",True]],stages[:-1]+[["ai",13.0]]):
             self.assertRaises(ValueError,read,dict(trace,stages=bad))
 
+    def test_lab_start_bounds_observed_events_without_enrichment_stamp(self):
+        rows = [dict(token_address="A")]
+        outcome = dict(address="A", status="candidate", mint="A", base_matches=True,
+                       requested=3, received=4)
+        trace = dict(session=1, attempt=1, started=2, selected=["A"], active=1,
+                     outcomes=[outcome])
+        def inspect(data, start=5):
+            return inspect_scan(data, rows, 10, 30, None, lab_start=start)
+        self.assertTrue(inspect(trace)["roster_fresh"])
+        timed = dict(trace, scan_returned=5, outcomes=[dict(outcome, appended=5)])
+        self.assertTrue(inspect(timed)["roster_fresh"])
+        for start in (True, 1, 5.0, 11):
+            self.assertRaises(ValueError, inspect, trace, start)
+        for bad in (dict(trace, invalid=True), dict(trace, outcomes=[dict(outcome, received=6)]),
+                    dict(trace, scan_returned=6), dict(timed, scan_returned=6),
+                    dict(timed, scan_returned=6, outcomes=[dict(outcome, appended=6)])):
+            self.assertRaises(ValueError, inspect, bad)
+        # In a scan-only diagnostic, the later return is still before check time.
+        self.assertTrue(inspect_scan(dict(trace, scan_returned=6), rows, 10, 30, None)["roster_fresh"])
+
     def test_request_time_is_separate_from_enrichment(self):
         ticks = iter([1, 5,7,8, 10,13, 14,25, 26,31, 34])
         trace,rows = self.scan(["accepted","excluded","bad","empty"],clock=lambda:next(ticks))

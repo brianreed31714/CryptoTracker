@@ -159,9 +159,15 @@ def enrichment_times(stages,returned,enriched):
 
 
 def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
+    require("invalid" not in trace)
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
     require(session <= start <= checked_ns and ttl <= 30_000_000_000)
+    # The lab cannot have acted on a scan that was still in progress.
+    # Older traces can omit enrichment or return times. Bound every event
+    # that is present without inventing any of the missing timestamps.
+    cutoff = checked_ns if lab_start is None else lab_start
+    require(type(cutoff) is int and start <= cutoff <= checked_ns)
     selected, outcomes = trace["selected"],trace["outcomes"]
     require(type(selected) is list and type(outcomes) is list)
     require(all(type(m) is str and m.strip() for m in selected))
@@ -195,14 +201,14 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         else:
             received = outcome.get("received",req if not timed and status=="error" else None)
         require(type(req) is int and type(received) is int)
-        require(previous <= req <= received <= checked_ns)
+        require(previous <= req <= received <= cutoff)
         previous = received
         durations[status] += received-req
         if append_timed:
             require(timed and ("appended" in outcome) == (status=="candidate"))
             if status=="candidate":
                 last_append = outcome["appended"]
-                require(type(last_append) is int and received <= last_append <= checked_ns)
+                require(type(last_append) is int and received <= last_append <= cutoff)
                 previous = last_append
                 trailing.clear()
             elif last_append is not None:
@@ -251,7 +257,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         require(timed and "enriched" in trace)
     if timed:
         returned = trace["scan_returned"]
-        require(type(returned) is int and previous <= returned <= checked_ns)
+        require(type(returned) is int and previous <= returned <= cutoff)
         first = outcomes[0]["requested"] if outcomes else returned
         timing = dict(before_requests_ns=first-start, requests_ns=dict(durations),
                       other_scan_ns=returned-first-sum(durations.values()))

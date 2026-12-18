@@ -158,6 +158,39 @@ class EarlyFixture(unittest.TestCase):
         del first["early_scan"]
         self.assertEqual(self.confirmed(second,self.confirmed(first))["states"][CONFIRM],"flat")
 
+    def test_interrupted_scan_cannot_seed_or_complete_confirmation(self):
+        first, second, stop, _ = self.scheduled()
+        def disrupted(record):
+            trace = record["early_scan"]
+            boundary = record["start_utc_ns"]
+            outcomes = [dict(o, appended=o["received"]) for o in trace["outcomes"]]
+            outcomes[-1]["appended"] = boundary + 1
+            yield dict(record, invalid=True)
+            for change in (dict(invalid=True), dict(outcomes=trace["outcomes"][:-1]),
+                           dict(scan_returned=boundary+1),
+                           dict(scan_returned=boundary+1, outcomes=outcomes)):
+                yield dict(record, early_scan=dict(trace, **change))
+
+        good = self.confirmed(first)
+        opened = self.confirmed(second, good)
+        self.assertEqual(opened["states"][CONFIRM], "open")
+        for bad in disrupted(first):
+            prior = self.confirmed(bad)
+            self.assertIsNone(prior["confirmation"])
+            after = self.confirmed(second, prior)
+            self.assertEqual(after["entry_coverage"][CONFIRM], "confirmation_unavailable")
+            self.assertEqual(after["states"][CONFIRM], "flat")
+            self.assertIsNotNone(after["confirmation"])
+        for bad in disrupted(second):
+            current = self.confirmed(bad, good)
+            self.assertIsNone(current["confirmation"])
+            self.assertEqual(current["states"][CONFIRM], "flat")
+        for bad in disrupted(stop):
+            closed = self.confirmed(bad, opened)
+            self.assertIsNone(closed["confirmation"])
+            self.assertEqual(closed["models"][CONFIRM]["completed"], 1)
+            self.assertEqual(closed["states"][CONFIRM], "flat")
+
     def test_delayed_start_cannot_shift_the_next_scheduled_slot(self):
         first,second,_,_ = self.scheduled()
         # Both scheduled slots are one second earlier than the actual starts.

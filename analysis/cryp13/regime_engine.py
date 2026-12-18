@@ -219,6 +219,7 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
     if trace is None:
         return None,None
     try:
+        require("invalid" not in record)
         start = record["start_utc_ns"]
         checked = time_ns()
         require(trace["cycle"]==record["cycle"] and trace["started"]<=start)
