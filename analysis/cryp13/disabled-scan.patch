@@ -25,26 +25,46 @@
 +            scan_trace["before_discovery"] = None
      if hasattr(ms, "ensure_directories"):
          ms.ensure_directories()
-@@ -4507,4 +4525,4 @@
+@@ -4495,12 +4513,16 @@
+             "DEX": 1,
+         }.get(source, 0)
+-        return (
++        rank = (
+             1 if address in discovered_set else 0,
+             source_priority,
+             timestamp,
+         )
++        if rank_by_address is not None:
++            rank_by_address[address] = rank
++        return rank
+
++    rank_by_address = {} if frozen_cap is not None else None
+     active_watch.sort(
+         key=watch_sort_key,
+         reverse=True,
+     )
+@@ -4507,4 +4529,4 @@
 -    max_tokens = min(
 +    max_tokens = frozen_cap if frozen_cap is not None else min(
          scanner_max_tokens(),
          max(25, int(settings.get("MAX_ACTIVE_SCAN_TOKENS", 100))),
      )
-@@ -4518,4 +4536,12 @@
+@@ -4518,4 +4540,14 @@
 
      addresses = active_watch[:max_tokens]
 +    if scan_trace is not None:
 +        scan_trace["after_selection"] = scanner_stamp()
 +        if frozen_cap is not None:
 +            try:
-+                scan_trace["selection"] = selection_record(scan_trace, active_watch, addresses, max_tokens, stamp)
++                ranks = [rank_by_address[address] for address in active_watch]
++                scan_trace["selection"] = selection_record(
++                    scan_trace, active_watch, addresses, max_tokens, stamp, ranks)
 +            except Exception:
 +                scan_trace["selection"] = None
 +        scan_trace.update(active=len(active_watch), selected=list(addresses), outcomes=[])
 
      persistent_count = sum(
-@@ -4536,9 +4562,21 @@
+@@ -4536,9 +4568,21 @@
 
      for token_address in addresses:
 +        if scan_trace is not None:
@@ -66,7 +86,7 @@
 +                    outcome["status"] = "no_pair"
                  continue
 
-@@ -4546,4 +4584,11 @@
+@@ -4546,4 +4590,11 @@
 
 +            if scan_trace is not None and frozen_cap is not None:
 +                try:
@@ -78,7 +98,7 @@
 +                    outcome["status"] = "filtered"
                  continue
 
-@@ -4620,6 +4665,10 @@
+@@ -4620,6 +4671,10 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
@@ -89,7 +109,7 @@
 +                outcome["failed"] = time.time_ns()
              print(
                  f"  Scanner warning "
-@@ -4638,4 +4687,7 @@
+@@ -4638,4 +4693,7 @@
      )
 
 +    if scan_trace is not None:
@@ -97,13 +117,13 @@
 +        scan_trace["scan_returned"] = time.time_ns()
      return candidates
 
-@@ -8242,4 +8294,5 @@
+@@ -8242,4 +8300,5 @@
      signer,
      wallet_address,
 +    scan_trace=None,
  ):
      print()
-@@ -8408,5 +8461,12 @@
+@@ -8408,5 +8467,12 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
@@ -117,7 +137,7 @@
 +    candidates = scan_candidates(settings, scan_trace=scan_trace)
      candidates = apply_social_scores(candidates, settings)
      candidates = apply_whale_scores(candidates, settings)
-@@ -8460,4 +8520,12 @@
+@@ -8460,4 +8526,12 @@
          for candidate in candidates:
 -            candidate["research_entry_path"] = surge_entry_path(candidate, settings)
 +            candidate["research_entry_path"] = surge_entry_path(candidate, quote_settings)
@@ -131,21 +151,21 @@
 +                scan_trace["enriched_sha256"] = None
          try:
              strategy16_observer = None
-@@ -8480,5 +8548,5 @@
+@@ -8480,5 +8554,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -8491,5 +8559,5 @@
+@@ -8491,5 +8565,5 @@
                      api_key,
                      size,
 -                    settings,
 +                    quote_settings,
                  ),
                  exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
-@@ -9003,6 +9071,12 @@
+@@ -9003,6 +9077,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -158,7 +178,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9086,6 @@
+@@ -9012,5 +9092,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,

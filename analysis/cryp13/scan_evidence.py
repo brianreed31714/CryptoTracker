@@ -56,7 +56,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     if trace.get("selection") is not None:
         proof = trace["selection"]
         selected_only["selection"] = {k:proof[k] for k in (
-            "active_sha256","scanner_sha256","attempt_sha256","cap")}
+            "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
     complete = bool(passed) and not (capped or counts["error"] or counts["no_pair"])
     age = None if oldest is None else checked_ns-oldest
     usable = complete and age <= ttl and checked_ns-start <= ttl

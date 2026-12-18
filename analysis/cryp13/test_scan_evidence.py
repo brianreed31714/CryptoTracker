@@ -100,7 +100,7 @@ class Scans(unittest.TestCase):
         # A mismatch still invalidates the trace after globals have been restored.
         trace,rows = self.scan(["accepted","excluded"])
         trace["selection"] = dict(active_sha256="a"*64,scanner_sha256="b"*64,
-                                  attempt_sha256="c"*64,cap=100)
+                                  attempt_sha256="c"*64,cap=100,profile={})
         accepted,excluded = trace["outcomes"]
         accepted["expected_filter"] = True
         excluded["expected_filter"] = False
@@ -184,7 +184,7 @@ class Scans(unittest.TestCase):
                 return discovery
 
             env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
-                       external_discovery_tokens=external,parse_iso_datetime=datetime.fromisoformat,
+                       external_discovery_tokens=external,parse_iso_datetime=Mock(wraps=datetime.fromisoformat),
                        scanner_max_tokens=lambda:ms.MAX_TOKENS_PER_RUN,scanner_request_delay=lambda:0,
                        time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
             exec(compile_scan(original=True) if original else self.code,env)
@@ -196,6 +196,7 @@ class Scans(unittest.TestCase):
                 options = {} if original else dict(scan_trace=trace)
                 self.assertEqual(env["scan_candidates"](settings,**options),[])
                 self.assertEqual(get.call_count,3+len(expected))
+            self.assertEqual(env["parse_iso_datetime"].call_count,len(discovery))
             self.assertEqual(requests,expected)
             if not original:
                 self.assertEqual(trace["selected"],requests)
@@ -205,6 +206,10 @@ class Scans(unittest.TestCase):
                 self.assertNotIn("omit",json.dumps(trace))
                 report = inspect_scan(trace,[],time_ns(),30_000_000_000,None)
                 self.assertEqual(report["selected_diagnostic"]["no_pair"],26)
+                profile = report["selected_diagnostic"]["selection"]["profile"]
+                self.assertEqual(profile["selected"],dict(at_boundary=25,counts={
+                    "discovered_whale":1,"discovered_gecko":25}))
+                self.assertEqual(profile["excluded"],dict(at_boundary=1,counts={"discovered_gecko":1}))
                 self.assertFalse(report["complete"])
                 trace["enriched_sha256"] = digest([])
                 check_selection(trace,ms,settings,[])
@@ -218,6 +223,19 @@ class Scans(unittest.TestCase):
         self.assertEqual(exercise(False,False),control)
         self.assertEqual(exercise(False,True),control)
 
+    def test_discovery_priority_and_split_boundary(self):
+        from analysis.cryp13.coverage_binding import selection_profile
+        keys = [(1,2,10),(1,1,10)]+[(0,2,8)]*3+[(0,1,9)]
+        profile = selection_profile(keys,3)
+        self.assertEqual(profile["selected"],dict(at_boundary=1,counts={
+            "discovered_gecko":1,"discovered_dex":1,"retained_gecko":1}))
+        self.assertEqual(profile["excluded"],dict(at_boundary=2,counts={
+            "retained_gecko":2,"retained_dex":1}))
+        self.assertEqual(selection_profile(keys,6)["selected"]["at_boundary"],0)
+        self.assertEqual(selection_profile([],0)["excluded"]["counts"],{})
+        self.assertRaises(ValueError,selection_profile,keys[::-1],3)
+        self.assertRaises(ValueError,selection_profile,[(1,1,float("nan"))],1)
+
     def test_selection_rejects_wrong_prefix_mutable_settings_and_changed_enrichment(self):
         import market_scanner_2 as ms
         from analysis.cryp13.coverage_binding import freeze_selection, selection_record, check_selection
@@ -228,14 +246,17 @@ class Scans(unittest.TestCase):
         self.assertEqual(cap,min(100,ms.MAX_TOKENS_PER_RUN))
         selected = ["a","b"]
         trace = dict(session=1,attempt=1,started=2,active=2,selected=selected)
-        self.assertRaises(ValueError,selection_record,trace,selected,selected[::-1],cap,stamp)
-        self.assertRaises(ValueError,selection_record,trace,["a","a"],["a","a"],cap,stamp)
-        trace["selection"] = selection_record(trace,selected,selected,cap,stamp)
+        self.assertRaises(ValueError,selection_record,trace,selected,selected[::-1],cap,stamp,[(1,1,1)]*2)
+        self.assertRaises(ValueError,selection_record,trace,["a","a"],["a","a"],cap,stamp,[(1,1,1)]*2)
+        trace["selection"] = selection_record(trace,selected,selected,cap,stamp,[(1,1,1)]*2)
         # The producer re-ranks after enrichment. Freeze that order separately.
         rows = [dict(token_address=m,price_usd=1) for m in selected[::-1]]
         trace["enriched_sha256"] = digest([snapshot(c) for c in rows])
         check_selection(trace,ms,{},rows)
         self.assertRaises(ValueError,check_selection,trace,ms,{},rows[::-1])
+        trace["selection"]["profile"]["selected"]["at_boundary"] = 1
+        self.assertRaises(ValueError,check_selection,trace,ms,{},rows)
+        trace["selection"]["profile"]["selected"]["at_boundary"] = 0
         rows[0]["price_usd"] = 2
         self.assertRaises(ValueError,check_selection,trace,ms,{},rows)
 

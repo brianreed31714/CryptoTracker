@@ -126,7 +126,7 @@ class Hook(unittest.TestCase):
                                             received=now,status="candidate",base_matches=True,
                                             expected_filter=True)])
                 trace.update(dict.fromkeys(stages,scanner_binding(scanner,settings)))
-                trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"])
+                trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"],[(1,1,1)])
                 trace["enriched_sha256"] = digest([snapshot(f.c)])
                 view = observe_quote_settings(settings,trace)
                 if attempt==10:

@@ -84,13 +84,37 @@ def scanner_binding(scanner,settings):
     return freeze_selection(scanner,settings)[2]
 
 
-def selection_record(trace,active,selected,cap,identity):
+def selection_profile(ranks,cut):
+    """Summarize the original descending sort keys without storing addresses or times."""
+    from math import isfinite
+    require(type(cut) is int and 0 <= cut <= len(ranks))
+    require(all(type(fresh) is int and fresh in (0,1) and
+                type(source) is int and 0 <= source <= 3 and
+                type(stamp) in (int,float) and isfinite(stamp)
+                for fresh,source,stamp in ranks))
+    require(all(a >= b for a,b in zip(ranks,ranks[1:])))
+    boundary = ranks[cut-1] if 0 < cut < len(ranks) else None
+
+    def summarize(group):
+        counts = {}
+        for fresh,source,_ in group:
+            bucket = ("discovered" if fresh else "retained")+"_"+("other","dex","gecko","whale")[source]
+            counts[bucket] = counts.get(bucket,0)+1
+        return dict(counts=counts,at_boundary=group.count(boundary))
+
+    return dict(selected=summarize(ranks[:cut]),excluded=summarize(ranks[cut:]),
+                ranks_sha256=digest(ranks))
+
+
+def selection_record(trace,active,selected,cap,identity,ranks):
     """Check the original prefix at selection time, keeping excluded mints out of storage."""
     require(type(cap) is int and cap>0 and selected==active[:cap])
     require(all(type(m) is str and m.strip() for m in active) and len(active)==len(set(active)))
-    return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,
+    require(len(ranks)==len(active))
+    profile = selection_profile(ranks,len(selected))
+    return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,profile=profile,
                 attempt_sha256=digest([trace["session"],trace["attempt"],trace["started"],
-                                       len(active),selected,cap,identity,digest(active)]))
+                                       len(active),selected,cap,identity,digest(active),profile]))
 
 
 def check_selection(trace,scanner,settings,candidates):
@@ -105,7 +129,7 @@ def check_selection(trace,scanner,settings,candidates):
     if active==len(selected):
         require(digest(selected)==ledger)
     require(proof["attempt_sha256"]==digest([trace["session"],trace["attempt"],trace["started"],
-                                              active,selected,cap,identity,ledger]))
+                                              active,selected,cap,identity,ledger,proof["profile"]]))
     require(trace["enriched_sha256"]==digest([snapshot(c) for c in candidates]))
 
 
