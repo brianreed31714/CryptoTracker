@@ -121,7 +121,7 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual(self.phase(),(1,"complete"))
 
     def paired_cycles(self,coverage,*,scan=False,short=False,cap=False,tamper=False,attribute_exit=False,
-                      restart=False,interrupt=False):
+                      restart=False,interrupt=False,resume=False,omit_trace=False):
         settings = dict(SETTINGS,LIVE_TRADING=False)
         self.setup_lab(settings,attribute_exit=attribute_exit)
         lab = self.lab
@@ -179,9 +179,15 @@ class ObservedTrial(unittest.TestCase):
         # its own actual callback and evaluation intervals in both time bases.
         with ExitStack() as stack, patch.object(lab,"datetime",Clock), patch("research.strategy16_paper.datetime",Clock), \
                 patch("research.strategy16_runtime.datetime",Clock):
-            for sequence,price in enumerate((1.0,1.01,0.91),1):
+            prices = (1.0,1.01,0.91,0.93,0.95) if resume else (1.0,1.01,0.91)
+            for sequence,price in enumerate(prices,1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=sequence*2)
-                if restart and sequence==3:
+                if resume and sequence==4:
+                    reader.rollback()
+                    with closing(sqlite3.connect(ledger)) as db:
+                        before_reload = db.execute("SELECT * FROM cryp13_quote_coverage ORDER BY rowid").fetchall()
+                        self.assertEqual(len(before_reload),2)
+                if (restart and sequence==3) or (resume and sequence==4):
                     # Reload the candidate, observer and SQLite connections with
                     # the same enrollment. The completed sequence cannot replay.
                     lab = stack.enter_context(isolated(root,True,attribute_exit=attribute_exit))
@@ -190,8 +196,10 @@ class ObservedTrial(unittest.TestCase):
                         loaded_lab_sha256=lab._STRATEGY16_LAB_SOURCE_SHA256,
                         loaded_producer_sha256=release["producer_sha256"])
                     session = time_ns()
+                    calls_before = (len(calls),http.call_count,self.quote.call_count)
                     with self.assertRaisesRegex(ValueError,"Incomplete"):
-                        run_trial(lab,2,[],settings,enrollment=self.enrollment,policy=self.policy)
+                        run_trial(lab,sequence-1,[],settings,enrollment=self.enrollment,policy=self.policy)
+                    self.assertEqual(calls_before,(len(calls),http.call_count,self.quote.call_count))
                 if interrupt and sequence==3:
                     reader = stack.enter_context(closing(sqlite3.connect(ledger,timeout=0)))
                     reader.execute("BEGIN")
@@ -203,6 +211,8 @@ class ObservedTrial(unittest.TestCase):
                     trace = dict(session=session,attempt=sequence,started=now,active=2 if cap else 1,
                                  selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
                                  requested=now,received=now,status="candidate")])
+                if omit_trace and sequence==2:
+                    trace = None
                 if tamper and sequence==2:
                     with closing(sqlite3.connect(ledger)) as db, db:
                         payload = json.loads(db.execute("SELECT payload FROM cryp13_quote_coverage").fetchone()[0])
@@ -221,6 +231,9 @@ class ObservedTrial(unittest.TestCase):
         reports = []
         if coverage:
             with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                if resume:
+                    self.assertEqual(db.execute("SELECT * FROM cryp13_quote_coverage ORDER BY rowid").fetchall(),
+                                     before_reload)
                 for cycle,payload in db.execute("SELECT cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"):
                     item = json.loads(payload)
                     self.assertEqual(item["cycle"],cycle)
@@ -318,6 +331,25 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual(len(observed[3]),3)
         self.assertEqual(list(reports[-1]["fixture_trial"]["states"].values()).count("open"),6)
         self.assertFalse(any(t["kind"]=="sell" for r in reports for t in r["timings"]))
+
+    def test_control_only_commit_does_not_replay_or_skip_missing_sale(self):
+        with patch("builtins.print") as warning:
+            observed,reports = self.paired_cycles(True,scan=True,attribute_exit=True,interrupt=True,resume=True)
+            warning.assert_any_call("CRYP13 disposable trial held: control sequence 3, pilot rows 2")
+            warning.assert_any_call("CRYP13 disposable trial held: control sequence 4, pilot rows 2")
+        self.assertEqual(len(reports),2)
+        self.assertEqual(self.phase(),(5,"complete"))
+        self.assertEqual([x[0]["strategy16"]["cycles"] for x in observed[3]],[1,2,3,4,5])
+        self.assertEqual(len([c for c in observed[0] if c[:2]==(3,"sell")]),8)
+        self.assertEqual(list(reports[-1]["fixture_trial"]["states"].values()).count("open"),6)
+
+    def test_untraced_cycle_cannot_replace_a_pilot_row(self):
+        with patch("builtins.print") as warning:
+            _,reports = self.paired_cycles(True,scan=True,attribute_exit=True,omit_trace=True)
+            warning.assert_any_call("CRYP13 disposable trial held: missing scan trace")
+            warning.assert_any_call("CRYP13 disposable trial held: control sequence 2, pilot rows 1")
+        self.assertEqual(len(reports),1)
+        self.assertEqual(self.phase(),(3,"complete"))
 
     def test_short_samples_and_capped_scans_never_enter(self):
         for options in (dict(short=True),dict(cap=True)):

@@ -4,6 +4,38 @@ from analysis.cryp13.producer_capture import observe, snapshot
 from analysis.cryp13.fixture_evidence import digest, require
 
 
+def _trial_hold(lab, db, binding, traced, schema):
+    """Check only the disposable caller, under the reserved pilot writer."""
+    from contextlib import closing
+    import sqlite3
+    caller = binding["caller"]
+    expected = caller["sequence"]-1
+    row = None
+    count = 0
+    if schema:
+        count, = db.execute("SELECT count(*) FROM cryp13_quote_coverage").fetchone()
+        row = db.execute("SELECT rowid,cycle,payload FROM cryp13_quote_coverage "
+                         "ORDER BY rowid DESC LIMIT 1").fetchone()
+    prior = json.loads(row[2]) if row else {}
+    if not traced and "fixture_trial" not in prior:
+        return None
+    path = lab.DATA_DIR/"fixture_cycles.sqlite3"
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=0)) as journal:
+        control,phase = journal.execute("SELECT sequence,phase FROM cycle WHERE slot=1").fetchone()
+    if phase!="complete" or control!=expected:
+        return "control sequence incomplete or replayed"
+    if count!=control:
+        return f"control sequence {control}, pilot rows {count}"
+    if not traced:
+        return "missing scan trace"
+    if expected:
+        previous = dict(binding,caller=dict(caller,sequence=expected))
+        if (row[0]!=expected or row[1]!=prior.get("cycle") or prior.get("binding")!=previous
+                or "fixture_trial" not in prior or digest(prior["fixture_trial"])!=prior.get("fixture_sha256")):
+            return "pilot history mismatch"
+    return None
+
+
 def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=None,
               validate=None, scan_trace=None, **kwargs):
     if pilot_db is None or type(candidates) not in (list,tuple):
@@ -49,19 +81,27 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         recheck()
         return check_receipt(prefix,json.loads(frozen),freshness_ns,lab=lab)
 
+    hold = None
     try:
         recheck()
+        caller = binding.get("caller") if isinstance(binding,dict) else None
+        disposable = isinstance(caller,dict) and caller.get("kind")=="disposable_trial"
         if validate is not None:
             require(pilot_db.execute("PRAGMA application_id").fetchone() == (0x43523133,))
             schema = pilot_db.execute("SELECT type,name FROM sqlite_master "
                                       "WHERE name NOT GLOB 'sqlite_*'").fetchall()
             require(schema in ([],[("table","cryp13_quote_coverage")]))
+            if disposable:
+                hold = _trial_hold(lab,pilot_db,binding,scan_trace is not None,schema)
     except Exception:
         pilot_db.rollback()
         print("CRYP13 paper cycle unavailable")
         return run(candidates, settings, **kwargs)
+    if hold:
+        pilot_db.rollback()
+        print("CRYP13 disposable trial held: "+hold)
+        return run(candidates,settings,**kwargs)
     try:
-        disposable = isinstance(binding,dict) and binding.get("caller",{}).get("kind")=="disposable_trial"
         result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,
                          capture_parent=disposable and scan_trace is not None,**kwargs)
         if status["state"] != "recorded":
