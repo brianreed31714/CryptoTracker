@@ -1,105 +1,78 @@
-# CryptoTracker Proposals — 2026-12-15
+# CryptoTracker Proposals — 2026-12-16
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261215-01 — Prospectively validate shadow cooldown variants
+## P-20261216-01 — Continue matched shadow cooldown comparison
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `paper_research cooldown comparison`
-- **Current:** Shadow cooldown variants have approximately 29–33 completions each; xp_balanced_cd60 leads on reported average return and profit factor, but its median return is 0% and max drawdown is 33.0024%.
-- **Proposed:** Continue a prospective SHADOW-only comparison of cooldown 0/30/60/120 with other model settings held fixed; report independent token-level sample counts, net returns after costs, MFE/MAE, and drawdown before considering any setting change.
+- **Target:** `paper_shadow_research cooldown variants`
+- **Current:** xp_balanced_cd30, cd60, and cd120 have 28, 26, and 23 completed observations respectively; no production cooldown change is supported.
+- **Proposed:** Keep the variants shadow-only and compare them on common candidate events with all other entry and exit rules held constant; report net return, hit rate, drawdown, and MFE/MAE before considering any promotion.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Overlapping or market-regime-correlated observations and multiple model comparisons may create a spurious apparent leader; drawdown may remain unacceptable despite positive average return.
+- **Risk:** Overlapping candidate events, regime changes, or outlier returns could make apparent cooldown differences disappear in a prospective cohort.
 - **Evidence:**
-  - xp_balanced_cd60: n=30, average net return 1.1765%, median 0%, profit factor 1.5879.
-  - xp_balanced_cd0: n=33, average 1.0185%, median 0%, profit factor 1.4949; cd30: n=31, average 1.0141%, profit factor 1.4920; cd120: n=29, average 0.3643%, profit factor 1.1759.
-  - No variant has 12 or more clearly independent observations established here, and cooldown-60's reported max drawdown is 33.0024%.
+  - cd30 leads on mean return (+1.3439%) and profit factor (2.0788), but its median is +0.1643% and the mean may be influenced by a small number of large outcomes.
+  - cd60 has a slightly higher hit rate (57.69% versus 57.14%) but lower mean return (+1.0567%) and profit factor (1.6437%).
+  - Each variant has fewer than 30 completions, and the summary does not establish that their observations are independent or matched.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261215-01`
+`Approve P-20261216-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261215-01`
+`Decline P-20261216-01`
 
 ---
 
-## P-20261215-02 — Complete forward-outcome and rejection-cost coverage
+## P-20261216-02 — Add outcome labels for Luna calibration research
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `surge follow-up and missed-opportunity outcome audit`
-- **Current:** The follow-up log contains 74,875 rows but reports no horizons found; the missed-opportunity audit lists 46 usable rejected signals without summarized forward outcomes.
-- **Proposed:** Audit signal-to-outcome joins and collect fixed-horizon 30/60/120-minute outcomes, including MFE, MAE, net return after estimated execution costs, and accepted/rejected status; use the resulting evidence before changing entry thresholds.
+- **Target:** `AI confirmation outcome attribution`
+- **Current:** Eight Luna reviews with median confidence 77.5; zero labeled outcome rows.
+- **Proposed:** In shadow analysis, link each reviewed signal to fixed-horizon outcomes and MFE/MAE, segmented by setup type and confidence; do not change Luna weights or trading eligibility.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Incorrect token/time joins, survivorship bias, or incomplete price sampling could produce misleading rejected-signal outcomes and encourage harmful threshold changes.
+- **Risk:** Outcome labels may be incomplete or biased by token survivorship, and eight existing reviews are far too few to validate calibration.
 - **Evidence:**
-  - The daily metrics report horizons_found as empty despite the large follow-up row count.
-  - The missed-opportunity audit reports 53 signal rows and 46 usable rejected signals, but no rejection outcome or false-positive-cost summary.
-  - No live trades occurred, so actual fill costs cannot currently validate the estimated cost measure.
+  - The eight reviews comprise 3 REACCELERATION, 1 HEALTHY_SURGE, and 4 EARLY_ACCELERATION setups.
+  - No labeled outcomes are available, preventing calculation of calibration, hit rate, or false-positive cost.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261215-02`
+`Approve P-20261216-02`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261215-02`
+`Decline P-20261216-02`
 
 ---
 
-## P-20261215-03 — Collect labeled Luna outcomes before calibration
+## P-20261216-03 — Complete fixed-horizon rejected-signal outcome audit
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Luna confirmation evaluation`
-- **Current:** There are 16 reviewed signals with median confidence 77, but zero labeled outcome rows; the largest setup groups each have 7 observations.
-- **Proposed:** Keep Luna in its existing confirmation role and prospectively link reviewed signals to fixed-horizon outcomes by setup type; evaluate calibration only after adequate labeled observations accrue.
+- **Target:** `missed_opportunity_audit and surge_followup outcome reporting`
+- **Current:** The audit reports 53 signal rows and 46 usable rejected signals, but no outcome rates; follow-up summary reports no horizons found.
+- **Proposed:** For rejected and accepted signals, retain decision reason and fixed-horizon outcomes, including MFE/MAE and whether configured 30-minute and 60-minute thresholds were reached; use the results for research only.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Small or selectively labeled samples may misstate calibration and lead to inappropriate confirmation or sizing changes.
+- **Risk:** Incomplete price coverage, duplicate token events, or hindsight selection could distort measured opportunity and false-positive rates.
 - **Evidence:**
-  - Setup counts are 7 REACCELERATION, 7 EARLY_ACCELERATION, and 2 CONFLICTING_SIGNAL.
-  - luna_outcomes reports 0 signals and 0 labeled rows.
-  - No hit rate, false-positive cost, or MFE/MAE by confidence or setup is available.
+  - There are 46 usable rejected signals, but the summary does not quantify how many later became opportunities or the cost of false positives.
+  - The follow-up log contains 75,355 rows, yet no horizon outcomes are reported, so hit rates and missed-opportunity costs cannot currently be assessed.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261215-03`
+`Approve P-20261216-03`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261215-03`
-
----
-
-## P-20261215-04 — Validate smart-money strength and scorecard evidence
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `SmartMoneyMonitor campaign strength and wallet scorecard`
-- **Current:** Campaign data has 30 rows across 18 unique campaigns, median strength 0, zero multi-wallet convergence, and an empty wallet scorecard; latest feed status is OK with 100% coverage.
-- **Proposed:** Audit campaign-strength and wallet-scorecard population, and compare validated campaign features with subsequent token outcomes in SHADOW before changing any smart-money signal weight.
-- **Confidence:** LOW
-- **Recommended mode:** SHADOW
-- **Risk:** A metric or coverage artifact could be mistaken for genuine absence of smart-money activity; adding weight before validating it could increase false positives.
-- **Evidence:**
-  - The campaign metrics report median strength 0 and no multi-wallet convergence.
-  - The wallet scorecard contains zero rows.
-  - Feed health also reports 2,430 failed wallet checks, although latest status is OK and latest coverage is 100%.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261215-04`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261215-04`
+`Decline P-20261216-03`
 
 ---
 
