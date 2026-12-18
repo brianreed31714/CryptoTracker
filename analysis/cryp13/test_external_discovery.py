@@ -113,6 +113,27 @@ class Discovery(unittest.TestCase):
         self.assertEqual((disabled["whale"],disabled["gecko"]),("disabled","disabled"))
         self.assertEqual(self.pilot["requests"].get.call_count,1)
 
+    def test_unusable_whale_rows_do_not_count_as_successful_empty_reads(self):
+        now = datetime.now(timezone.utc).isoformat()
+        for field,value in ((1,"not verified"),(2,"?"),(3,""),(3,"invalid"),
+                            (3,"2100-01-01T00:00:00+00:00"),(4,"inf"),(4,"-1"),(4,"bad"),(4,"")):
+            with self.subTest(field=field,value=value):
+                row = ["solana","verified-existing-watch",self.mint,now,"500"]
+                row[field] = value
+                self.events.write_text(self.header+",".join(row)+"\n",encoding="utf8")
+                report = self.compare(GECKO_DISCOVERY_ENABLED=0)
+                self.assertEqual(report["whale"],"malformed")
+                self.assertFalse(report["complete"])
+
+    def test_size_shape_does_not_repair_ambiguous_numeric_input(self):
+        now = datetime.now(timezone.utc).isoformat()
+        for spend,flag in (("bad","1"),("500","2"),("500","1.5"),("500","unknown")):
+            header = self.header.rstrip()+",is_first_meaningful_buy\n"
+            row = f"solana,verified,{self.mint},{now},{spend},{flag}\n"
+            self.events.write_text(header+row,encoding="utf8")
+            report = self.compare(GECKO_DISCOVERY_ENABLED=0)
+            self.assertFalse(report["complete"])
+
     def test_whale_precedence_preserved(self):
         now = datetime.now(timezone.utc).isoformat()
         self.events.write_text(self.header+f"solana,verified,{self.mint},{now},500\n",encoding="utf8")
