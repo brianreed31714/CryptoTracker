@@ -68,12 +68,13 @@ class WhaleReceipts(TestCase):
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
 
-    def roster(self,*,scores=(108,84),confidence=(40,100),liquidity=(70000,70000)):
+    def roster(self,*,scores=(108,84),confidence=(40,100),liquidity=(70000,70000),
+               mints=("fixture-a","fixture-b"),first=None):
         # Two candidates, one shared ranking response, independent mint reads.
-        mints = ("fixture-a","fixture-b")
         rows = [dict(deepcopy(self.row),token_address=mint,quant_score_raw=score,
                      momentum_score=score,liquidity=liq)
                 for mint,score,liq in zip(mints,scores,liquidity)]
+        rows[0].update(first or {})
         self.regime = base.lab._regime(rows)
         self.rankings["net_flow"] = [dict(self.rankings["net_flow"][0],token=m) for m in mints]
         packets = []
@@ -85,7 +86,7 @@ class WhaleReceipts(TestCase):
             self.expected["mint"] = self.evidence["mint"] = mint
             for name,item in self.items.items():
                 item["mint"] = mint
-                if name in ("ai","social"):
+                if name in ("ai","social","market"):
                     item["request"] = name+"-"+mint
             self.rank_cache = {}
             score,detail = self.load_ranks()
@@ -110,7 +111,7 @@ class WhaleReceipts(TestCase):
         for flag in ("order_allowed","paper_execution_eligible","producer_authenticated","freshness_verified"):
             self.assertIs(result[flag],False)
         encoded = json.dumps(result,allow_nan=False)
-        for value in ("fixture-a","fixture-b","private-text"):
+        for value in ("fixture-a","fixture-b","private-text","1"*31):
             self.assertNotIn(value,encoded)
         return {k.split("whale_luna.")[1]:v for k,v in result["decisions"].items()}
 
@@ -221,6 +222,101 @@ class WhaleReceipts(TestCase):
         pins["rank_pair"] = digest([pins["config"],[bundle["receipts"][k] for k in RANKS],
                                     other["rank_exchanges"]])
         self.assertRaises(ValueError,self.winners,packets)
+
+    def market_case(self,*,buys=4,sells=3,m5=4,h1=10):
+        """Exercise the original scanner on a synthetic selected pool."""
+        import ast
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[2]/"market_scanner_2.py"
+        tree = ast.parse(path.read_bytes())
+        functions = {"choose_best_pair","safe_number","calculate_metrics","passes_filters"}
+        limits = {"MIN_LIQUIDITY","MIN_MARKET_CAP","MAX_MARKET_CAP","MIN_24H_VOLUME"}
+        env = {}
+        for node in tree.body:
+            if isinstance(node,ast.Assign) and getattr(node.targets[0],"id",None) in limits:
+                env[node.targets[0].id] = ast.literal_eval(node.value)
+        nodes = [n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in functions]
+        exec(compile(ast.Module(body=nodes,type_ignores=[]),str(path),"exec"),env)
+        base_mint = "1"*31+"2"
+        pool = dict(chainId="solana",pairAddress="1"*31+"3",baseToken=dict(address=base_mint),
+                    quoteToken=dict(address="1"*31+"4"),liquidity=dict(usd=70000),priceUsd="1",
+                    priceChange=dict(m5=m5,h1=h1),txns=dict(m5=dict(buys=buys,sells=sells)),
+                    marketCap=500000,volume=dict(h24=100000,m5=50000,h1=150000))
+        pairs = [dict(pool,pairAddress="1"*31+"5",liquidity=dict(usd=65000)),pool]
+        self.assertIs(env["choose_best_pair"](pairs),pool)
+        metrics = env["calculate_metrics"](pool)
+        self.assertTrue(env["passes_filters"](pool,metrics))
+        self.assertFalse(env["passes_filters"](dict(pool,liquidity=dict(usd=19999)),metrics))
+        fields = {k:metrics[k] for k in ("buys_5m","sells_5m","price_5m","price_1h")}
+        fields["buy_sell_ratio_5m"] = round(metrics["buy_sell_ratio_5m"],4)
+        packets = self.roster(mints=(base_mint,"1"*31+"6"),first=dict(fields,pair_address=pool["pairAddress"]))
+        first = packets[0]
+        first["ai_exchange"] = None
+        item = first["evidence"]["receipts"]["market"]
+        first["market_pairs"] = pairs
+        first["expected"]["market_pairs"] = digest([first["expected"]["config"],item,pairs])
+        return packets
+
+    def test_independent_veto_requires_observed_pair(self):
+        packets = self.market_case()
+        self.assertEqual(base.lab._safety_pass(packets[0]["row"]),(False,["tx5_lt_8"]))
+        for result in self.winners(packets).values():
+            self.assertEqual(result["candidate_index"],1)
+            self.assertEqual(result["independent_rejections"],1)
+        del packets[0]["market_pairs"]
+        del packets[0]["expected"]["market_pairs"]
+        self.assertEqual(sum(v["status"]=="UNAVAILABLE" for v in self.winners(packets).values()),6)
+
+    def test_independent_rejection_boundaries(self):
+        for buys,m5,h1,rejected in ((5,4,10,False),(5,25,100,False),(5,25.1,10,True),
+                                    (5,0.5,10,False),(5,0.49,10,True),
+                                    (5,4,-20,False),(5,4,-21,True),(5,4,101,True)):
+            packets = self.market_case(buys=buys,m5=m5,h1=h1)
+            decisions = self.winners(packets)
+            self.assertEqual(sum(v["status"]=="UNAVAILABLE" for v in decisions.values()),
+                             0 if rejected else 6)
+            if rejected:
+                self.assertEqual({d["candidate_index"] for d in decisions.values()},{1})
+
+    def test_raw_market_mismatch_never_removes_a_candidate(self):
+        packets = self.market_case()
+        for change in (dict(priceUsd="2"),dict(chainId="other"),dict(pairAddress="1"*31+"7"),
+                       dict(baseToken=dict(address="1"*31+"8")),dict(liquidity=dict(usd=64000)),
+                       dict(txns=dict(m5=dict(buys=4))),dict(txns=dict(m5=dict(buys=True,sells=3))),
+                       dict(priceChange=dict(m5=25,h1=10))):
+            altered = deepcopy(packets)
+            p = altered[0]
+            p["market_pairs"][1].update(change)
+            p["expected"]["market_pairs"] = digest([
+                p["expected"]["config"],p["evidence"]["receipts"]["market"],p["market_pairs"]])
+            self.assertRaises(ValueError,self.winners,altered)
+        packets[0]["market_pairs"].reverse()
+        self.assertRaises(ValueError,self.winners,packets)
+
+    def test_market_rejection_requires_current_and_distinct_reads(self):
+        packets = self.market_case()
+        for key,value in (("cached",True),("observed_ns",93999999999),
+                          ("request",packets[1]["evidence"]["receipts"]["market"]["request"])):
+            altered = deepcopy(packets)
+            p = altered[0]
+            item = p["evidence"]["receipts"]["market"]
+            item[key] = value
+            p["expected"]["evidence"] = digest(p["evidence"])
+            p["expected"]["market_pairs"] = digest([p["expected"]["config"],item,p["market_pairs"]])
+            self.assertRaises(ValueError,self.winners,altered)
+        del packets[0]["expected"]["market_pairs"]
+        self.assertRaises(ValueError,self.winners,packets)
+
+    def test_one_rejection_does_not_resolve_another_missing_observation(self):
+        packets = self.market_case()
+        packets[1]["social_exchange"] = None
+        for name,decision in self.winners(packets).items():
+            self.assertEqual(decision["independent_rejections"],1)
+            if name in ("weights_pct.4","omit_and_renormalize.4"):
+                self.assertEqual(decision["candidate_index"],1)
+            else:
+                self.assertIsNone(decision["candidate_index"])
+                self.assertEqual(decision["unavailable"],1)
 
     def pin_ai(self):
         self.expected["ai_exchange"] = digest([

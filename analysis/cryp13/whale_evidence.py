@@ -305,25 +305,67 @@ def screen_fixture(lab, row, regime, rankings, evidence, expected, *, now_ns, tt
     return result
 
 
+def _market_rejection(lab, row, receipt, pairs, pin, config, pools):
+    """Require original pair fields for a score-independent numeric rejection.
+
+    Scanner helpers can silently turn absent fields into zeros. A projected
+    row alone is insufficient to rule a mint out when enrichment is missing.
+    """
+    from analysis.cryp13.cycle_inputs import measures
+    from analysis.cryp13.scan_evidence import _usd, capture_pool, check_pools
+
+    require(type(pairs) is list and digest([config,receipt,pairs])==pin)
+    require(receipt["queried_ns"]<=receipt["observed_ns"])
+    # Reproduce choose_best_pair's first maximum, without defaulting missing USD.
+    eligible = [p for p in pairs if p["chainId"]=="solana"]
+    chosen = max(eligible,key=lambda p:_usd(p["liquidity"]["usd"]))
+    pair = capture_pool(pairs,chosen)
+    require(pair["pool"] not in pools)
+    pools.add(pair["pool"])
+    outcome = dict(status="candidate",address=receipt["mint"],mint=row["token_address"],pair=pair)
+    check_pools({"outcomes":[outcome]},[row],enriched=True)
+    measures(row,("price_usd","liquidity","buys_5m","sells_5m","price_5m","price_1h"))
+    for side in ("buys","sells"):
+        count = chosen["txns"]["m5"][side]
+        require(type(count) is int and count>=0 and count==row[side+"_5m"])
+    change = chosen["priceChange"]
+    measures(change,("m5","h1"))
+    require(change["m5"]==row["price_5m"] and change["h1"]==row["price_1h"])
+    passed,reasons = lab._safety_pass(row)
+    require(type(passed) is bool and passed==(not reasons))
+    # A missing price, state label or enrichment is never proof of rejection.
+    return bool({"tx5_lt_8","price_5m_outside_research_band",
+                 "price_1h_outside_research_band"}.intersection(reasons))
+
+
 def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
     """Compare nominations across an ordered synthetic scan before any quotes.
 
-    A missing weighted observation could change the winner, even when another
-    candidate passes. Never replace it with the control or a lower-ranked mint.
+    A missing weighted observation could change the winner unless a verified
+    independent gate already rules that row out. Keep it in the regime sample.
     The roster pin binds order but cannot prove discovery was exhaustive.
     """
     try:
         require(type(packets) is list and packets and digest(packets)==roster_sha256)
         regime = lab._regime([p["row"] for p in packets])
         screens = []
+        rejected = set()
+        pools = set()
         mints = set()
         shared = None
         ranking_pin = None
         requests = {}
-        for packet in packets:
+        for index,source in enumerate(packets):
+            packet = source.copy()
+            pins = packet["expected"] = source["expected"].copy()
+            has_pairs = "market_pairs" in packet
+            require(has_pairs==("market_pairs" in pins))
+            if has_pairs:
+                pairs = packet.pop("market_pairs")
+                pin = pins.pop("market_pairs")
             require(set(packet)=={"row","rankings","evidence","expected","rank_exchanges",
                                   "social_exchange","ai_exchange"})
-            bundle,pins = packet["evidence"],packet["expected"]
+            bundle = packet["evidence"]
             mint = packet["row"]["token_address"]
             require(mint==mint.strip() and mint not in mints)
             mints.add(mint)
@@ -339,9 +381,13 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
                            item["received_ns"],item["cached"])
                 request = item["request"]
                 if request in requests:
-                    require(feed not in ("social","ai") and requests[request]==binding)
+                    require(feed not in ("market","social","ai") and requests[request]==binding)
                 requests[request] = binding
             result = screen_fixture(lab,regime=regime,now_ns=now_ns,ttl_ns=ttl_ns,**packet)
+            if has_pairs and _market_rejection(lab,packet["row"],bundle["receipts"]["market"],
+                                                pairs,pin,pins["config"],pools):
+                require(all(d["status"]!="SIGNAL" for d in result["decisions"].values()))
+                rejected.add(index)
             if not set(RANKS).intersection(result["withheld_feeds"]):
                 pin = digest(packet["rank_exchanges"])
                 if ranking_pin is None:
@@ -352,16 +398,18 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns):
         raise ValueError("Unverified Whale roster") from None
 
     decisions = {}
+    remaining = [i for i in range(len(screens)) if i not in rejected]
     for arm,first in screens[0].items():
         rows = [screen[arm] for screen in screens]
-        missing = sum(r["status"]=="UNAVAILABLE" for r in rows)
+        missing = sum(rows[i]["status"]=="UNAVAILABLE" for i in remaining)
         winner = None
         if not missing:
             # Stable descending order matches the parent loop's first safe row.
-            ranked = sorted(range(len(rows)),key=lambda i:rows[i]["score"],reverse=True)
+            ranked = sorted(remaining,key=lambda i:rows[i]["score"],reverse=True)
             winner = next((i for i in ranked if rows[i]["status"]=="SIGNAL"),None)
         status = "UNAVAILABLE" if missing else "NO_SIGNAL" if winner is None else "NOMINATED"
         decisions[arm] = dict(terms_sha256=first["terms_sha256"],status=status,
-                              unavailable=missing,candidate_index=winner)
+                              unavailable=missing,independent_rejections=len(rejected),
+                              candidate_index=winner)
     return dict(decisions=decisions,candidate_count=len(packets),producer_authenticated=False,
                 freshness_verified=False,order_allowed=False,paper_execution_eligible=False)
