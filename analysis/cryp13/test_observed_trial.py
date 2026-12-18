@@ -257,7 +257,7 @@ class ObservedTrial(unittest.TestCase):
                     now = time_ns()
                     trace = dict(session=session,attempt=sequence,started=now,active=2 if cap else 1,
                                  selected=["fixture"],outcomes=[dict(address="fixture",mint="fixture",
-                                 requested=now,received=now,status="candidate")])
+                                 requested=now,received=now,status="candidate",base_matches=True)])
                 rows = [dict(fixture.c,price_usd=price)]
                 if scan_cases:
                     trace,rows = self.scanned_rows(code,session,sequence,scan_cases[sequence-1],rows[0],Clock)

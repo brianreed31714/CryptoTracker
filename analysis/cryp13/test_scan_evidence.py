@@ -45,12 +45,16 @@ class Scans(unittest.TestCase):
         def pairs(key):
             if key=="bad":
                 raise TimeoutError
+            if key=="missing":
+                return dict(baseToken={})
+            if key=="wrong":
+                return dict(baseToken={"address":"excluded"})
             return None if key=="empty" else dict(baseToken={"address":key})
         get = Mock(side_effect=pairs)
         ms = SimpleNamespace(load_universe=dict,discover_tokens=lambda:addresses,
             save_universe=lambda _:None,get_token_pairs=get,choose_best_pair=lambda x:x,
             calculate_metrics=lambda p:defaultdict(float),calculate_score=lambda m:70,
-            passes_filters=lambda p,m:p["baseToken"]["address"]!="excluded")
+            passes_filters=lambda p,m:p["baseToken"].get("address")!="excluded")
         env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
                    external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
                    scanner_max_tokens=lambda:limit,scanner_safe_number=lambda x:float(x or 0),
@@ -62,6 +66,23 @@ class Scans(unittest.TestCase):
         rows = env["scan_candidates"](dict(UNIVERSE_RETENTION_HOURS=1,PERSISTENT_WATCH_HOURS=1),trace)
         self.assertEqual([c.args[0] for c in get.call_args_list],addresses[:limit])
         return trace,rows
+
+    def test_selected_pool_must_confirm_base_even_for_filtered_rows(self):
+        for key, status in (("missing", "candidate"), ("wrong", "filtered")):
+            with self.subTest(key=key):
+                trace, rows = self.scan(["valid", key])
+                outcome = trace["outcomes"][1]
+                self.assertEqual(outcome["status"], status)
+                self.assertIs(outcome["base_matches"], False)
+                if status == "candidate":
+                    self.assertEqual(rows[1]["token_address"], key)
+                for value in (False, 1, None):
+                    if value is None:
+                        del outcome["base_matches"]
+                    else:
+                        outcome["base_matches"] = value
+                    with self.assertRaises(ValueError):
+                        inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)
 
     def test_scanner_stamp_at_selection_even_if_cap_restored_before_return(self):
         from unittest.mock import patch
