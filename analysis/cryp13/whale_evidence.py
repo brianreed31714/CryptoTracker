@@ -430,3 +430,51 @@ def rank_fixtures(lab, packets, roster_sha256, *, now_ns, ttl_ns,
                               candidate_index=winner)
     return dict(decisions=decisions,candidate_count=len(packets),producer_authenticated=False,
                 freshness_verified=False,order_allowed=False,paper_execution_eligible=False)
+
+
+def final_input_digest(rows, *, cycle, started_ns, decision_ns, config, sources):
+    """Pin the original ordered, pre-lab rows independently of later lab scores.
+
+    Compute on the final producer input before handing it to the lab. Keep
+    raw fields in memory only. Rebuilding this pin from a later capture would
+    lose the independent order check.
+    """
+    require(type(rows) is list and rows and all(type(row) is dict for row in rows))
+    require(all("paper_model_scores" not in row for row in rows))
+    return digest(["whale-final-input-v1", cycle, started_ns, decision_ns, config, sources, rows])
+
+
+def rank_captured_fixtures(lab, packets, roster_sha256, record, *, final_input_sha256,
+                           capture_sha256, now_ns, ttl_ns, snapshot=None, snapshot_receipt=None):
+    """Join an offline roster to a separately pinned completed observe() record.
+
+    The producer cycle and the adapter's capture UUID are distinct. The sink
+    binds both via the final input and roster pins. Local consistency cannot
+    establish custody, trusted time or eligibility to trade.
+    """
+    from analysis.cryp13.producer_capture import checked_universe, snapshot as project
+    try:
+        require(type(packets) is list and packets and type(record) is dict)
+        require(type(record["cycle"]) is str and fullmatch("[0-9a-f]{32}", record["cycle"]))
+        require("invalid" not in record and record["order_allowed"] is False
+                and record["producer_authenticated"] is False)
+        require(type(record["candidates"]) is list and type(record["scored"]) is list)
+        bundle = packets[0]["evidence"]
+        started, decision = bundle["started_ns"], bundle["decision_ns"]
+        begin, end, elapsed = record["start_utc_ns"], record["end_utc_ns"], record["elapsed_ns"]
+        require(all(type(t) is int for t in (started, decision, begin, end, elapsed, now_ns, ttl_ns)))
+        require(0 < ttl_ns <= LIMIT_NS and 0 <= elapsed <= ttl_ns)
+        require(0 < now_ns - ttl_ns <= started <= decision <= begin <= end <= now_ns)
+        rows = [packet["row"] for packet in packets]
+        require(final_input_digest(rows, cycle=bundle["cycle"], started_ns=started,
+                                   decision_ns=decision, config=bundle["config"],
+                                   sources=packets[0]["expected"]["sources"]) == final_input_sha256)
+        require(digest(["whale-capture-v1", final_input_sha256, roster_sha256, record]) == capture_sha256)
+        # A set comparison would lose tie order. Use canonical JSON so that
+        # e.g. true cannot stand in for a numeric field in the projection.
+        require(digest([project(row) for row in rows]) == digest(record["candidates"]))
+        checked_universe(lab, record)
+    except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, RecursionError, OSError):
+        raise ValueError("Unverified Whale lab capture") from None
+    return rank_fixtures(lab, packets, roster_sha256, now_ns=now_ns, ttl_ns=ttl_ns,
+                         snapshot=snapshot, snapshot_receipt=snapshot_receipt)

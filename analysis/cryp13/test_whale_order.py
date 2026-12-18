@@ -3,11 +3,16 @@ import ast
 from copy import deepcopy
 from hashlib import sha256
 from itertools import combinations, permutations, product
+import json
 from unittest import TestCase
+from unittest.mock import patch
 
 import test_whale_evidence as receipts
 import test_whale_source as source
+from analysis.cryp13 import producer_capture as capture
+from analysis.cryp13.cycle_inputs import controls
 from analysis.cryp13.fixture_evidence import digest
+from analysis.cryp13.whale_evidence import LIMIT_NS, final_input_digest, rank_captured_fixtures
 from analysis.cryp13.whale_history import PRODUCER, ROOT
 
 LAB = "100b0bc052e9ad3e3136a2ba6b40450c55298199ca5267ba078e50ce8838cf1e"
@@ -111,6 +116,112 @@ class WhaleOrder(TestCase):
     def packets(self):
         return self.case.roster(scores=(96,)*3, confidence=(90,)*3, liquidity=(70000,)*3,
                                 mints=("fixture-a", "fixture-b", "fixture-c"))
+
+    def captured(self, packets=None):
+        if packets is None:
+            packets = self.packets()
+            _, _, final = self.rank(ready=2)
+            packets = [packets["ABC".index(mint)] for mint in final]
+        for packet in packets:
+            packet["evidence"]["decision_ns"] = self.case.now - 600_000_000
+            packet["expected"]["evidence"] = digest(packet["evidence"])
+        rows = deepcopy([p["row"] for p in packets])
+        pin = self.input_pin(packets, rows)
+        out = []
+
+        def run(candidates, settings):
+            for row in candidates:
+                _, votes = controls(receipts.base.lab, candidates, row["token_address"])
+                row["paper_model_scores"] = {k: v["score"] for k, v in votes.items()}
+
+        with patch.object(capture, "time_ns", side_effect=[self.case.now-500_000_000, self.case.now]), \
+             patch.object(capture, "monotonic_ns", side_effect=[1, 500_000_001]):
+            capture.observe(run, rows, {}, sink=out.append)
+        self.assertEqual(len(out), 1)
+        return packets, json.loads(out[0]), pin
+
+    def input_pin(self, packets, rows):
+        context = packets[0]["evidence"]
+        return final_input_digest(rows, cycle=context["cycle"], started_ns=context["started_ns"],
+                                  decision_ns=context["decision_ns"], config=context["config"],
+                                  sources=packets[0]["expected"]["sources"])
+
+    def assess(self, packets, record, pin, *, sealed=None, now=None, ttl=LIMIT_NS):
+        before = deepcopy((packets, record))
+        roster = digest(packets)
+        if sealed is None:
+            sealed = digest(["whale-capture-v1", pin, roster, record])
+        result = rank_captured_fixtures(receipts.base.lab, packets, roster, record,
+                                        final_input_sha256=pin, capture_sha256=sealed,
+                                        now_ns=self.case.now if now is None else now, ttl_ns=ttl)
+        self.assertEqual((packets, record), before)
+        for flag in ("order_allowed", "paper_execution_eligible", "producer_authenticated", "freshness_verified"):
+            self.assertIs(result[flag], False)
+        for field in ("private-text", "fixture-", record["cycle"]):
+            self.assertNotIn(field, json.dumps(result))
+        return result["decisions"]
+
+    def test_independent_input_pin_rejects_joint_permutations(self):
+        packets, record, pin = self.captured()
+        self.assertEqual(record["candidates"][0]["token_address"], "fixture-c")
+        for order in permutations(range(3)):
+            reordered = [packets[i] for i in order]
+            copied = deepcopy(record)
+            for field in ("candidates", "scored"):
+                copied[field] = [record[field][i] for i in order]
+            # Internally consistent rows and scores, even under the wrong order.
+            self.assertEqual(len(capture.checked_universe(receipts.base.lab, copied)), 3)
+            if order == (0, 1, 2):
+                decisions = self.assess(packets, record, pin)
+                self.assertEqual(len(decisions), 8)
+                self.assertTrue(all(d["candidate_index"] == 0 for d in decisions.values()))
+            else:
+                # Reissuing the roster and capture hashes cannot replace the pre-lab pin.
+                self.assertRaises(ValueError, self.assess, reordered, copied, pin)
+                self.assertRaises(ValueError, self.assess, packets, copied, pin)
+
+    def test_capture_rejects_replay_projection_drift_and_score_changes(self):
+        packets, record, pin = self.captured()
+        sealed = digest(["whale-capture-v1", pin, digest(packets), record])
+        self.assertRaises(ValueError, self.assess, packets, dict(record, cycle="b"*32), pin, sealed=sealed)
+        for change in (dict(cycle="cycle-a"), dict(invalid=True), dict(order_allowed=True),
+                       dict(producer_authenticated=True), dict(scored=record["scored"][:-1])):
+            self.assertRaises(ValueError, self.assess, packets, dict(record, **change), pin)
+        for field in ("scored", "candidates"):
+            changed = deepcopy(record)
+            changed[field].reverse()
+            self.assertRaises(ValueError, self.assess, packets, changed, pin)
+        changed = deepcopy(record)
+        changed["scored"][1]["scores"]["whale_luna"] += 1
+        self.assertRaises(ValueError, self.assess, packets, changed, pin)
+        changed = deepcopy(record)
+        changed["candidates"][0]["price_usd"] = True
+        self.assertRaises(ValueError, self.assess, packets, changed, pin)
+        for field in ("entry_priority_score", "paper_model_scores"):
+            changed = deepcopy(packets)
+            changed[0]["row"][field] = 1
+            self.assertRaises(ValueError, self.assess, changed, record, pin)
+
+    def test_capture_clock_and_freshness_limits(self):
+        packets, record, pin = self.captured()
+        start = record["start_utc_ns"]
+        for change in (dict(start_utc_ns=packets[0]["evidence"]["decision_ns"]-1),
+                       dict(end_utc_ns=start-1), dict(end_utc_ns=self.case.now+1),
+                       dict(elapsed_ns=True), dict(elapsed_ns=-1), dict(elapsed_ns=LIMIT_NS+1)):
+            self.assertRaises(ValueError, self.assess, packets, dict(record, **change), pin)
+        self.assertRaises(ValueError, self.assess, packets, record, pin, now=self.case.now+1)
+        self.assertRaises(ValueError, self.assess, packets, record, pin, ttl=LIMIT_NS+1)
+
+    def test_capture_preserves_missing_receipts_and_rechecks_evidence(self):
+        packets = self.packets()
+        del packets[1]["evidence"]["receipts"]["social"]
+        del packets[2]["evidence"]["receipts"]["ai"]
+        packets, record, pin = self.captured(packets)
+        decisions = self.assess(packets, record, pin)
+        self.assertTrue(all(d["status"] == "UNAVAILABLE" for d in decisions.values()))
+        packets[0]["evidence"]["receipts"]["market"]["cached"] = True
+        packets[0]["expected"]["evidence"] = digest(packets[0]["evidence"])
+        self.assertRaises(ValueError, self.assess, packets, record, pin)
 
     def test_third_candidate_needs_original_evidence_even_if_unqueried(self):
         # A missed both enrichments. Seven transactions independently fail
