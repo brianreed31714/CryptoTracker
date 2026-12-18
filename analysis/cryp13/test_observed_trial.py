@@ -2,17 +2,22 @@
 from contextlib import closing, ExitStack
 import csv
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
+from functools import partial
 import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from test_cycle_parity import isolated, run, seed_files, SETTINGS
 import test_cycle_inputs
 from test_strategy16_runtime import policy, response
 from analysis.cryp13.cycle_guard import prepare_trial, run_trial
+from analysis.cryp13.paper_hook import configured_run
+from analysis.cryp13.pilot import identity
+from analysis.cryp13.regime_inputs import ARMS
 from research.strategy16_runtime import PRODUCER, configured_observer, release_identity
 from research.strategy16_paper import PaperStudy, digest
 
@@ -28,6 +33,9 @@ class ObservedTrial(unittest.TestCase):
                     cls.template[path.name] = next(csv.reader(stream))
 
     def setUp(self):
+        self.setup_lab(SETTINGS)
+
+    def setup_lab(self,settings):
         stack = ExitStack()
         self.addCleanup(stack.close)
         root = Path(stack.enter_context(TemporaryDirectory())).resolve()
@@ -44,7 +52,7 @@ class ObservedTrial(unittest.TestCase):
         self.observer = configured_observer(root,self.quote,"USDC",live_trading=False,
             loaded_lab_sha256=self.lab._STRATEGY16_LAB_SOURCE_SHA256,
             loaded_producer_sha256=release["producer_sha256"])
-        self.enrollment = prepare_trial(self.lab,SETTINGS,
+        self.enrollment = prepare_trial(self.lab,settings,
             lambda:seed_files(self.lab,self.template,0,True),policy=self.policy)
 
     def invoke(self,sequence,observer=None):
@@ -107,3 +115,95 @@ class ObservedTrial(unittest.TestCase):
         self.assertRaises(ValueError,self.invoke,2,blocked)
         blocked.assert_not_called()
         self.assertEqual(self.phase(),(1,"complete"))
+
+    def paired_cycles(self,coverage):
+        settings = dict(SETTINGS,LIVE_TRADING=False)
+        self.setup_lab(settings)
+        lab = self.lab
+        root = lab.DATA_DIR.parent.parent
+        release = release_identity(root)
+        directory = root/"data"/"cryp13"
+        ledger = directory/"regime.sqlite3"
+        if coverage:
+            directory.mkdir()
+            manifest = dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v1",
+                            producer_sha256=release["producer_sha256"],lab_sha256=release["lab_sha256"])
+            (directory/"activation.json").write_text(json.dumps(manifest),encoding="utf-8")
+            with closing(sqlite3.connect(ledger)) as db:
+                db.execute("PRAGMA application_id=0x43523133")
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return stamp if tz is None else stamp.replace(tzinfo=timezone.utc).astimezone(tz)
+
+        fixture = test_cycle_inputs.Inputs()
+        fixture.setUp()
+        calls, outputs = [], []
+
+        def integrity(row,size):
+            calls.append((sequence,"roundtrip",row["token_address"],size))
+            return next(iter(fixture.cache.values())) if size == 1 else {}
+
+        def sell(pos):
+            calls.append((sequence,"sell",pos["token_address"],pos["entry_token_raw"]))
+            return 0.91
+
+        # Freeze only the synthetic control/observer clocks. Coverage measures
+        # its own actual callback and evaluation intervals in both time bases.
+        with patch.object(lab,"datetime",Clock), patch("research.strategy16_paper.datetime",Clock), \
+                patch("research.strategy16_runtime.datetime",Clock):
+            for sequence,price in enumerate((1.0,1.01,0.91),1):
+                stamp = datetime(2026,1,1,12)+timedelta(minutes=sequence*2)
+                guarded = partial(run_trial,lab,sequence,enrollment=self.enrollment,policy=self.policy)
+                invoke = configured_run(root,guarded,release["producer_sha256"],release["lab_sha256"])
+                rows = [dict(fixture.c,price_usd=price)]
+                outcome = invoke(rows,settings,strategy16_observer=self.observer,
+                                 integrity_lookup=integrity,exit_value_lookup=sell,
+                                 data_quality={"helius_status":"AVAILABLE","flags":""})
+                self.assertEqual(self.phase(),(sequence,"complete"))
+                outputs.append((outcome,rows))
+        with closing(sqlite3.connect(self.path.as_uri()+"?mode=ro",uri=True)) as db:
+            study = list(db.iterdump())
+        files = {p.name:p.read_bytes() for p in lab.DATA_DIR.iterdir() if p.suffix in (".csv",".json")}
+        reports = []
+        if coverage:
+            with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                for cycle,payload in db.execute("SELECT cycle,payload FROM cryp13_quote_coverage ORDER BY rowid"):
+                    item = json.loads(payload)
+                    self.assertEqual(item["cycle"],cycle)
+                    reports.append(item)
+        else:
+            self.assertFalse(directory.exists())
+        return (calls,self.quote.call_args_list,outputs,study,files),reports
+
+    def test_coverage_preserves_control_and_observer_effects(self):
+        baseline,_ = self.paired_cycles(False)
+        observed,reports = self.paired_cycles(True)
+        self.assertEqual(observed,baseline)
+        self.assertEqual(len(observed[-1]),7)
+        self.assertEqual(len(reports),3)
+        self.assertEqual(len({r["cycle"] for r in reports}),3)
+        self.assertEqual({call[1] for call in observed[0]},{"roundtrip","sell"})
+        self.assertTrue(observed[1])
+        for seq,report in enumerate(reports,1):
+            self.assertEqual(set(report["decisions"]),set(ARMS))
+            for key in ("paper_execution_eligible","order_allowed","producer_authenticated"):
+                self.assertIs(report[key],False)
+            self.assertEqual([(seq,t["kind"],t["mint"],t["amount"]) for t in report["timings"]],
+                             [c for c in observed[0] if c[0] == seq])
+            decisions = report["decisions"]
+            self.assertEqual({k:d["terms_sha256"] for k,d in decisions.items()},
+                             {k:identity(arm) for k,arm in ARMS.items()})
+            skipped = "dec13.regime_filtered.liquidity_usd.3"
+            self.assertEqual(decisions[skipped]["status"],"no_signal")
+            for key in set(ARMS)-{skipped}:
+                decision = decisions[key]
+                self.assertEqual(decision["status"],"matched")
+                timing = report["timings"][decision["timing_index"]]
+                self.assertEqual((timing["kind"],timing["amount"]),("roundtrip",1))
+                self.assertIn(key,timing["at_receipt"]["arms"])
+        sells = [t for t in reports[-1]["timings"] if t["kind"]=="sell"]
+        self.assertEqual(len(sells),8)
+        for t in sells:
+            self.assertEqual((t["same_size_requests"],t["sell_coverage"]),(8,"ambiguous"))

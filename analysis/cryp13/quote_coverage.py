@@ -1,4 +1,5 @@
 """Local observation coverage only. No positions, trade rows or account state."""
+from collections import Counter
 from dataclasses import replace
 from decimal import Decimal
 import json
@@ -6,6 +7,7 @@ from time import time_ns
 
 from analysis.cryp13.cycle_inputs import roundtrip
 from analysis.cryp13.fixture_evidence import require
+from analysis.cryp13.pilot import identity
 from analysis.cryp13.producer_capture import local_observation
 from analysis.cryp13.regime_inputs import ARMS, checked_regime
 
@@ -64,7 +66,24 @@ def summarize(record, settings, ttl):
                 evaluation_ns=completed-e["end_offset_ns"],
                 receipt_age_ns=at-e["received_utc_ns"],
                 remaining_control_ns=elapsed-completed)
-    decisions = {key:dict(status="unavailable") for key in ARMS}
+    # Multiple controls can request the same sized sell during one cycle.
+    # Count all receipts, including failures. Never pick one by price or order.
+    sell_counts = Counter((t["mint"],t["amount"]) for t in timings if t["kind"]=="sell")
+    for timing in timings:
+        if timing["kind"] != "sell":
+            continue
+        mint, amount = timing["mint"], timing["amount"]
+        count = sell_counts[mint,amount]
+        timing["same_size_requests"] = count
+        timing["sell_coverage"] = "ambiguous" if count > 1 else "unavailable"
+        if count == 1:
+            try:
+                local_observation(record,cycle,"sell",mint,amount,start,end)
+                timing["sell_coverage"] = "unique_local_receipt"
+            except (ValueError,KeyError,TypeError,ArithmeticError):
+                pass
+    decisions = {key:dict(status="unavailable",terms_sha256=identity(arm))
+                 for key,arm in ARMS.items()}
     report = dict(cycle=cycle, source="paper_lab_local_callbacks", paper_execution_eligible=False,
                   order_allowed=False, producer_authenticated=False, provider_time_verified=False,
                   start_utc_ns=start, end_utc_ns=end, elapsed_ns=elapsed, timings=timings,

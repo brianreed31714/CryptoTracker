@@ -54,6 +54,19 @@ class Coverage(unittest.TestCase):
         self.assertEqual(results[KEY]["status"],"unavailable")
         self.assertEqual(results["dec13.regime_filtered.liquidity_usd.3"]["status"],"no_signal")
 
+    def test_sell_matching_requires_unique_exact_size_including_failed_calls(self):
+        events = self.record["events"]
+        def sell(size,value):
+            return dict(cycle=self.record["cycle"],mint="fixture",kind="sell",token_raw=size,
+                        result=value,requested_utc_ns=8*S,received_utc_ns=8*S,
+                        offset_ns=7*S,end_offset_ns=7*S)
+        events.extend([sell(100,0.95),sell(99,None)])
+        def coverage():
+            return [t["sell_coverage"] for t in self.report()["timings"] if t["kind"]=="sell"]
+        self.assertEqual(coverage(),["unique_local_receipt","unavailable"])
+        events.append(sell(100,None))
+        self.assertEqual(coverage(),["ambiguous","unavailable","ambiguous"])
+
     def test_no_self_authorization_or_clock_reversal(self):
         self.record["producer_authenticated"] = True
         self.assertRaises(ValueError,self.report)
