@@ -425,7 +425,7 @@ class Scans(unittest.TestCase):
 
     def test_enrichment_stages_reconcile_and_reject_incomplete_timing(self):
         from analysis.cryp13.scan_evidence import ENRICHMENT_STAGES
-        ticks = iter([1,2,3,4])
+        ticks = iter([1,2,3,3,4])
         trace,rows = self.scan(["accepted"],clock=lambda:next(ticks))
         stages = [[name,i+5] for i,name in enumerate(ENRICHMENT_STAGES)]
         def read(current):
@@ -443,19 +443,48 @@ class Scans(unittest.TestCase):
             self.assertRaises(ValueError,read,dict(trace,stages=bad))
 
     def test_request_time_is_separate_from_enrichment(self):
-        ticks = iter([1, 5,7, 10,13, 14,25, 26,31, 34])
+        ticks = iter([1, 5,7,8, 10,13, 14,25, 26,31, 34])
         trace,rows = self.scan(["accepted","excluded","bad","empty"],clock=lambda:next(ticks))
         trace["enriched"] = 49
         report = inspect_scan(trace,rows,70,100,None,lab_start=52)
         self.assertFalse(report["complete"])
         self.assertEqual(report["timing"],dict(before_requests_ns=4,
             requests_ns=dict(candidate=2,filtered=3,error=11,no_pair=5),
+            after_last_append=dict(elapsed_ns=26,requests_ns=dict(filtered=3,error=11,no_pair=5),
+                                   other_ns=7),
             other_scan_ns=8,enrichment_ns=15,setup_ns=3,lab_to_check_ns=18))
         for key,value in (("scan_returned",30),("enriched",33),("enriched",53)):
             self.assertRaises(ValueError,inspect_scan,dict(trace,**{key:value}),rows,70,100,None,52)
         error = trace["outcomes"][2]
         self.assertEqual(error.pop("failed"),25)
         self.assertRaises(ValueError,inspect_scan,trace,rows,70,100,None,52)
+
+    def test_append_boundaries_and_trailing_requests(self):
+        ticks = iter([1,2,3,4,5,6,7,8,9,10,11,12])
+        trace,rows = self.scan(["first","excluded","last","empty"],clock=lambda:next(ticks))
+        def timing():
+            return inspect_scan(trace,rows,13,30,None)["timing"]
+        tail = timing()["after_last_append"]
+        self.assertEqual(tail,dict(elapsed_ns=3,requests_ns=dict(no_pair=1),other_ns=2))
+        first,filtered,last,empty = trace["outcomes"]
+        for bad in (8.5,True,None,7,11):
+            last["appended"] = bad
+            self.assertRaises(ValueError,timing)
+        last["appended"] = 9
+        filtered["appended"] = 6
+        self.assertRaises(ValueError,timing)
+        del filtered["appended"]
+        del first["appended"]
+        self.assertRaises(ValueError,timing)
+        del last["appended"]
+        self.assertNotIn("after_last_append",timing())
+        for addresses in (["empty"],["excluded"],["bad"]):
+            trace,rows = self.scan(addresses,clock=lambda:1)
+            self.assertNotIn("after_last_append",timing())
+        trace,rows = self.scan(["first"],clock=lambda:1)
+        self.assertEqual(timing()["after_last_append"],dict(elapsed_ns=0,requests_ns={},other_ns=0))
+        trace["outcomes"][0]["appended"] = 2
+        self.assertRaises(ValueError,timing)
 
     def test_persisted_scan_resets_on_skips_and_restart(self):
         with closing(sqlite3.connect(":memory:")) as db:

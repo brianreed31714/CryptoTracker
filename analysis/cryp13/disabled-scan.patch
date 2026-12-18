@@ -249,7 +249,7 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
-+                outcome.update(status="candidate", mint=actual_address)
++                outcome.update(status="candidate", mint=actual_address, appended=time.time_ns())
 
          except Exception as exc:
 +            if scan_trace is not None and "received" not in outcome:

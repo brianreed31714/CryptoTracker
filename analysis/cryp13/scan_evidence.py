@@ -93,6 +93,10 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     counts = Counter()
     durations = Counter()
     timed = 'scan_returned' in trace
+    # Older captures have no append boundary. Never infer one from a response.
+    append_timed = any("appended" in o for o in outcomes)
+    last_append = None
+    trailing = Counter()
     passed = []
     previous = start
     oldest = None
@@ -114,6 +118,15 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         require(previous <= req <= received <= checked_ns)
         previous = received
         durations[status] += received-req
+        if append_timed:
+            require(timed and ("appended" in outcome) == (status=="candidate"))
+            if status=="candidate":
+                last_append = outcome["appended"]
+                require(type(last_append) is int and received <= last_append <= checked_ns)
+                previous = last_append
+                trailing.clear()
+            elif last_append is not None:
+                trailing[status] += received-req
         if status=="candidate":
             require(outcome["address"]==outcome["mint"])
             passed.append(outcome["mint"])
@@ -156,6 +169,11 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
         first = outcomes[0]["requested"] if outcomes else returned
         timing = dict(before_requests_ns=first-start, requests_ns=dict(durations),
                       other_scan_ns=returned-first-sum(durations.values()))
+        if last_append is not None:
+            # Subset of the scan totals above, not additional elapsed time.
+            tail = returned-last_append
+            timing["after_last_append"] = dict(elapsed_ns=tail,requests_ns=dict(trailing),
+                                              other_ns=tail-sum(trailing.values()))
         if "enriched" in trace:
             enriched = trace["enriched"]
             require(type(enriched) is int and type(lab_start) is int)
