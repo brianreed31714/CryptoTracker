@@ -16,10 +16,16 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
                   "EXEC_ROUNDTRIP_SAMPLES") if k in settings}
         frozen = json.dumps(config,sort_keys=True,allow_nan=False)
         binding = validate() if validate is not None else None
+        # Reserve only the separate coverage database before any callback.
+        # Never release or commit a transaction owned by another caller.
+        require(not pilot_db.in_transaction)
+        pilot_db.execute("BEGIN IMMEDIATE")
     except Exception:
+        print("CRYP13 paper cycle unavailable")
         return run(candidates, settings, **kwargs)
 
     def recheck():
+        require(pilot_db.in_transaction)
         require(digest([snapshot(row) for row in candidates]) == initial)
         if validate is not None:
             require(validate() == binding)
@@ -32,6 +38,8 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         from analysis.cryp13.quote_coverage import append_coverage
         append_coverage(pilot_db,data,frozen,freshness_ns,lab=lab,binding=binding,
                         inputs=initial,receipts=tuple(receipts),recheck=recheck)
+        recheck()
+        pilot_db.commit()
         status["state"] = "recorded"
 
     def check(prefix):
@@ -39,10 +47,25 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         recheck()
         return check_receipt(prefix,json.loads(frozen),freshness_ns,lab=lab)
 
-    result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,**kwargs)
-    if status["state"] != "recorded":
+    try:
+        recheck()
+        if validate is not None:
+            require(pilot_db.execute("PRAGMA application_id").fetchone() == (0x43523133,))
+            schema = pilot_db.execute("SELECT type,name FROM sqlite_master "
+                                      "WHERE name NOT GLOB 'sqlite_*'").fetchall()
+            require(schema in ([],[("table","cryp13_quote_coverage")]))
+    except Exception:
+        pilot_db.rollback()
         print("CRYP13 paper cycle unavailable")
-    return result
+        return run(candidates, settings, **kwargs)
+    try:
+        result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,**kwargs)
+        if status["state"] != "recorded":
+            print("CRYP13 paper cycle unavailable")
+        return result
+    finally:
+        if pilot_db.in_transaction:
+            pilot_db.rollback()
 
 
 def configured_run(root, run, producer, lab):
@@ -85,6 +108,7 @@ def configured_run(root, run, producer, lab):
             return run(candidates, settings, **kwargs)
         with closing(db):
             try:
+                db.execute("PRAGMA trusted_schema=OFF")
                 valid = db.execute("PRAGMA application_id").fetchone() == (0x43523133,)
             except sqlite3.Error:
                 valid = False

@@ -148,8 +148,9 @@ def summarize(record, settings, ttl, *, lab):
 
 
 def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, recheck):
-    require(not db.in_transaction)
-    db.execute("BEGIN IMMEDIATE")
+    """Stage one row. Only the caller that reserved the writer can commit."""
+    require(db.in_transaction)
+    db.execute("SAVEPOINT coverage_insert")
     try:
         recheck()
         record = json.loads(data)
@@ -167,7 +168,9 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         require(db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
                            (record["cycle"],)).fetchall() == [(payload,)])
         recheck()
-        db.commit()
+        db.execute("RELEASE coverage_insert")
     except BaseException:
-        db.rollback()
+        if db.in_transaction:
+            db.execute("ROLLBACK TO coverage_insert")
+            db.execute("RELEASE coverage_insert")
         raise

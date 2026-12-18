@@ -150,6 +150,7 @@ class Hook(unittest.TestCase):
             return "control"
         run = Mock(side_effect=change)
         with closing(sqlite3.connect(":memory:")) as db, patch("builtins.print") as warning:
+            db.execute("PRAGMA application_id=0x43523133")
             result = run_cycle(run,[fixture.c],settings,lab=base.lab,pilot_db=db,
                                freshness_ns=30000000000,validate=lambda:dict(settings))
             self.assertEqual(result,"control")
@@ -199,10 +200,52 @@ class Hook(unittest.TestCase):
             def append(receipts):
                 append_coverage(db,json.dumps(record).encode(),"{}",30000000000,lab=base.lab,
                                 binding=None,inputs=digest([]),receipts=receipts,recheck=verify)
+            db.execute("BEGIN IMMEDIATE")
             with self.assertRaisesRegex(ValueError,"Lost binding"):
                 append(())
             self.assertEqual(seen,[1,2])
             self.assertRaises(ValueError,append,("unmatched",))
-            self.assertFalse(db.in_transaction)
+            self.assertTrue(db.in_transaction)
             self.assertEqual(db.execute("SELECT * FROM cryp13_quote_coverage").fetchall(),
                              [("prior","intact")])
+            db.rollback()
+
+    def test_writer_reserved_before_controls_and_released_after_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            path = Path(tmp)/"trial.sqlite3"
+            first,second = [stack.enter_context(closing(sqlite3.connect(path,timeout=0)))
+                            for _ in range(2)]
+            def interrupted(*args):
+                self.assertTrue(first.in_transaction)
+                with self.assertRaisesRegex(sqlite3.OperationalError,"locked"):
+                    second.execute("BEGIN IMMEDIATE")
+                raise RuntimeError("control interrupted")
+            control = Mock(side_effect=interrupted)
+            with self.assertRaisesRegex(RuntimeError,"control interrupted"):
+                run_cycle(control,[],{},lab=base.lab,pilot_db=first,freshness_ns=30000000000)
+            control.assert_called_once()
+            self.assertFalse(first.in_transaction)
+            second.execute("BEGIN IMMEDIATE")
+            second.execute("CREATE TABLE unrelated(value INTEGER)")
+            with patch("builtins.print") as warning:
+                for db in (first,second):
+                    fallback = Mock(return_value="control")
+                    result = run_cycle(fallback,[],{},lab=base.lab,pilot_db=db,freshness_ns=30000000000)
+                    self.assertEqual(result,"control")
+                    fallback.assert_called_once()
+                    self.assertTrue(second.in_transaction)
+                self.assertEqual(warning.call_count,2)
+            second.rollback()
+            self.assertEqual(first.execute("SELECT name FROM sqlite_master").fetchall(),[])
+
+    def test_foreign_schema_with_correct_application_id_is_not_a_pilot(self):
+        with closing(sqlite3.connect(":memory:")) as db, patch("builtins.print") as warning:
+            db.execute("PRAGMA application_id=0x43523133")
+            db.execute("CREATE TABLE unrelated(value INTEGER)")
+            control = Mock(return_value="control")
+            self.assertEqual(run_cycle(control,[],{},lab=base.lab,pilot_db=db,
+                                       freshness_ns=30000000000,validate=lambda:{}),"control")
+            control.assert_called_once()
+            warning.assert_called_once_with("CRYP13 paper cycle unavailable")
+            self.assertFalse(db.in_transaction)
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),[("unrelated",)])
