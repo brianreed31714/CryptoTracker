@@ -1,5 +1,5 @@
 """Offline Whale input receipt checks. No provider, persistence or order path."""
-from math import ceil
+from datetime import datetime, timezone
 from re import fullmatch
 
 from analysis.cryp13.cycle_inputs import whale_input_screen
@@ -29,6 +29,42 @@ def input_digest(feed, row, regime, rankings):
     return digest([feed, row["token_address"], values, regime if feed=="market" else None])
 
 
+def _current_campaigns(activity, times, observed, cutoff):
+    """Compare the original UTC signal with the age at the producer's read.
+
+    The producer substitutes last_buy_utc, assumes UTC on naive input and
+    clamps future signals to zero age. None can establish a fresh signal.
+    """
+    if type(activity) is not list or type(times) is not dict or not activity:
+        return False
+    seen = set()
+    for event in activity:
+        if type(event) is not dict:
+            return False
+        key = event.get("campaign_id")
+        if type(key) is not str or not key or key.strip()!=key or key in seen:
+            return False
+        seen.add(key)
+        text = times.get(key)
+        if (type(text) is not str or text!=event.get("last_signal_utc")
+                or not fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+                                 r"(?:\.[0-9]{1,6})?(?:Z|\+00:00)",text)):
+            return False
+        try:
+            delta = datetime.fromisoformat(text.replace("Z","+00:00")) - datetime(1970,1,1,tzinfo=timezone.utc)
+        except ValueError:
+            return False
+        stamp = (delta.days*86400 + delta.seconds)*1_000_000_000 + delta.microseconds*1000
+        if not cutoff <= stamp <= observed:
+            return False
+        age = event.get("age_minutes")
+        # datetime.now() in the campaign reader has microsecond precision.
+        if not (type(age) in (int,float) and 0 <= age <= 0.5 and
+                round(age*60_000_000) == observed//1000 - stamp//1000):
+            return False
+    return seen==set(times)
+
+
 def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
     require(type(now_ns) is int and type(ttl_ns) is int and 0 < ttl_ns <= LIMIT_NS)
     require(set(expected)=={"cycle","mint","config","sources","evidence"})
@@ -52,8 +88,11 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
         if name not in receipts:
             continue
         item = receipts[name]
-        require(set(item)=={"feed","cycle","mint","source","request","cached",
-                            "queried_ns","observed_ns","received_ns","inputs"})
+        fields = {"feed","cycle","mint","source","request","cached",
+                  "queried_ns","observed_ns","received_ns","inputs"}
+        if name=="campaigns":
+            fields.add("signal_times")
+        require(set(item)==fields)
         require(item["feed"]==name and item["source"]==expected["sources"][name])
         require(item["cycle"]==expected["cycle"] and item["mint"]==expected["mint"])
         request = item["request"]
@@ -69,12 +108,9 @@ def _check(evidence, expected, now_ns, ttl_ns, row, regime, rankings):
             continue
         if name=="ai" and row["ai_confirmation_detail"]["status"]!="OK":
             continue
-        if name=="campaigns":
-            # A recent local read does not reset the age of an older signal.
-            ages = [a["age_minutes"] for a in row["whale_activity"]]
-            if not all(type(age) in (int,float) and 0 <= age <= 0.5 and
-                       ceil(age*60_000_000_000) <= observed-(now_ns-ttl_ns) for age in ages):
-                continue
+        if name=="campaigns" and (observed < query or not _current_campaigns(
+                row.get("whale_activity"),item["signal_times"],observed,now_ns-ttl_ns)):
+            continue
         usable.add(name)
     require("market" in usable)
     return usable

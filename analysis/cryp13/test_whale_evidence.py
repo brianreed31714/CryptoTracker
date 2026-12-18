@@ -13,7 +13,8 @@ class WhaleReceipts(TestCase):
         example = base.WhaleInputs()
         example.setUp()
         self.row = example.row
-        self.row["whale_activity"][0].update(age_minutes=0.1,trader_name="private-text")
+        self.row["whale_activity"][0].update(age_minutes=0.1,trader_name="private-text",
+            campaign_id="sample",last_signal_utc="1970-01-01T00:01:29Z")
         self.row["ai_confirmation_detail"]["summary"] = "private-text"
         self.regime = base.lab._regime([self.row])
         self.rankings = dict(smart_traders_no=[],net_flow=[self.row["birdeye_smart_detail"].copy()])
@@ -28,6 +29,7 @@ class WhaleReceipts(TestCase):
             self.items[name] = dict(feed=name,cycle="cycle-a",mint="fixture",source=pins[name],
                 request="private-text-"+str(i),cached=False,queried_ns=stamp,observed_ns=stamp,
                 received_ns=stamp+1,inputs=input_digest(name,self.row,self.regime,self.rankings))
+        self.items["campaigns"]["signal_times"] = {"sample":"1970-01-01T00:01:29Z"}
         self.expected["evidence"] = digest(self.evidence)
 
     def screen(self,*,repin=False,ttl=LIMIT_NS,delay=0):
@@ -40,6 +42,74 @@ class WhaleReceipts(TestCase):
             self.assertIs(result[flag],False)
         self.assertNotIn("private-text",json.dumps(result,allow_nan=False))
         return sum(x["score"] is not None for x in result["decisions"].values())
+
+    def test_campaign_time_before_producer_normalization(self):
+        from datetime import datetime, timezone
+        from types import SimpleNamespace
+        from test_scan_evidence import compile_scan
+        clock = datetime.fromtimestamp(95,tz=timezone.utc)
+        raw = dict(campaign_id="sample",token_mint="fixture",chain="solana",
+                   largest_buy_usd=500,confidence="verified-existing-watch",
+                   last_buy_utc=clock.isoformat())
+        env = dict(datetime=SimpleNamespace(now=lambda zone:clock,fromisoformat=datetime.fromisoformat),
+                   timezone=timezone,active_smart_money_campaigns_file=lambda:"local",
+                   active_smart_money_events_file=lambda:"events",
+                   _csv_rows=lambda path:[raw] if path=="local" else [])
+        exec(compile_scan(original=True,functions=("safe_number","_parse_utc",
+             "load_recent_smart_money")),env)
+        for stamp,expected in (("1970-01-01T00:01:10Z",8),
+                               ("1970-01-01T00:01:09.999999+00:00",1),
+                               ("1970-01-01T00:01:35+00:00",8),
+                               ("1970-01-01T00:01:35.000001+00:00",1),
+                               ("1970-01-01T00:01:35",1),("",1)):
+            with self.subTest(stamp=stamp):
+                raw["last_signal_utc"] = stamp
+                activity, = env["load_recent_smart_money"]({})
+                if expected==1 and "01:09" not in stamp:
+                    self.assertEqual(activity["age_minutes"],0)
+                activity["points"] = 20
+                self.row["whale_activity"] = [activity]
+                self.items["campaigns"].update(signal_times={"sample":stamp},
+                    inputs=input_digest("campaigns",self.row,self.regime,self.rankings))
+                self.assertEqual(self.screen(repin=True),expected)
+
+    def test_campaign_age_identity_and_membership(self):
+        receipt = self.items["campaigns"]
+        for bad in ({},{"other":"1970-01-01T00:01:29Z"},{"sample":"1970-01-01T00:01:28Z"},
+                    {"sample":"invalid"},{"sample":"1970-01-01T00:01:29.0000009Z"}):
+            receipt["signal_times"] = bad
+            self.assertEqual(self.screen(repin=True),1)
+        receipt["signal_times"] = {"sample":"1970-01-01T00:01:29Z"}
+        self.row["whale_activity"][0]["age_minutes"] = 0
+        receipt["inputs"] = input_digest("campaigns",self.row,self.regime,self.rankings)
+        self.assertEqual(self.screen(repin=True),1)
+        self.row["whale_activity"][0]["age_minutes"] = 0.1
+        self.row["whale_activity"] *= 2
+        receipt["inputs"] = input_digest("campaigns",self.row,self.regime,self.rankings)
+        self.assertEqual(self.screen(repin=True),1)
+
+    def test_social_cache_preserves_ok_while_ai_marks_cached(self):
+        from types import SimpleNamespace
+        from test_scan_evidence import compile_scan
+        mint = self.row["token_address"]
+        def cached(detail):
+            return {mint:dict(fetched_at=35,result=deepcopy(detail))}
+        env = dict(os=SimpleNamespace(getenv=lambda name:"fixture"),
+                   time=SimpleNamespace(time=lambda:98),
+                   _TOKEN_SOCIAL_CACHE=cached(self.row["token_social_detail"]),
+                   _AI_CONFIRMATION_CACHE=cached(self.row["ai_confirmation_detail"]))
+        exec(compile_scan(original=True,functions=("token_social_signal",
+             "luna_candidate_review","safe_number")),env)
+        social = env["token_social_signal"](self.row,{})
+        ai = env["luna_candidate_review"](self.row,{})
+        self.assertEqual(social,self.row["token_social_detail"])
+        self.assertEqual(social["status"],"OK")
+        self.assertEqual(ai["status"],"CACHED")
+        self.items["social"]["cached"] = True
+        self.assertEqual(self.screen(repin=True),2)
+        self.row["ai_confirmation_detail"] = ai
+        self.items["ai"]["inputs"] = input_digest("ai",self.row,self.regime,self.rankings)
+        self.assertEqual(self.screen(repin=True),0)
 
     def test_pins_and_exact_boundary(self):
         before = deepcopy(self.row)
