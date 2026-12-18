@@ -98,6 +98,6 @@ def evaluate(obs):
             status = "SIGNAL" if signal(arm, obs) else "NO_SIGNAL"
         except (KeyError, ValueError, TypeError, OverflowError):
             status = "UNAVAILABLE"
-        result[key] = dict(version=VERSION, status=status, order_allowed=False,
+        result[key] = dict(version=VERSION, mint=obs.get("mint"), cycle=obs.get("cycle"), status=status, order_allowed=False,
                            definition=row["definition_sha256"], constraint=row["reason"])
     return result
