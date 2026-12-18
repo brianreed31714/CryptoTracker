@@ -1,0 +1,23 @@
+--- a/auto_trader_with_alerts_v11_10_research_fairness.py
++++ b/auto_trader_with_alerts_v11_10_research_fairness.py
+@@ -4347,7 +4347,19 @@
+     if exists:
+         try:
+             with DISCOVERY_SOURCE_LOG_FILE.open("r", newline="", encoding="utf-8") as f:
+-                rows = list(csv.DictReader(f))[-250:]
++                from collections import deque
++                # Keep logical CSV records, including quoted multiline details.
++                # As in DictReader, skip blank records only after the header.
++                reader = csv.reader(f)
++                labels = next(reader, [])
++                rows = []
++                for values in deque(filter(None, reader), maxlen=250):
++                    row = dict(zip(labels, values))
++                    if len(values) > len(labels):
++                        row[None] = values[len(labels):]
++                    for missing in labels[len(values):]:
++                        row[missing] = None
++                    rows.append(row)
+             today = datetime.now().date().isoformat()
+             for row in rows:
+                 if str(row.get("logged_at") or "").startswith(today):

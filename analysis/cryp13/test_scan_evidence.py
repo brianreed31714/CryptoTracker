@@ -24,11 +24,14 @@ from research.strategy16_runtime import PRODUCER
 HERE = Path(__file__).resolve().parent
 
 
-def compile_scan(*,original=False,functions=("scan_candidates",)):
+def compile_scan(*,original=False,functions=("scan_candidates",),log_tail=False):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)/PRODUCER
         target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
-        for name in (() if original else ("disabled-caller.patch","disabled-scan.patch")):
+        patches = () if original else ("disabled-caller.patch","disabled-scan.patch")
+        if log_tail:
+            patches += ("disabled-log-tail.patch",)
+        for name in patches:
             subprocess.run(["git","apply","--whitespace=error","-"],cwd=tmp,check=True,env=os.environ.copy(),
                            input=(HERE/name).read_text(encoding="utf-8").encode())
         source = target.read_bytes()
@@ -38,6 +41,63 @@ def compile_scan(*,original=False,functions=("scan_candidates",)):
         if len(nodes)!=len(functions):
             raise AssertionError("Unexpected scanner helpers")
         return compile(ast.Module(body=nodes,type_ignores=[]),PRODUCER,"exec")
+
+
+class DiscoveryLog(unittest.TestCase):
+    """Compare the optional reader against the original append-only writer."""
+    @classmethod
+    def setUpClass(cls):
+        cls.variants = [compile_scan(original=base,log_tail=tail,
+                                    functions=("log_discovery_sources",))
+                        for base,tail in ((True,False),(True,True),(False,True))]
+
+    def compare(self, raw, stamp):
+        inputs = {key:dict(source="GECKO_NEW_POOL",pool_name='two, "lines"\nΔ')
+                  for key in ("expired","boundary","last","new")}
+        results = []
+        for code in self.variants:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"fixture.csv"
+                if raw is not None:
+                    path.write_bytes(raw)
+                clock = Mock()
+                clock.now.return_value = stamp
+                env = dict(csv=csv,datetime=clock,DISCOVERY_SOURCE_LOG_FILE=path,print=Mock())
+                exec(code,env)
+                env["log_discovery_sources"](inputs)
+                env["print"].assert_not_called()
+                data = path.read_bytes()
+                self.assertTrue(data.startswith(raw or b""))
+                results.append(data[len(raw or b""):])
+        self.assertEqual(results,[results[0]]*3)
+        return results[0]
+
+    def test_last_250_logical_rows_and_day_change(self):
+        import io
+        f = io.StringIO(newline="")
+        writer = csv.writer(f)
+        writer.writerow(["logged_at","token_address","source","symbol","detail"])
+        stamp = datetime(2026,1,1,23,59,59)
+        names = ["expired","boundary"]+["other"]*248+["last"]
+        for name in names:
+            writer.writerow([stamp.isoformat(),name,"GECKO_NEW_POOL","Δ",'a,"b"\r\nc'])
+            writer.writerow([])
+        raw = f.getvalue().encode()
+        for now,expected in ((stamp,["expired","new"]),
+                             (datetime(2026,1,2),["expired","boundary","last","new"])):
+            appended = self.compare(raw,now)
+            rows = list(csv.reader(io.StringIO(appended.decode(),newline="")))
+            self.assertEqual([r[1] for r in rows],expected)
+            self.assertEqual([r[4] for r in rows],['two, "lines"\nΔ']*len(rows))
+
+    def test_header_and_read_failure_parity(self):
+        header = b"logged_at,token_address,source\n"
+        for raw in (None,b"",header,header+b"2026-01-01,last\n",
+                    header+b"2026-01-01,last,GECKO_NEW_POOL,extra\n",
+                    b"source,token_address,logged_at,source\nGECKO_NEW_POOL,last,2026-01-01\n",
+                    header+b"2026-01-01,last,GECKO_NEW_POOL\n"+b"x"*(csv.field_size_limit()+1),
+                    header+b"\xff\n"):
+            self.assertTrue(self.compare(raw,datetime(2026,1,1)))
 
 
 class Scans(unittest.TestCase):
