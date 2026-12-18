@@ -1,6 +1,6 @@
 """Provisional v1 signal screen. No provider, order routing, or runtime access."""
 from math import isfinite
-from packet import packet
+from analysis.cryp13.screen import pilot_rows
 import json
 
 VERSION = "dec17.provisional.v1.10956"
@@ -114,7 +114,7 @@ def signal(arm, obs):
 
 def evaluate(obs):
     result = {}
-    for key, row in json.loads(packet())["arms"].items():
+    for key, row in pilot_rows().items():
         arm = row["definition"]
         try:
             status = "SIGNAL" if signal(arm, obs) else "NO_SIGNAL"

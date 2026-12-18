@@ -19,6 +19,15 @@ def screen(registry, engine, book):
     coverage = book["coverage"]["paired_days_by_tolerance_seconds"]
     if any(coverage[k]["paired_days"] != 0 for k in ("60","120","300")):
         raise ValueError("Coverage changed. Reassess independently")
+    return dict(paper_only=True, execution_enabled=False, paired_days=0,
+                report_date=book["coverage"]["last"], arms=pilot_rows())
+
+
+def pilot_rows():
+    """Frozen definitions only. Comparative coverage stays in the historical screen."""
+    registry = (HERE/"registry.json").read_bytes()
+    pinned(registry, "6d1f451fcf6da6e6017c3149914b8f7fd337458f")
+    spec = json.loads(registry)
     result = {}
     for arm in spec["arms"]:
         key = arm["id"]
@@ -39,8 +48,10 @@ def screen(registry, engine, book):
         result[key] = dict(enabled=False, reason=reason, definition=arm)
     if len(result) != 39:
         raise ValueError("Roster mismatch")
-    return dict(paper_only=True, execution_enabled=False, paired_days=0,
-                report_date=book["coverage"]["last"], arms=result)
+    for row in result.values():
+        row["definition_sha256"] = hashlib.sha256(json.dumps(
+            row["definition"],sort_keys=True,separators=(",", ":")).encode()).hexdigest()
+    return result
 
 
 def inputs():

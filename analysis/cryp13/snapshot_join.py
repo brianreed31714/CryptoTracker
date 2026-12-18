@@ -1,7 +1,7 @@
 """Offline join for separately attested per-cycle inputs. No quote requests."""
 from copy import deepcopy
 from decimal import Decimal
-from fixture_evidence import VOTERS, require, validate
+from analysis.cryp13.fixture_evidence import VOTERS, require, validate
 
 NAMES = {"regime_filtered": "Regime Filtered", "whale_luna": "Whale Luna",
          "early_breakout": "Early Breakout"}

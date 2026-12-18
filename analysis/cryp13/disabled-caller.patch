@@ -1,0 +1,15 @@
+--- a/auto_trader_with_alerts_v11_10_research_fairness.py
++++ b/auto_trader_with_alerts_v11_10_research_fairness.py
+@@ -8476,3 +8476,11 @@
+                 print(f"  STRATEGY16 ACTIVATION WARNING: {type(exc).__name__}")
+-            paper_result = paper_lab.run_paper_research(
++            paper_run = paper_lab.run_paper_research
++            if strategy16_observer is not None and settings.get("LIVE_TRADING") is False:
++                try:
++                    from analysis.cryp13.paper_hook import configured_run
++                    paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
++                                               paper_lab._STRATEGY16_LAB_SOURCE_SHA256)
++                except Exception as exc:
++                    print(f"  CRYP13 unavailable: {type(exc).__name__}")
++            paper_result = paper_run(
+                 candidates,

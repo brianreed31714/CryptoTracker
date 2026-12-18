@@ -42,3 +42,17 @@ class Inputs(unittest.TestCase):
         self.assertRaises(ValueError,roundtrip,self.cache,"fixture",Decimal("0.75"),98.5)
         self.cache["fixture|1.00000000"]["samples"][1]["reverse_raw"]=980000
         self.assertRaises(ValueError,roundtrip,self.cache,"fixture",Decimal(1),98.5)
+
+    def test_score_gate_separate_from_original_vote(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        with patch.object(lab,"_model_score",return_value=54):
+            regime, votes=controls(lab,[self.c],"fixture")
+            vote=votes["regime_filtered"]
+            self.assertFalse(vote["eligible"])
+            self.assertTrue(vote["independent_gates"])
+            lower=replace(lab.MODEL_SPECS["regime_filtered"],threshold=53)
+            self.assertTrue(lab._model_safety_pass("regime_filtered",self.c,lower,regime,54)[0])
+            self.c["price_usd"]=0
+            _, votes=controls(lab,[self.c],"fixture")
+            self.assertFalse(votes["regime_filtered"]["independent_gates"])

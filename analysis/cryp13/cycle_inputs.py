@@ -1,10 +1,11 @@
 """Read-only extraction from an existing paper cycle. No quote callbacks."""
 from decimal import Decimal
+from dataclasses import replace
 from math import isfinite
 from hashlib import sha256
 import json
-from snapshot_join import NAMES
-from fixture_evidence import require
+from analysis.cryp13.snapshot_join import NAMES
+from analysis.cryp13.fixture_evidence import require
 
 
 def measures(candidate, fields):
@@ -36,7 +37,11 @@ def controls(lab, candidates, mint):
         score = lab._model_score(row,spec,regime)
         eligible, reasons = lab._model_safety_pass(name,row,spec,regime,score)
         require(isfinite(score) and type(eligible) is bool and eligible == (not reasons))
-        votes[name] = dict(score=score,eligible=eligible,reasons=list(reasons))
+        # Remove only the score comparison. The original vote remains unchanged.
+        independent, _ = lab._model_safety_pass(
+            name,row,replace(spec,threshold=score),regime,score)
+        votes[name] = dict(score=score,eligible=eligible,reasons=list(reasons),
+                           independent_gates=independent)
     return regime,votes
 
 

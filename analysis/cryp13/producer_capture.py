@@ -1,0 +1,143 @@
+"""Offline adapter around the paper lab. No installed hook or quote source."""
+from time import time_ns, monotonic_ns
+from uuid import uuid4
+import json
+
+FIELDS = """token_address momentum_state liquidity price_5m quant_score_raw price_usd
+buys_5m sells_5m score_delta volume_5m volume_acceleration buy_sell_ratio_5m
+price_1h whale_score_bonus birdeye_smart_bonus token_social_bonus""".split()
+
+
+def scalar(value):
+    if type(value) not in (int, float, str, bool, type(None)):
+        raise ValueError
+    return value
+
+
+def select(row, keys):
+    return {k: scalar(row[k]) for k in keys if k in row}
+
+
+def snapshot(row):
+    return dict(select(row, FIELDS), ai_confirmation_detail=select(
+        row.get("ai_confirmation_detail") or {}, ("assessment", "confidence")))
+
+
+def legs(check):
+    # Do not retain free-form errors or provider metadata.
+    if "error" in check or check.get("reasons") != [] or check.get("passed") is not True:
+        return dict(passed=False)
+    return dict(passed=True, reasons=[], worst_roundtrip_pct=scalar(check["worst_roundtrip_pct"]),
+                samples=[select(s, ("token_raw", "reverse_raw", "return_pct"))
+                         for s in check["samples"]])
+
+
+def observe(run, candidates, settings, *, sink=None, **kwargs):
+    if sink is None or type(candidates) not in (list, tuple):
+        return run(candidates, settings, **kwargs)
+    try:
+        start = monotonic_ns()
+        prior = [row.get('paper_model_scores') for row in candidates]
+        events = []
+        record = dict(cycle=uuid4().hex, start_utc_ns=time_ns(), events=events,
+                      producer_authenticated=False, order_allowed=False,
+                      candidates=[snapshot(c) for c in candidates])
+    except Exception:
+        return run(candidates, settings, **kwargs)
+
+    def wrap(callback, sell):
+        def lookup(row, *args):
+            try:
+                event = dict(cycle=record["cycle"], kind="sell" if sell else "roundtrip",
+                             mint=scalar(row["token_address"]), offset_ns=monotonic_ns()-start,
+                             requested_utc_ns=time_ns())
+                if sell:
+                    event["token_raw"] = int(row.get("entry_token_raw") or 0)
+                else:
+                    event["size_usdc"] = scalar(args[0])
+            except Exception:
+                record["invalid"] = True
+                return callback(row, *args)
+            try:
+                result = callback(row, *args)
+            except Exception:
+                record["invalid"] = True
+                raise
+            try:
+                event.update(received_utc_ns=time_ns(), end_offset_ns=monotonic_ns()-start)
+                event["result"] = scalar(result) if sell else legs(result)
+                events.append(event)
+            except Exception:
+                record["invalid"] = True
+            return result
+        return lookup
+
+    for key in ("integrity_lookup", "exit_value_lookup"):
+        if callable(kwargs.get(key)):
+            kwargs[key] = wrap(kwargs[key], key == "exit_value_lookup")
+    result = run(candidates, settings, **kwargs)
+    try:
+        if not record.get("invalid"):
+            if len(candidates) != len(prior) or any(
+                    old is not None and row.get("paper_model_scores") is old
+                    for old,row in zip(prior,candidates)):
+                return result
+            record["scored"] = [
+                dict(mint=scalar(row["token_address"]),
+                     scores=select(row.get("paper_model_scores", {}),
+                                   ("regime_filtered", "whale_luna", "early_breakout")))
+                for row in candidates]
+            record["end_utc_ns"] = time_ns()
+            sink(json.dumps(record, allow_nan=False, sort_keys=True).encode())
+    except Exception:
+        # Missing evidence cannot authorize enrollment or affect a control book.
+        pass
+    return result
+
+
+def checked_universe(lab, record):
+    """Reconcile every captured candidate to the lab's three original scores."""
+    from analysis.cryp13.cycle_inputs import controls
+    from analysis.cryp13.fixture_evidence import require
+    rows = record["candidates"]
+    scored = record["scored"]
+    require(len(rows) == len(scored) > 0)
+    result = {}
+    for row, actual in zip(rows, scored):
+        mint = row["token_address"]
+        require(actual["mint"] == mint and mint not in result)
+        _, votes = controls(lab, rows, mint)
+        require(all(type(v) in (float, int) for v in actual["scores"].values()))
+        require(actual["scores"] == {k:v["score"] for k,v in votes.items()})
+        result[mint] = votes
+    return result
+
+
+def local_observation(record, cycle, kind, mint, amount, earliest_ns, latest_ns):
+    """Coverage only. Local intervals cannot prove provider time or authenticity."""
+    from decimal import Decimal
+    from analysis.cryp13.fixture_evidence import require
+    require(cycle and record["cycle"] == cycle and mint)
+    require(kind in ("roundtrip", "sell"))
+    sell = kind == "sell"
+    require(type(amount) is (int if sell else Decimal) and amount > 0)
+    field = "token_raw" if sell else "size_usdc"
+    matches = []
+    for e in record["events"]:
+        if (e["cycle"], e["kind"], e["mint"]) != (cycle, kind, mint):
+            continue
+        require(type(e[field]) in ((int,) if sell else (int,float)))
+        if Decimal(str(e[field])) == amount:
+            matches.append(e)
+    require(len(matches) == 1)
+    e = matches[0]
+    require(0 <= e["offset_ns"] <= e["end_offset_ns"])
+    require(max(record["start_utc_ns"], earliest_ns) <= e["requested_utc_ns"]
+            <= e["received_utc_ns"] <= min(record["end_utc_ns"], latest_ns))
+    if sell:
+        from math import isfinite
+        require(type(e["result"]) in (int,float) and isfinite(e["result"]) and e["result"] > 0)
+    else:
+        from analysis.cryp13.cycle_inputs import roundtrip
+        roundtrip({f"{mint}|{amount:.8f}":e["result"]}, mint, amount, 0)
+    return dict(local_match=True, provider_time_verified=False, order_allowed=False)

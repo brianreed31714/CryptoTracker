@@ -55,3 +55,8 @@ class SignalTests(unittest.TestCase):
         self.assertEqual(score_whale({"omit_and_renormalize":"quant"},obs),0)
         self.assertAlmostEqual(score_whale({"omit_and_renormalize":"whale"},obs),6000/82)
         self.assertRaises(KeyError,score_whale,{"weights_pct":[50,35,10,5]},dict(balanced=100))
+
+    def test_no_historical_screen_dependency(self):
+        from unittest.mock import patch
+        with patch("screen.inputs",side_effect=AssertionError),patch("screen.screen",side_effect=AssertionError):
+            self.assertEqual(len(evaluate(sample())),39)
