@@ -63,6 +63,44 @@ class Scans(unittest.TestCase):
         self.assertEqual([c.args[0] for c in get.call_args_list],addresses[:limit])
         return trace,rows
 
+    def test_scanner_stamp_at_selection_even_if_cap_restored_before_return(self):
+        from unittest.mock import patch
+        import market_scanner_2 as ms
+        from analysis.cryp13.coverage_binding import scanner_binding
+        settings = dict(PERSISTENT_WATCH_HOURS=1,UNIVERSE_RETENTION_HOURS=1,
+                        MAX_ACTIVE_SCAN_TOKENS=100)
+        baseline = scanner_binding(ms,settings)
+        changed = scanner_binding(ms,dict(settings,MAX_ACTIVE_SCAN_TOKENS=99))
+        self.assertNotEqual(baseline,changed)
+
+        def response(url,**kwargs):
+            if url.endswith("/fixture"):
+                settings["MAX_ACTIVE_SCAN_TOKENS"] = 100
+                payload = []
+            else:
+                settings["MAX_ACTIVE_SCAN_TOKENS"] = 99
+                payload = [dict(chainId="solana",tokenAddress="fixture")]
+            return SimpleNamespace(raise_for_status=lambda:None,json=lambda:payload)
+
+        env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
+                   external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
+                   scanner_max_tokens=lambda:ms.MAX_TOKENS_PER_RUN,scanner_request_delay=lambda:0,
+                   time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
+        exec(self.code,env)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ms,"DATA_DIR",tmp), \
+                patch.object(ms,"SNAPSHOT_DIR",str(Path(tmp)/"snapshots")), \
+                patch.object(ms,"UNIVERSE_FILE",str(Path(tmp)/"universe.json")), \
+                patch.object(ms.requests,"get",side_effect=response) as get:
+            trace = {}
+            self.assertEqual(env["scan_candidates"](settings,trace),[])
+            self.assertEqual(get.call_count,4)
+            self.assertEqual(trace["selected"],["fixture"])
+            self.assertEqual(trace["before_discovery"],baseline)
+            self.assertEqual(trace["after_selection"],changed)
+            self.assertEqual(trace["after_scan"],baseline)
+            self.assertEqual(scanner_binding(ms,settings),baseline)
+            self.assertNotIn("MAX_ACTIVE_SCAN_TOKENS",json.dumps(trace))
+
     def test_coverage_counts_and_source_age(self):
         trace,rows = self.scan(["accepted","excluded","bad","empty","capped"],4)
         result = inspect_scan(trace,rows,time_ns(),30_000_000_000,None)

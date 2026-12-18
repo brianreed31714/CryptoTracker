@@ -48,6 +48,22 @@ def caller_identity(run,lab):
                 trial_sha256=digest([run.keywords["enrollment"],asdict(run.keywords["policy"])]))
 
 
+def scanner_binding(scanner,settings):
+    """Return only a digest of the verified scanner and discovery inputs."""
+    require(scanner is import_module("market_scanner_2"))
+    scanner_source = _loaded(scanner,Path(__file__).resolve().parents[2]/"market_scanner_2.py")
+    scanner_config = {k:getattr(scanner,k) for k in (
+        "DEXSCREENER_BASE","MIN_LIQUIDITY","MIN_MARKET_CAP","MAX_MARKET_CAP",
+        "MIN_24H_VOLUME","MAX_TOKENS_PER_RUN","REQUEST_DELAY")}
+    discovery = {k:settings.get(k) for k in (
+        "SCAN_INTERVAL_SECONDS","PERSISTENT_WATCH_HOURS","UNIVERSE_RETENTION_HOURS",
+        "MAX_ACTIVE_SCAN_TOKENS","MULTISOURCE_DISCOVERY_ENABLED","WHALE_DISCOVERY_ENABLED",
+        "WHALE_DISCOVERY_MAX_AGE_MINUTES","WHALE_DISCOVERY_MIN_SPEND_USD",
+        "WHALE_DISCOVERY_MAX_TOKENS","GECKO_DISCOVERY_ENABLED",
+        "GECKO_DISCOVERY_REFRESH_SECONDS","GECKO_DISCOVERY_MAX_TOKENS")}
+    return digest(dict(source=scanner_source,scanner=scanner_config,discovery=discovery))
+
+
 def coverage_manifest(producer,lab,settings):
     """Compare the scoring functions actually used with the supplied lab bytes."""
     require(type(producer) is str and re.fullmatch("[0-9a-f]{64}",producer))
@@ -61,18 +77,8 @@ def coverage_manifest(producer,lab,settings):
     terms = {key:identity(row) for key,row in frozen.items()}
     # Keep unrelated process settings and credentials out of the evidence.
     names = set(re.findall(r'["\'](PAPER_[A-Z0-9_]+)["\']',raw.decode("utf-8-sig")))
-    scanner = import_module("market_scanner_2")
-    scanner_source = _loaded(scanner,Path(__file__).resolve().parents[2]/"market_scanner_2.py")
-    scanner_config = {k:getattr(scanner,k) for k in (
-        "DEXSCREENER_BASE","MIN_LIQUIDITY","MIN_MARKET_CAP","MAX_MARKET_CAP",
-        "MIN_24H_VOLUME","MAX_TOKENS_PER_RUN","REQUEST_DELAY")}
-    discovery = {k:settings.get(k) for k in (
-        "SCAN_INTERVAL_SECONDS","PERSISTENT_WATCH_HOURS","UNIVERSE_RETENTION_HOURS",
-        "MAX_ACTIVE_SCAN_TOKENS","MULTISOURCE_DISCOVERY_ENABLED","WHALE_DISCOVERY_ENABLED",
-        "WHALE_DISCOVERY_MAX_AGE_MINUTES","WHALE_DISCOVERY_MIN_SPEND_USD",
-        "WHALE_DISCOVERY_MAX_TOKENS","GECKO_DISCOVERY_ENABLED",
-        "GECKO_DISCOVERY_REFRESH_SECONDS","GECKO_DISCOVERY_MAX_TOKENS")}
-    inputs = dict(scanner=scanner_config,discovery=discovery,
+    scan = scanner_binding(import_module("market_scanner_2"),settings)
+    inputs = dict(scanner_sha256=scan,
                   environment={k:os.getenv(k) for k in names},
                   models={k:asdict(v) for k,v in lab.MODEL_SPECS.items()},
                   integrity={k:settings.get(k) for k in (
@@ -88,7 +94,6 @@ def coverage_manifest(producer,lab,settings):
                "regime_engine","regime_inputs","cycle_inputs","snapshot_join","fixture_evidence","pilot","screen")
     files = {k:_loaded(import_module("analysis.cryp13."+k),Path(__file__).with_name(k+".py"))
              for k in modules}
-    files["market_scanner_2"] = scanner_source
     return dict(mode="PAPER_ONLY",batch="regime-seven-coverage-v2",producer_sha256=producer,
-                lab_sha256=source,config_sha256=digest(inputs),modules_sha256=digest(files),
+                lab_sha256=source,scanner_sha256=scan,config_sha256=digest(inputs),modules_sha256=digest(files),
                 terms_sha256=digest(terms))

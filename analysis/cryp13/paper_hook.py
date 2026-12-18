@@ -141,6 +141,9 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
             import market_scanner_2
             if scanner is not None or (scan_trace is not None and run is lab.run_paper_research):
                 require(scanner is market_scanner_2)
+                require(scan_trace is not None)
+                for stage in ("before_discovery","after_selection","after_scan"):
+                    require(scan_trace[stage] == expected["scanner_sha256"])
             if (files != (_file_id(path),_file_id(manifest)) or
                     json.loads(manifest.read_text(encoding="utf-8")) != expected or
                     settings.get("LIVE_TRADING") is not False or
