@@ -156,6 +156,9 @@ def selection_record(trace,active,selected,cap,identity,ranks):
 def check_selection(trace,scanner,settings,candidates):
     from analysis.cryp13.producer_capture import snapshot
     _,cap,identity,_ = freeze_selection(scanner,settings)
+    if trace.get("external"):
+        from analysis.cryp13.scan_evidence import external_policy
+        require(digest(trace["external"]["policy"]) == digest(external_policy(settings)))
     proof = trace["selection"]
     require(type(proof["cap"]) is int and proof["cap"]==cap and proof["scanner_sha256"]==identity)
     active,selected = trace["active"],trace["selected"]

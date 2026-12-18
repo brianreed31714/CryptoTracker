@@ -1,6 +1,102 @@
 --- a/auto_trader_with_alerts_v11_10_research_fairness.py
 +++ b/auto_trader_with_alerts_v11_10_research_fairness.py
-@@ -4410,5 +4410,23 @@
+@@ -4152,5 +4152,5 @@
+
+
+-def discover_recent_whale_tokens(settings):
++def discover_recent_whale_tokens(settings, evidence=None):
+     """
+     Best-effort discovery source. A verified recent Solana whale buy may add
+@@ -4161,4 +4161,6 @@
+     if not bool(settings.get("WHALE_DISCOVERY_ENABLED", 1)):
+         return {}
++    if evidence is not None:
++        evidence["whale"] = "missing"
+     smart_events_file = active_smart_money_events_file()
+     if not smart_events_file.exists():
+@@ -4174,5 +4176,13 @@
+     try:
+         with smart_events_file.open("r", newline="", encoding="utf-8") as f:
+-            for row in csv.DictReader(f):
++            reader = csv.DictReader(f)
++            if evidence is not None:
++                fields = reader.fieldnames or []
++                required = {"chain", "confidence", "token_mint"}
++                valid = (len(set(fields)) == len(fields) and required.issubset(fields)
++                         and bool({"trade_time_utc", "detected_at_utc"}.intersection(fields)))
++            for row in reader:
++                if evidence is not None and (None in row or None in row.values()):
++                    valid = False
+                 if str(row.get("chain") or "").lower() != "solana":
+                     continue
+@@ -4223,4 +4233,6 @@
+
+     except Exception as exc:
++        if evidence is not None:
++            evidence["whale"] = "error"
+         print(f"  Whale discovery warning: {exc}")
+         return {}
+@@ -4232,4 +4244,6 @@
+     )[:max_tokens]
+
++    if evidence is not None:
++        evidence["whale"] = ("read" if ranked else "empty") if valid else "malformed"
+     return {mint: meta for mint, meta in ranked}
+
+@@ -4252,5 +4266,5 @@
+
+
+-def discover_gecko_new_pool_tokens(settings):
++def discover_gecko_new_pool_tokens(settings, evidence=None):
+     """
+     Free GeckoTerminal new-pool discovery. Failure is non-fatal and simply
+@@ -4269,4 +4283,6 @@
+
+     if age < refresh:
++        if evidence is not None:
++            evidence.update(gecko="cached", age=age)
+         return {
+             item["mint"]: item
+@@ -4308,4 +4324,9 @@
+         _GECKO_DISCOVERY_CACHE["fetched_at"] = time.time()
+         _GECKO_DISCOVERY_CACHE["tokens"] = found
++        if evidence is not None:
++            valid = type(body.get("data")) is list and all(
++                type(pool) is dict and _gecko_relationship_mint(pool, "base_token")
++                for pool in body["data"])
++            evidence["gecko"] = "refreshed" if valid else "malformed"
+
+     except Exception as exc:
+@@ -4315,4 +4336,6 @@
+             900,
+         )
++        if evidence is not None:
++            evidence["gecko"] = "fallback"
+         # Keep any previously cached token list if the refresh fails.
+         found = _GECKO_DISCOVERY_CACHE.get("tokens") or []
+@@ -4389,7 +4412,18 @@
+
+
+-def external_discovery_tokens(settings):
+-    whale = discover_recent_whale_tokens(settings)
+-    gecko = discover_gecko_new_pool_tokens(settings)
++def external_discovery_tokens(settings, evidence=None):
++    if evidence is not None:
++        evidence.update(whale="disabled", gecko="disabled")
++    whale = discover_recent_whale_tokens(settings, evidence)
++    gecko = discover_gecko_new_pool_tokens(settings, evidence)
++    if evidence is not None:
++        try:
++            from analysis.cryp13.scan_evidence import external_policy
++            from analysis.cryp13.fixture_evidence import digest
++            evidence["policy"] = external_policy(settings)
++            if evidence["gecko"] in ("cached", "refreshed"):
++                evidence["cache"] = digest(_GECKO_DISCOVERY_CACHE)
++        except Exception:
++            evidence.clear()
+
+     # Whale injection gets precedence when the same mint appears in both.
+@@ -4410,5 +4444,23 @@
 
 
 -def scan_candidates(settings):
@@ -25,7 +121,7 @@
 +            scan_trace["before_discovery"] = None
      if hasattr(ms, "ensure_directories"):
          ms.ensure_directories()
-@@ -4418,4 +4436,8 @@
+@@ -4418,4 +4470,12 @@
      universe = ms.load_universe()
 -    dex_discovered = list(ms.discover_tokens())
 +    if frozen_cap is not None and hasattr(ms, "discover_tokens_with_outcomes"):
@@ -33,9 +129,14 @@
 +        dex_discovered = list(ms.discover_tokens_with_outcomes(scan_trace["dex_feeds"]))
 +    else:
 +        dex_discovered = list(ms.discover_tokens())
-     external_sources = external_discovery_tokens(settings)
+-    external_sources = external_discovery_tokens(settings)
++    if frozen_cap is not None:
++        scan_trace["external"] = {}
++        external_sources = external_discovery_tokens(settings, scan_trace["external"])
++    else:
++        external_sources = external_discovery_tokens(settings)
 
-@@ -4495,12 +4517,16 @@
+@@ -4495,12 +4555,16 @@
              "DEX": 1,
          }.get(source, 0)
 -        return (
@@ -53,13 +154,13 @@
          key=watch_sort_key,
          reverse=True,
      )
-@@ -4507,4 +4533,4 @@
+@@ -4507,4 +4571,4 @@
 -    max_tokens = min(
 +    max_tokens = frozen_cap if frozen_cap is not None else min(
          scanner_max_tokens(),
          max(25, int(settings.get("MAX_ACTIVE_SCAN_TOKENS", 100))),
      )
-@@ -4518,4 +4544,14 @@
+@@ -4518,4 +4582,14 @@
 
      addresses = active_watch[:max_tokens]
 +    if scan_trace is not None:
@@ -74,7 +175,7 @@
 +        scan_trace.update(active=len(active_watch), selected=list(addresses), outcomes=[])
 
      persistent_count = sum(
-@@ -4536,9 +4572,21 @@
+@@ -4536,9 +4610,21 @@
 
      for token_address in addresses:
 +        if scan_trace is not None:
@@ -96,7 +197,7 @@
 +                    outcome["status"] = "no_pair"
                  continue
 
-@@ -4546,4 +4594,11 @@
+@@ -4546,4 +4632,11 @@
 
 +            if scan_trace is not None and frozen_cap is not None:
 +                try:
@@ -108,7 +209,7 @@
 +                    outcome["status"] = "filtered"
                  continue
 
-@@ -4620,6 +4675,10 @@
+@@ -4620,6 +4713,10 @@
              append_auto_snapshot(row)
              candidates.append(row)
 +            if scan_trace is not None:
@@ -119,7 +220,7 @@
 +                outcome["failed"] = time.time_ns()
              print(
                  f"  Scanner warning "
-@@ -4638,4 +4697,7 @@
+@@ -4638,4 +4735,7 @@
      )
 
 +    if scan_trace is not None:
@@ -127,13 +228,13 @@
 +        scan_trace["scan_returned"] = time.time_ns()
      return candidates
 
-@@ -8242,4 +8304,5 @@
+@@ -8242,4 +8342,5 @@
      signer,
      wallet_address,
 +    scan_trace=None,
  ):
      print()
-@@ -8408,5 +8471,12 @@
+@@ -8408,5 +8509,12 @@
 
      print("  Scanning market...")
 -    candidates = scan_candidates(settings)
@@ -147,7 +248,7 @@
 +    candidates = scan_candidates(settings, scan_trace=scan_trace)
      candidates = apply_social_scores(candidates, settings)
      candidates = apply_whale_scores(candidates, settings)
-@@ -8460,4 +8530,12 @@
+@@ -8460,4 +8568,12 @@
          for candidate in candidates:
 -            candidate["research_entry_path"] = surge_entry_path(candidate, settings)
 +            candidate["research_entry_path"] = surge_entry_path(candidate, quote_settings)
@@ -161,21 +262,21 @@
 +                scan_trace["enriched_sha256"] = None
          try:
              strategy16_observer = None
-@@ -8480,5 +8558,5 @@
+@@ -8480,5 +8596,5 @@
                      from analysis.cryp13.paper_hook import configured_run
                      paper_run = configured_run(ROOT, paper_run, _STRATEGY16_PRODUCER_SHA256,
 -                                               paper_lab)
 +                                               paper_lab, scan_trace=scan_trace, scanner=ms)
                  except Exception as exc:
                      print(f"  CRYP13 unavailable: {type(exc).__name__}")
-@@ -8491,5 +8569,5 @@
+@@ -8491,5 +8607,5 @@
                      api_key,
                      size,
 -                    settings,
 +                    quote_settings,
                  ),
                  exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
-@@ -9003,6 +9081,12 @@
+@@ -9003,6 +9119,12 @@
      print("Press Ctrl+C to stop.")
 
 +    scan_session = time.time_ns()
@@ -188,7 +289,7 @@
 +            scan_trace = dict(session=scan_session, attempt=scan_attempt, started=time.time_ns())
 
          try:
-@@ -9012,5 +9096,6 @@
+@@ -9012,5 +9134,6 @@
                  signer,
                  wallet_address,
 +                scan_trace=scan_trace,

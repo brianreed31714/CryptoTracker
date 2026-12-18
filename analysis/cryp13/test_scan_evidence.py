@@ -22,7 +22,7 @@ from research.strategy16_runtime import PRODUCER
 HERE = Path(__file__).resolve().parent
 
 
-def compile_scan(*,original=False):
+def compile_scan(*,original=False,functions=("scan_candidates",)):
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)/PRODUCER
         target.write_bytes((HERE.parents[1]/PRODUCER).read_text(encoding="utf-8").encode())
@@ -32,8 +32,10 @@ def compile_scan(*,original=False):
         source = target.read_bytes()
         compile(source,PRODUCER,"exec")
         tree = ast.parse(source)
-        scan, = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name=="scan_candidates"]
-        return compile(ast.Module(body=[scan],type_ignores=[]),PRODUCER,"exec")
+        nodes = [f for f in tree.body if isinstance(f,ast.FunctionDef) and f.name in functions]
+        if len(nodes)!=len(functions):
+            raise AssertionError("Unexpected scanner helpers")
+        return compile(ast.Module(body=nodes,type_ignores=[]),PRODUCER,"exec")
 
 
 class Scans(unittest.TestCase):
@@ -56,7 +58,7 @@ class Scans(unittest.TestCase):
             calculate_metrics=lambda p:defaultdict(float),calculate_score=lambda m:70,
             passes_filters=lambda p,m:p["baseToken"].get("address")!="excluded")
         env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
-                   external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
+                   external_discovery_tokens=lambda *_: {},parse_iso_datetime=datetime.fromisoformat,
                    scanner_max_tokens=lambda:limit,scanner_safe_number=lambda x:float(x or 0),
                    calculate_cross_scan=lambda *_:{"score_delta":5},classify_state=lambda _:"SURGING",
                    scanner_request_delay=lambda:0,append_auto_snapshot=Mock(),
@@ -102,7 +104,8 @@ class Scans(unittest.TestCase):
         from analysis.cryp13.coverage_binding import selection_record
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
-        from analysis.cryp13.scan_evidence import DEX_FEEDS
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        trace["external"] = dict(whale="empty",gecko="refreshed",cache="d"*64,policy=external_policy({}))
         trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
         accepted,excluded = trace["outcomes"]
         accepted["expected_filter"] = True
@@ -118,10 +121,38 @@ class Scans(unittest.TestCase):
                     inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
             outcome["expected_filter"] = valid
 
+    def test_external_cache_rejects_missing_evidence_and_skipped_attempts(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        trace,rows = self.scan(["accepted"])
+        trace["outcomes"][0]["expected_filter"] = True
+        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                              100,"b"*64,[(1,1,1)])
+        trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
+
+        def read(prior=None):
+            return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
+
+        self.assertFalse(read()["roster_fresh"])
+        trace["external"] = dict(whale="empty",gecko="refreshed",cache="a"*64,policy=external_policy({}))
+        first = read()
+        first["started"] -= 1
+        trace["attempt"] = 2
+        trace["external"].update(gecko="cached",age=60)
+        self.assertEqual(read(first)["consecutive_rosters"],2)
+        trace["external"]["whale"] = "missing"
+        self.assertFalse(read(first)["complete"])
+        trace["external"]["whale"] = "read"
+        trace["attempt"] = 3
+        self.assertFalse(read(first)["complete"])
+        trace["attempt"] = 2
+        trace["session"] += 1
+        self.assertFalse(read(first)["complete"])
+
     def test_discovery_failures_preserve_control_and_break_continuity(self):
         import market_scanner_2 as scanner
         from unittest.mock import patch
-        from analysis.cryp13.scan_evidence import DEX_FEEDS
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp)/"market_scanner_2.py"
             target.write_bytes(Path(scanner.__file__).read_text(encoding="utf8").encode())
@@ -130,6 +161,7 @@ class Scans(unittest.TestCase):
             env = dict(print=Mock())
             exec(compile(target.read_bytes(),str(target),"exec"),env)
         trace,rows = self.scan(["accepted"])
+        trace["external"] = dict(whale="empty",gecko="refreshed",cache="d"*64,policy=external_policy({}))
         trace["outcomes"][0]["expected_filter"] = True
         from analysis.cryp13.coverage_binding import selection_record
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
@@ -192,7 +224,7 @@ class Scans(unittest.TestCase):
             return SimpleNamespace(raise_for_status=lambda:None,json=lambda:payload)
 
         env = dict(ms=ms,datetime=datetime,print=Mock(),load_previous_snapshots=dict,
-                   external_discovery_tokens=lambda _: {},parse_iso_datetime=datetime.fromisoformat,
+                   external_discovery_tokens=lambda *_: {},parse_iso_datetime=datetime.fromisoformat,
                    scanner_max_tokens=lambda:ms.MAX_TOKENS_PER_RUN,scanner_request_delay=lambda:0,
                    time=SimpleNamespace(time_ns=time_ns,sleep=Mock()))
         exec(self.code,env)
@@ -232,7 +264,7 @@ class Scans(unittest.TestCase):
                     settings["MAX_ACTIVE_SCAN_TOKENS"] = 25
                 return SimpleNamespace(raise_for_status=lambda:None,json=lambda:[])
 
-            def external(source):
+            def external(source,evidence=None):
                 self.assertEqual(source["MAX_ACTIVE_SCAN_TOKENS"],26)
                 if not original:
                     self.assertNotIn("unrelated",source)

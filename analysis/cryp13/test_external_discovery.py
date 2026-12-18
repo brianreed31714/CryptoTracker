@@ -1,0 +1,123 @@
+"""Replay the producer discovery functions with temporary CSV and in-memory HTTP only."""
+import csv
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from analysis.cryp13.scan_evidence import external_status
+from test_scan_evidence import compile_scan
+
+
+class Discovery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        names = ("external_discovery_tokens","discover_recent_whale_tokens",
+                 "discover_gecko_new_pool_tokens","_gecko_relationship_mint",
+                 "_valid_solana_mint","safe_number","_parse_utc_any")
+        cls.original = compile_scan(original=True,functions=names)
+        cls.proposed = compile_scan(functions=names)
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.events = Path(directory.name)/"events.csv"
+        self.header = "chain,confidence,token_mint,trade_time_utc,estimated_spend_usd\n"
+        self.events.write_text(self.header,encoding="utf8")
+        self.mint = "Z"*32
+        self.payload = dict(data=[dict(relationships=dict(
+            base_token=dict(data=dict(id="solana_"+self.mint))))])
+        self.now = 1000
+        self.error = False
+        self.control,self.pilot = self.context(self.original),self.context(self.proposed)
+
+    def context(self,code):
+        def get(*args,**kwargs):
+            if self.error:
+                raise TimeoutError("synthetic")
+            return SimpleNamespace(raise_for_status=lambda:None,json=lambda:self.payload)
+        env = dict(active_smart_money_events_file=lambda:self.events,datetime=datetime,
+                   timezone=timezone,csv=csv,print=Mock(),_warn_api_once=Mock(),
+                   USDC_MINT="fixture",requests=SimpleNamespace(get=Mock(side_effect=get)),
+                   time=SimpleNamespace(time=lambda:self.now),log_discovery_sources=Mock(),
+                   _GECKO_DISCOVERY_CACHE=dict(fetched_at=0,tokens=[]))
+        exec(code,env)
+        return env
+
+    def compare(self,previous=None,**settings):
+        evidence = {}
+        control = self.control["external_discovery_tokens"](settings)
+        observed = self.pilot["external_discovery_tokens"](settings,evidence)
+        self.assertEqual(control,observed)
+        self.assertEqual(self.control["_GECKO_DISCOVERY_CACHE"],self.pilot["_GECKO_DISCOVERY_CACHE"])
+        self.assertEqual(self.control["requests"].get.call_args_list,self.pilot["requests"].get.call_args_list)
+        self.assertEqual(self.control["log_discovery_sources"].call_args_list,
+                         self.pilot["log_discovery_sources"].call_args_list)
+        report = external_status(evidence,previous)
+        self.assertNotIn(self.mint,json.dumps(report))
+        return report
+
+    def test_cache_chain_requires_successful_refresh(self):
+        first = self.compare()
+        self.assertTrue(first["complete"])
+        self.assertEqual((first["whale"],first["gecko"]),("empty","refreshed"))
+        self.now += 299
+        cached = self.compare(first)
+        self.assertTrue(cached["complete"])
+        self.assertEqual(cached["gecko"],"cached")
+        self.now -= 1
+        self.assertFalse(self.compare(cached)["complete"])
+        self.now += 1
+        self.assertFalse(self.compare()["complete"])
+        self.assertFalse(self.compare(dict(first,cache="0"*64))["complete"])
+        self.now += 1
+        self.error = True
+        fallback = self.compare(cached)
+        self.assertEqual(fallback["gecko"],"fallback")
+        self.assertFalse(fallback["complete"])
+        self.assertIsNone(fallback["cache"])
+        self.assertEqual(self.pilot["requests"].get.call_count,2)
+        self.error = False
+        self.assertTrue(self.compare(fallback)["complete"])
+
+    def test_future_cache_and_malformed_refresh(self):
+        first = self.compare()
+        self.now -= 10
+        self.assertFalse(self.compare(first)["complete"])
+        self.now += 500
+        self.payload = {}
+        bad = self.compare(first)
+        self.assertFalse(bad["complete"])
+        self.assertEqual(bad["gecko"],"malformed")
+        self.assertFalse(self.compare(bad)["complete"])
+        self.now += 300
+        self.payload = {"data":[]}
+        self.assertTrue(self.compare(bad)["complete"])
+
+    def test_whale_missing_corrupt_and_disabled(self):
+        self.events.unlink()
+        missing = self.compare()
+        self.assertFalse(missing["complete"])
+        self.assertEqual(missing["whale"],"missing")
+        self.events.write_bytes(bytes([255]))
+        self.assertEqual(self.compare(missing)["whale"],"error")
+        self.events.write_text("chain,token_mint\n",encoding="utf8")
+        self.assertEqual(self.compare(missing)["whale"],"malformed")
+        self.events.write_text(self.header+"solana,verified\n",encoding="utf8")
+        self.assertFalse(self.compare(missing)["complete"])
+        disabled = self.compare(MULTISOURCE_DISCOVERY_ENABLED=0)
+        self.assertTrue(disabled["complete"])
+        self.assertEqual((disabled["whale"],disabled["gecko"]),("disabled","disabled"))
+        self.assertEqual(self.pilot["requests"].get.call_count,1)
+
+    def test_whale_precedence_preserved(self):
+        now = datetime.now(timezone.utc).isoformat()
+        self.events.write_text(self.header+f"solana,verified,{self.mint},{now},500\n",encoding="utf8")
+        report = self.compare()
+        self.assertTrue(report["complete"])
+        self.assertEqual(report["whale"],"read")
+        combined = self.pilot["log_discovery_sources"].call_args.args[0]
+        self.assertEqual(combined[self.mint]["source"],"WHALE")

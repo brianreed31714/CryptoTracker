@@ -127,6 +127,9 @@ class Hook(unittest.TestCase):
                                             expected_filter=True)])
                 trace.update(dict.fromkeys(stages,scanner_binding(scanner,settings)))
                 from analysis.cryp13.scan_evidence import DEX_FEEDS
+                from analysis.cryp13.scan_evidence import external_policy
+                trace["external"] = dict(whale="empty",gecko="refreshed",cache="c"*64,
+                                         policy=external_policy(settings))
                 trace["dex_feeds"] = [[key,1] for key in DEX_FEEDS]
                 trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,trace["before_discovery"],[(1,1,1)])
                 trace["enriched_sha256"] = digest([snapshot(f.c)])

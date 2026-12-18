@@ -20,6 +20,45 @@ def discovery_counts(outcomes):
     return counts
 
 
+def external_policy(settings):
+    enabled = bool(settings.get("MULTISOURCE_DISCOVERY_ENABLED",1))
+    whale = enabled and bool(settings.get("WHALE_DISCOVERY_ENABLED",1))
+    gecko = enabled and bool(settings.get("GECKO_DISCOVERY_ENABLED",1))
+    refresh = max(60,int(settings.get("GECKO_DISCOVERY_REFRESH_SECONDS",300))) if gecko else 0
+    return dict(whale=whale,gecko=gecko,refresh=refresh)
+
+
+def external_status(evidence,previous):
+    """A cache hit needs a chain to an observed refresh within this session."""
+    import re
+    if not evidence:
+        return dict(whale="unknown",gecko="unknown",cache=None,complete=False)
+    policy = evidence["policy"]
+    whale,gecko = evidence["whale"],evidence["gecko"]
+    require(type(policy["whale"]) is bool and type(policy["gecko"]) is bool)
+    require(type(policy["refresh"]) is int and
+            (policy["refresh"]>=60 if policy["gecko"] else policy["refresh"]==0))
+    require(whale in ("disabled","missing","error","malformed","read","empty"))
+    require(gecko in ("disabled","cached","refreshed","fallback","malformed"))
+    ok = whale in ("read","empty") if policy["whale"] else whale=="disabled"
+    cache = None
+    age = 0
+    if policy["gecko"] and gecko in ("refreshed","cached"):
+        pin = evidence.get("cache")
+        require(type(pin) is str and re.fullmatch("[0-9a-f]{64}",pin))
+        if gecko=="refreshed":
+            cache = pin
+        else:
+            age = evidence.get("age")
+            last_age = previous.get("cache_age") if previous else None
+            if (type(age) in (int,float) and type(last_age) in (int,float)
+                    and 0 <= last_age <= age < policy["refresh"] and previous.get("cache")==pin):
+                cache = pin
+    ok = ok and (cache is not None if policy["gecko"] else gecko=="disabled")
+    return dict(whale=whale,gecko=gecko,cache=cache,
+                cache_age=age if cache is not None else None,complete=ok)
+
+
 def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
@@ -70,11 +109,16 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                          failed=counts["error"],no_pair=counts["no_pair"],
                          outcomes_complete=bool(selected) and not (counts["error"] or counts["no_pair"]),
                          grants_eligibility=False)
+    adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
     discovery_ok = True
     if trace.get("selection") is not None:
         feeds = discovery_counts(trace.get("dex_feeds"))
         discovery_ok = feeds is not None and None not in feeds.values()
         selected_only.update(dex_feeds=feeds, dex_calls_complete=discovery_ok)
+        previous_source = prior.get("selected_diagnostic",{}).get("external") if adjacent else None
+        external = external_status(trace.get("external"),previous_source)
+        selected_only["external"] = external
+        discovery_ok = discovery_ok and external["complete"]
         from analysis.cryp13.coverage_binding import check_profile
         proof = trace["selection"]
         check_profile(proof,trace["active"],len(selected))
@@ -83,7 +127,6 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
     complete = discovery_ok and bool(passed) and not (capped or counts["error"] or counts["no_pair"])
     age = None if oldest is None else checked_ns-oldest
     usable = complete and age <= ttl and checked_ns-start <= ttl
-    adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
     consecutive = (prior["consecutive_rosters"] if adjacent else 0)+1 if usable else 0
     timing = None
     if timed:
