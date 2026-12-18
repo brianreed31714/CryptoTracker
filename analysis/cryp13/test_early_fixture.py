@@ -158,6 +158,29 @@ class EarlyFixture(unittest.TestCase):
         del first["early_scan"]
         self.assertEqual(self.confirmed(second,self.confirmed(first))["states"][CONFIRM],"flat")
 
+    def test_delayed_start_cannot_shift_the_next_scheduled_slot(self):
+        first,second,_,_ = self.scheduled()
+        # Both scheduled slots are one second earlier than the actual starts.
+        # The second attempt can also start exactly on its scheduled boundary.
+        second_ns = 1_000_000_000
+        for row in (first,second):
+            row["early_scan"]["scheduled_ns"] -= second_ns
+        prior = self.confirmed(first)
+        self.assertIsNotNone(prior["confirmation"])
+        self.assertEqual(self.confirmed(second,prior)["states"][CONFIRM],"open")
+        trace = second["early_scan"]
+        trace["started"] = trace["scheduled_ns"]
+        self.assertEqual(self.confirmed(second,prior)["states"][CONFIRM],"open")
+        for changes in (
+                dict(scheduled_ns=trace["scheduled_ns"]+second_ns,started=trace["started"]+second_ns),
+                dict(attempt=1),dict(attempt=3),dict(session=2),
+                dict(started=first["early_scan"]["started"]),
+                dict(scheduled_ns=first["early_scan"]["scheduled_ns"])):
+            changed = dict(second,early_scan=dict(trace,**changes))
+            result = self.confirmed(changed,prior)
+            self.assertEqual(result["entry_coverage"][CONFIRM],"confirmation_unavailable",changes)
+            self.assertEqual(result["states"][CONFIRM],"flat")
+
     def test_prior_mint_must_pass_original_safety(self):
         first,second,_,_ = self.scheduled()
         row = first["candidates"][1]

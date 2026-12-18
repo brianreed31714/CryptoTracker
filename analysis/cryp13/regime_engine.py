@@ -245,8 +245,10 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
             return current,None
         require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=scan["started"])
         require(digest(previous)==prior["confirmation_sha256"])
+        # Scheduling jitter must neither shift the grid nor hide a skipped slot.
         if (previous["attempt"]+1!=current["attempt"] or previous["interval_ns"]!=interval
-                or previous["started"]+interval!=due):
+                or previous["started"]>=current["started"]
+                or previous["scheduled_ns"]+interval!=due):
             return current,None
         return current,set(previous["qualified"])
     except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
