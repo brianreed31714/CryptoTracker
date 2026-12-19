@@ -101,7 +101,7 @@ class RegimeFloor55Test(unittest.TestCase):
         self.addCleanup(env.stop)
         self.calls = []
 
-    def cycle(self, price=1, enabled=True, live=False, passed=True, peers=(), **changes):
+    def cycle(self, price=1, enabled=True, live=False, passed=True, peers=(), sequence=None, quality=None, **changes):
         candidate = dict(token_address="test-mint", symbol="TEST", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
@@ -121,7 +121,8 @@ class RegimeFloor55Test(unittest.TestCase):
         opt_in = {"PAPER_REGIME_FLOOR55_ENABLED": "1"} if enabled else {}
         with patch.dict("os.environ", opt_in):
             return regime_floor55.run_with_floor55(
-                [candidate, *peers], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell)
+                [candidate, *peers], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell,
+                scan_sequence=sequence, data_quality=quality)
 
     def rows(self, path):
         with path.open(encoding="utf-8", newline="") as stream:
@@ -559,6 +560,73 @@ class RegimeFloor55Test(unittest.TestCase):
         before = {p.name: p.read_bytes() for p in directory.iterdir()}
         self.assertNotIn(variant, self.cycle())
         self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_samples2_waits_for_adjacent_complete_regimes_and_preserves_exits(self):
+        variant = "dec13.regime_filtered.consecutive_samples.1"
+        directory = self.root / variant
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES2_ENABLED": "1"}):
+            self.cycle(live=True, passed=False, sequence=1)
+            self.assertFalse(directory.exists())
+            self.cycle(sequence=2, passed=False)
+            self.cycle(sequence=4, passed=False)
+            self.calls.clear()
+            result = self.cycle(sequence=5)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["consecutive_samples"], 2)
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertIsNotNone(state["models"][variant]["position"])
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.9, sequence=1)
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            rows = self.rows(directory / lab.EQUITY_FILE.name)
+            self.assertEqual([x["risk_on_run"] for x in rows], ["1", "1", "2", "0"])
+            self.assertEqual([x["consecutive_scan"] for x in rows], ["False", "False", "True", "False"])
+            self.assertEqual(rows[-1]["equity"], "14.82")
+            self.assertNotIn("risk_on_run", self.rows(lab.EQUITY_FILE)[-1])
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertNotIn(variant, self.cycle(sequence=2))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_samples2_first_signal_blocks_even_with_shared_passing_quote(self):
+        variant = regime_floor55.SAMPLES2_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES2_ENABLED": "1"}):
+            result = self.cycle(sequence=1)
+        self.assertTrue(result["models"]["regime_filtered"]["position"])
+        self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
+        decision, = self.rows(self.root / variant / lab.DECISION_FILE.name)
+        self.assertEqual((decision["action"], decision["regime"]), ("REJECT", "RISK_ON"))
+
+    def test_samples2_missing_flagged_duplicate_and_restart_break_the_run(self):
+        variant = regime_floor55.SAMPLES2_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES2_ENABLED": "1"}):
+            for seq, changes in [(1, {}), (2, {"quality": {"flags": "STALE"}}),
+                                 (3, {}), (4, {"price_5m": None}), (5, {}), (5, {}),
+                                 (6, {}), (None, {}), (8, {}), (9, {"price": .9}), (10, {})]:
+                self.cycle(sequence=seq, passed=False, **changes)
+            regime_floor55._book.cache_clear()
+            self.cycle(sequence=11)
+        rows = self.rows(self.root / variant / lab.EQUITY_FILE.name)
+        self.assertEqual([int(x["risk_on_run"]) for x in rows], [1, 0] * 5 + [1, 1])
+        self.assertEqual(rows[3]["breadth_missing"], "1")
+        self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
+
+    def test_samples2_failed_controls_do_not_publish_or_bridge_a_gap(self):
+        variant = regime_floor55.SAMPLES2_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES2_ENABLED": "1"}):
+            self.cycle(sequence=1, passed=False)
+            with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
+                with self.assertRaises(OSError):
+                    self.cycle(sequence=2)
+            self.cycle(sequence=3)
+        rows = self.rows(self.root / variant / lab.EQUITY_FILE.name)
+        self.assertEqual([x["risk_on_run"] for x in rows], ["1", "1"])
+        self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
 
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
