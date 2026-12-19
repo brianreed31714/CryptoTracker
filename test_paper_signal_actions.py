@@ -450,6 +450,58 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertNotIn(variant, self.cycle())
         self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
 
+    def test_breadth8_full_universe_boundary_and_missing_inputs(self):
+        variant = "dec13.regime_filtered.breadth_pct.1"
+        book = regime_floor55._book(self.root / variant)
+        steady = dict(liquidity=20_000, momentum_state="COOLING", price_5m=1, quant_score_raw=45)
+        surge = dict(steady, momentum_state="SURGING")
+        rows = [surge, surge] + [steady] * 23 + [dict(surge, liquidity=19_999)]
+        at_floor = book._regime(rows)
+        self.assertEqual(at_floor, lab._regime(rows))
+        self.assertEqual((at_floor["breadth"], at_floor["name"]), (.08, "RISK_ON"))
+        self.assertEqual(book._regime(rows + [steady])["name"], "NEUTRAL")
+        self.assertNotEqual(book._regime([dict(r, price_5m=0) for r in rows])["name"], "RISK_ON")
+        self.assertNotEqual(book._regime([dict(r, quant_score_raw=44) for r in rows])["name"], "RISK_ON")
+        snapshot = regime_floor55._breadth_snapshot
+        self.assertEqual(snapshot(rows, at_floor, ""), dict(
+            breadth_surging=2, breadth_eligible=25, breadth_missing=0, breadth_complete=True))
+        incomplete = rows + [{}, dict(steady, momentum_state=None), dict(steady, price_5m=float("nan"))]
+        audit = snapshot(incomplete, book._regime(incomplete), "")
+        self.assertEqual(audit["breadth_missing"], 3)
+        self.assertFalse(audit["breadth_complete"])
+        self.assertFalse(snapshot([], book._regime([]), "")["breadth_complete"])
+        self.assertFalse(snapshot(rows, at_floor, "STALE")["breadth_complete"])
+
+    def test_breadth8_isolated_entry_audit_restart_stop_and_disable(self):
+        variant = "dec13.regime_filtered.breadth_pct.1"
+        directory = self.root / variant
+        with patch.dict("os.environ", {"PAPER_REGIME_BREADTH8_ENABLED": "1"}):
+            self.cycle(live=True, passed=False)
+            self.assertFalse(directory.exists())
+            self.calls.clear()
+            result = self.cycle()
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["breadth_pct"], 8)
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertIsNotNone(state["models"][variant]["position"])
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.9)
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            opened, closed = self.rows(directory / lab.EQUITY_FILE.name)
+            self.assertEqual((opened["breadth_surging"], opened["breadth_eligible"],
+                              opened["breadth_missing"], opened["breadth_complete"]), ("1", "1", "0", "True"))
+            self.assertEqual((closed["breadth_surging"], closed["equity"]), ("0", "14.82"))
+            self.assertNotIn("breadth_eligible", self.rows(lab.EQUITY_FILE)[-1])
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertNotIn(variant, self.cycle())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
             with self.assertRaisesRegex(OSError, "control save failed"):
