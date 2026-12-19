@@ -61,6 +61,28 @@ class Discovery(unittest.TestCase):
         self.assertNotIn(self.mint,json.dumps(report))
         return report
 
+    def test_refresh_opportunities_on_independent_synthetic_schedules(self):
+        # Each run starts empty. Never renumber a subset of the control attempts.
+        # This counts discovery opportunities, not verified market observations.
+        for step,delays,expected in (
+                (60,(0,), (30,6,1)),
+                (300,(0,), (6,6,6)),
+                (300,(5,0), (6,3,1)),
+                (360,(29,0), (5,5,5))):
+            with self.subTest(step=step,delays=delays):
+                self.control = self.context(self.original)
+                self.pilot = self.context(self.proposed)
+                prior = None
+                streak = longest = 0
+                slots = range(0,1800,step)
+                for i,due in enumerate(slots):
+                    self.now = 1800000000+due+delays[i%len(delays)]
+                    prior = self.compare(prior)
+                    self.assertTrue(prior["complete"])
+                    streak = streak+1 if prior["gecko"]=="refreshed" else 0
+                    longest = max(longest,streak)
+                self.assertEqual((len(slots),self.pilot["requests"].get.call_count,longest),expected)
+
     def test_cache_chain_requires_successful_refresh(self):
         first = self.compare()
         self.assertTrue(first["complete"])

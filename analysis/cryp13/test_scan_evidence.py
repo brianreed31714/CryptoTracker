@@ -244,7 +244,8 @@ class Scans(unittest.TestCase):
         trace["selection"] = selection_record(trace, active, active, 100, "b"*64, ranks)
         self.assertTrue(inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)["complete"])
         for change in ("drop", "replace", "cap", "attempt", "scanner", "active",
-                       "dex_count", "refresh", "old_proof"):
+                       "dex_count", "refresh", "old_proof", "remove_dex", "remove_external",
+                       "remove_cache", "remove_age"):
             with self.subTest(change=change):
                 bad, candidates = deepcopy((trace, rows))
                 proof = bad["selection"]
@@ -267,6 +268,16 @@ class Scans(unittest.TestCase):
                     bad["dex_feeds"][0][1] += 1
                 elif change == "refresh":
                     bad["external"]["policy"]["refresh"] += 60
+                elif change == "remove_dex":
+                    del bad["dex_feeds"]
+                elif change == "remove_external":
+                    del bad["external"]
+                elif change == "remove_cache":
+                    del bad["external"]["cache"]
+                elif change == "remove_age":
+                    bad["external"].update(gecko="cached",age=1)
+                    bad["selection"] = selection_record(bad,active,active,100,"b"*64,ranks)
+                    del bad["external"]["age"]
                 elif change == "old_proof":
                     from analysis.cryp13.fixture_evidence import digest
                     proof["attempt_sha256"] = digest([

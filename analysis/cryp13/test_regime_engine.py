@@ -171,6 +171,73 @@ class Engine(unittest.TestCase):
         with patch("regime_engine.time_ns", return_value=start-1000+age):
             return breadth_window(record, dict(breadth=n/d), sample, state)
 
+    def test_cached_discovery_holds_seven_entries_and_preserves_independent_exits(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        from analysis.cryp13.fixture_evidence import digest
+        from analysis.cryp13.producer_capture import parent_request, position_id
+        from analysis.cryp13.quote_coverage import check_receipt, summarize
+        from analysis.cryp13.regime_engine import stage_disposable
+        from analysis.cryp13.scan_evidence import inspect_scan
+        from time import time_ns
+        # Isolated book input only. The disposable adapter rejects scanner proofs.
+        lab = base.lab
+        control = deepcopy(lab.MODEL_SPECS)
+        settings = {"NORMAL_TRADE_SIZE_USDC":1}
+        ttl = 30_000_000_000
+        previous = {}
+        for seq,price in enumerate((1.0,0.90,1.0),1):
+            reference = self.cycle(price,sell=seq==2)
+            record = self.record
+            record["regime_entry"] = None
+            if seq==1:
+                position = next(m["position"] for m in reference["models"].values() if m["position"])
+                parent = position_id(position)
+                record["regime_entry"] = dict(owner="regime_filtered",position=parent,
+                                               entry_time=position["entry_time"])
+            elif seq==2:
+                sell = record["events"][1]
+                sell.update(owner="regime_filtered",regime_position=parent,request_sequence=2,
+                            input_unit="token_raw",output_unit="USDC")
+                sell["request_sha256"] = parent_request(sell)
+                record["regime_sales"] = [dict(entry_time=position["entry_time"],entry_price=1.0,
+                    token_address="fixture",size_usdc=1.0,roundtrip_preflight_pct=99.0,
+                    exit_quote_status="EXECUTABLE_JUPITER",exit_value_usdc=sell["result"])]
+            entry = record["events"][0]
+            with patch("analysis.cryp13.quote_coverage.time_ns",return_value=entry["received_utc_ns"]):
+                prefix = dict(record, events=[entry], end_utc_ns=entry["received_utc_ns"],
+                              elapsed_ns=entry["end_offset_ns"])
+                receipt = check_receipt(prefix,settings,ttl,lab=lab)
+            self.assertEqual(receipt["status"],"matched")
+            entry["at_receipt"] = dict(receipt,completed_offset_ns=entry["end_offset_ns"])
+            report = summarize(record,settings,ttl,lab=lab)
+            report["binding"] = dict(mode="PAPER_ONLY",lab_sha256=lab._STRATEGY16_LAB_SOURCE_SHA256,
+                                     caller=dict(kind="disposable_trial",sequence=seq))
+            trace = self.breadth_sample(record,seq)["scan"]
+            if seq==1:
+                origin = trace["started"]
+            else:
+                trace["external"].update(gecko="cached",age=(trace["started"]-origin)/1_000_000_000)
+                trace["selection"] = selection_record(trace,["fixture"],["fixture"],100,"a"*64,[(1,1,1)])
+            scan = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous.get("scan"),
+                                lab_start=record["start_utc_ns"])
+            report["scan"] = scan
+            self.assertTrue(scan["complete"])
+            self.assertEqual(scan["roster_fresh"],seq==1)
+            before = deepcopy((record,report,previous))
+            result = stage_disposable(lab,record,settings,report,previous,ttl)
+            self.assertEqual((record,report,previous),before)
+            self.assertEqual(lab.MODEL_SPECS,control)
+            self.assertFalse(report["order_allowed"] or report["paper_execution_eligible"])
+            self.assertEqual(len(result["models"]),7)
+            actions = [e["action"] for _,e in result["events"] if e.get("action") in ("BUY","SELL")]
+            if seq==1:
+                self.assertEqual(actions,["BUY"]*6)
+            else:
+                self.assertEqual(result["entry_receipts"],{})
+                self.assertEqual(actions,["SELL"]*6 if seq==2 else [])
+                self.assertEqual(set(result["states"].values()),{"flat"})
+            previous = dict(report,fixture_trial=result,fixture_sha256=digest(result))
+
     def test_breadth_thresholds_and_exact_rising(self):
         step = self.breadth_step
         first = step(10,2,25)
