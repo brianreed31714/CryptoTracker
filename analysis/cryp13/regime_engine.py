@@ -21,7 +21,38 @@ BREADTH = {k:v for k,v in pilot_rows().items() if k.startswith((
     "dec13.regime_filtered.strictly_rising."))}
 
 
-def breadth_window(record, regime, sample, prior):
+def _scheduled_scan(record, trace, ttl):
+    """Validate one offline scan before sharing its schedule across fixture gates."""
+    from analysis.cryp13.scan_evidence import inspect_scan
+    require("invalid" not in record)
+    start = record["start_utc_ns"]
+    checked = time_ns()
+    require(trace["cycle"]==record["cycle"] and trace["started"]<=start)
+    require(start<=record["end_utc_ns"]<=checked and 0<=record["elapsed_ns"]<=ttl)
+    require(trace["enriched_sha256"]==digest(record["candidates"]))
+    require(all(o.get("received",start+1)<=start for o in trace["outcomes"]))
+    interval,due = trace["interval_ns"],trace["scheduled_ns"]
+    require(type(interval) is int and interval>0 and type(due) is int)
+    require(trace["session"] <= due <= trace["started"] < due+interval)
+    scan = inspect_scan(trace,record["candidates"],checked,ttl,None,lab_start=start)
+    require(scan["roster_fresh"] and scan["selection_scope"]=="selection_consistency_only")
+    return dict(cycle=record["cycle"],session=scan["session"],attempt=scan["attempt"],
+                selection_scope=scan["selection_scope"],prospective_confirmation_allowed=False,
+                continuity_sha256=scan["continuity_sha256"],started=scan["started"],
+                scheduled_ns=due,interval_ns=interval,trace_sha256=scan["trace_sha256"])
+
+
+def _adjacent_scans(previous, current):
+    # Scheduling jitter must neither shift the grid nor hide a skipped slot.
+    return (all(previous.get(k)==current[k] for k in
+                ("session","selection_scope","continuity_sha256","interval_ns"))
+            and previous.get("prospective_confirmation_allowed") is False
+            and previous["attempt"]+1==current["attempt"]
+            and previous["started"]<current["started"]
+            and previous["scheduled_ns"]+current["interval_ns"]==current["scheduled_ns"])
+
+
+def breadth_window(record, regime, sample, prior, *, ttl=30_000_000_000):
     """The source supplies scheduled slots and the expected pre-allocation roster.
 
     Never count adjacent ledger rows as proof of adjacent scheduled samples.
@@ -36,14 +67,24 @@ def breadth_window(record, regime, sample, prior):
     usable = [row for row in record["candidates"] if row["liquidity"] >= 20000]
     numerator = sum(row["momentum_state"].upper()=="SURGING" for row in usable)
     denominator = len(usable)
-    complete = (sample["complete"] is True and not missing and not extra and denominator>0)
+    try:
+        checkpoint = _scheduled_scan(record, sample["scan"], ttl)
+    except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
+        # Incomplete optional evidence blocks entries without suppressing exits.
+        checkpoint = None
+    complete = (checkpoint is not None and sample.get("complete") is True and
+                not missing and not extra and denominator>0)
     require(regime["breadth"] == (numerator/denominator if denominator else 0))
     history = []
     if prior is not None:
         previous = prior["breadth"]
         require(previous["slot"] < slot)
-        if slot == previous["slot"]+1:
-            history = previous["history"][-2:]
+        if (complete and slot == previous["slot"]+1 and previous.get("complete") is True
+                and previous.get("scan") and prior.get("breadth_sha256")==digest(previous)):
+            last = previous["scan"]
+            if (last["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=checkpoint["started"]
+                    and _adjacent_scans(last,checkpoint)):
+                history = deepcopy(previous["history"][-2:])
     if complete:
         history = history + [[numerator,denominator]]
     else:
@@ -63,7 +104,7 @@ def breadth_window(record, regime, sample, prior):
             floor = change.get("breadth_pct",8)
             passed = all(n*100 >= floor*d for n,d in history[-count:])
         gates[key] = "pass" if passed else "reject"
-    return dict(slot=slot,expected_sha256=digest(sorted(expected)),missing=len(missing),
+    return dict(slot=slot,scan=checkpoint,expected_sha256=digest(sorted(expected)),missing=len(missing),
                 extra=len(extra),complete=complete,numerator=numerator,denominator=denominator,
                 history=history,gates=gates)
 
@@ -214,23 +255,11 @@ CONFIRM = "dec13.early_breakout.confirmations.1"
 
 def _confirmation(lab,record,prior,ranked,regime,ttl):
     """Consecutive scheduled pre-allocation signals, never consecutive file rows."""
-    from analysis.cryp13.scan_evidence import inspect_scan
     trace = record.get("early_scan")
     if trace is None:
         return None,None
     try:
-        require("invalid" not in record)
-        start = record["start_utc_ns"]
-        checked = time_ns()
-        require(trace["cycle"]==record["cycle"] and trace["started"]<=start)
-        require(record["end_utc_ns"]<=checked and 0<=record["elapsed_ns"]<=ttl)
-        require(trace["enriched_sha256"]==digest(record["candidates"]))
-        require(all(o.get("received",start+1)<=start for o in trace["outcomes"]))
-        interval,due = trace["interval_ns"],trace["scheduled_ns"]
-        require(type(interval) is int and interval>0 and type(due) is int)
-        require(trace["session"] <= due <= trace["started"] < due+interval)
-        scan = inspect_scan(trace,record["candidates"],checked,ttl,None,lab_start=start)
-        require(scan["roster_fresh"] and scan["selection_scope"]=="selection_consistency_only")
+        current = _scheduled_scan(record,trace,ttl)
         owner = "early_breakout"
         spec = lab.MODEL_SPECS[owner]
         qualified = []
@@ -238,24 +267,12 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
             safe,why = lab._model_safety_pass(owner,row,spec,regime,score)
             if safe and not why and row["price_usd"]>0:
                 qualified.append(row["token_address"])
-        current = dict(cycle=record["cycle"],session=scan["session"],attempt=scan["attempt"],
-                       selection_scope=scan["selection_scope"],prospective_confirmation_allowed=False,
-                       continuity_sha256=scan["continuity_sha256"],
-                       started=scan["started"],scheduled_ns=due,interval_ns=interval,
-                       qualified=sorted(qualified),trace_sha256=scan["trace_sha256"])
+        current["qualified"] = sorted(qualified)
         previous = prior.get("confirmation") if prior else None
-        if (not previous or previous["session"]!=current["session"] or
-                previous.get("selection_scope")!=current["selection_scope"] or
-                previous.get("continuity_sha256")!=current["continuity_sha256"] or
-                previous.get("prospective_confirmation_allowed") is not False):
+        if not previous or not _adjacent_scans(previous,current):
             return current,None
-        require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=scan["started"])
+        require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=current["started"])
         require(digest(previous)==prior["confirmation_sha256"])
-        # Scheduling jitter must neither shift the grid nor hide a skipped slot.
-        if (previous["attempt"]+1!=current["attempt"] or previous["interval_ns"]!=interval
-                or previous["started"]>=current["started"]
-                or previous["scheduled_ns"]+interval!=due):
-            return current,None
         return current,set(previous["qualified"])
     except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
         # Losing optional confirmation evidence cannot prevent a required exit.
@@ -362,7 +379,7 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=Non
     state = dict(models=deepcopy(prior["models"]) if prior is not None else {})
     events = []
     base = lab.MODEL_SPECS[owner]
-    breadth = breadth_window(record,regime,sample,prior) if sample is not None else None
+    breadth = breadth_window(record,regime,sample,prior,ttl=ttl) if sample is not None else None
     changes = {k:v["definition"]["change"] for k,v in arms.items()}
     lab.MODEL_SPECS = {k:_variant_spec(base,v) for k,v in changes.items()}
     safety, close, flag = lab._model_safety_pass, lab._close_position, lab._bool_env
@@ -481,8 +498,11 @@ def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=Non
         exit_value_lookup=exit_lookup)
     require(set(result.get("models",{})) == set(terms))
     require(time_ns()-record["start_utc_ns"] <= ttl)
-    return dict(models=result["models"],terms=terms,events=events,breadth=breadth,
-                cycle=record["cycle"],end_utc_ns=record["end_utc_ns"])
+    output = dict(models=result["models"],terms=terms,events=events,breadth=breadth,
+                  cycle=record["cycle"],end_utc_ns=record["end_utc_ns"])
+    if breadth is not None:
+        output["breadth_sha256"] = digest(breadth)
+    return output
 
 
 def append_fixture_cycle(db, record, settings, *, freshness_ns, breadth_sample=None):

@@ -128,15 +128,51 @@ class Engine(unittest.TestCase):
     def test_stale(self):
         self.assertRaises(ValueError,self.cycle,1,ttl=1)
 
-    def test_breadth_thresholds_and_exact_rising(self):
+    def breadth_sample(self, record, slot, *, session=1, attempt=None, scanner="a"*64,
+                       interval=1_000_000_000, shift=0):
+        from analysis.cryp13.coverage_binding import discovery_roster, selection_record
+        from analysis.cryp13.fixture_evidence import digest
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        selected = [r["token_address"] for r in record["candidates"]]
+        start = record["start_utc_ns"] - 1000
+        trace = dict(session=session, attempt=slot if attempt is None else attempt,
+                     cycle=record["cycle"], started=start, scheduled_ns=start-10+shift,
+                     interval_ns=interval, active=len(selected), selected=selected,
+                     enriched_sha256=digest(record["candidates"]),
+                     discovery=discovery_roster(selected, ()),
+                     dex_feeds=[[key, len(selected) if not i else 0] for i,key in enumerate(DEX_FEEDS)],
+                     external=dict(whale="empty", gecko="refreshed", cache="c"*64,
+                                   policy=external_policy({})),
+                     outcomes=[dict(address=m, mint=m, status="candidate", base_matches=True,
+                                    expected_filter=True, requested=start+i*2, received=start+i*2+1)
+                               for i,m in enumerate(selected)])
+        trace["selection"] = selection_record(trace, selected, selected, 100, scanner,
+                                              [(1,1,1)]*len(selected))
+        return dict(cycle=record["cycle"], slot=slot, complete=True, mints=selected[:], scan=trace)
+
+    def breadth_step(self, slot, n, d, prior=None, complete=True, *, adjust=None,
+                     edit_prior=None, age=1200, **changes):
         from regime_engine import breadth_window
-        def step(slot,n,d,prior=None,complete=True):
-            rows = [dict(token_address=str(i),liquidity=20000,
-                         momentum_state="SURGING" if i<n else "FLAT") for i in range(d)]
-            rows.append(dict(token_address="excluded",liquidity=19999,momentum_state="SURGING"))
-            return breadth_window(dict(cycle=str(slot),candidates=rows),dict(breadth=n/d),
-                dict(slot=slot,cycle=str(slot),complete=complete,mints=[r["token_address"] for r in rows]),
-                dict(breadth=prior) if prior is not None else None)
+        from analysis.cryp13.fixture_evidence import digest
+        rows = [dict(token_address=str(i),liquidity=20000,
+                     momentum_state="SURGING" if i<n else "FLAT") for i in range(d)]
+        rows.append(dict(token_address="excluded",liquidity=19999,momentum_state="SURGING"))
+        start = slot*1_000_000_000
+        record = dict(cycle=str(slot), candidates=rows, start_utc_ns=start,
+                      end_utc_ns=start+100, elapsed_ns=100)
+        sample = self.breadth_sample(record, slot, **changes)
+        sample["complete"] = complete
+        if adjust:
+            adjust(sample)
+        state = None if prior is None else dict(breadth=prior, cycle=str(prior["slot"]),
+            end_utc_ns=prior["slot"]*1_000_000_000+100, breadth_sha256=digest(prior))
+        if edit_prior:
+            edit_prior(state)
+        with patch("regime_engine.time_ns", return_value=start-1000+age):
+            return breadth_window(record, dict(breadth=n/d), sample, state)
+
+    def test_breadth_thresholds_and_exact_rising(self):
+        step = self.breadth_step
         first = step(10,2,25)
         root = "dec13.regime_filtered."
         self.assertEqual([first["gates"][root+"breadth_pct."+str(i)] for i in range(1,5)],
@@ -156,16 +192,69 @@ class Engine(unittest.TestCase):
         self.assertEqual(set(bad["gates"].values()),{"unavailable"})
         self.assertRaises(ValueError,step,15,6,25,bad)
 
+    def test_breadth_continuity_requires_the_same_scanner_and_schedule(self):
+        step = self.breadth_step
+        one = step(10,2,25)
+        two = step(11,3,25,one)
+        self.assertEqual(len(step(12,4,25,two)["history"]), 3)
+        for changes in (dict(session=2), dict(session=2,attempt=1), dict(attempt=13),
+                        dict(attempt=11), dict(scanner="b"*64), dict(shift=1),
+                        dict(interval=2_000_000_000)):
+            with self.subTest(changes=changes):
+                current = step(12,4,25,two,**changes)
+                self.assertEqual(current["history"], [[4,25]])
+                self.assertEqual(list(current["gates"].values()).count("unavailable"), 3)
+        new = step(12,4,25,two,session=2,attempt=1)
+        self.assertEqual(step(13,5,25,new,session=2,attempt=2)["history"], [[4,25],[5,25]])
+
+    def test_breadth_rejects_unbound_or_incomplete_scan_evidence(self):
+        first = self.breadth_step(10,2,25)
+        for adjust in (lambda s:s.pop("scan"), lambda s:s["scan"].update(invalid=True),
+                       lambda s:s["scan"].update(cycle="other"),
+                       lambda s:s["scan"].update(enriched_sha256="0"*64),
+                       lambda s:s["scan"].pop("selection"),
+                       lambda s:s["scan"]["outcomes"].pop(),
+                       lambda s:s["scan"].update(scan_returned=11_000_000_001)):
+            with self.subTest(adjust=adjust):
+                current = self.breadth_step(11,3,25,first,adjust=adjust)
+                self.assertFalse(current["complete"])
+                self.assertFalse(current["history"])
+                self.assertEqual(set(current["gates"].values()), {"unavailable"})
+
+    def test_breadth_clock_and_persisted_history(self):
+        step = self.breadth_step
+        ttl = 30_000_000_000
+        self.assertTrue(step(10,2,25,age=ttl)["complete"])
+        self.assertFalse(step(10,2,25,age=ttl+1)["complete"])
+        first = step(10,2,25)
+        for edit in (lambda p:p.pop("breadth_sha256"), lambda p:p.update(cycle="other"),
+                     lambda p:p.update(end_utc_ns=11_000_000_000),
+                     lambda p:p["breadth"]["history"].append([5,25])):
+            current = step(11,3,25,deepcopy(first),edit_prior=edit)
+            self.assertEqual(current["history"], [[3,25]])
+        second = step(11,3,25,first)
+        self.assertFalse(second["scan"]["prospective_confirmation_allowed"])
+        second["history"][0][0] = 0
+        self.assertEqual(first["history"], [[2,25]])
+
     def test_fourteen_separate_books_and_no_mixed_history(self):
         from regime_engine import append_fixture_cycle
         from contextlib import closing
+        from itertools import count
+        from time import time_ns
         import sqlite3
+        origin = time_ns()-10_000_000_000
         with closing(sqlite3.connect(":memory:")) as db:
-            def write(slot,mints):
-                self.cycle(1)
-                sample = dict(cycle=self.record["cycle"],slot=slot,complete=True,mints=mints)
+            def write(slot,mints,exit_only=False):
+                clock = count(origin+slot*1_000_000_000)
+                with patch("producer_capture.time_ns", side_effect=clock.__next__):
+                    self.cycle(0.90 if exit_only else 1, sell=exit_only)
+                sample = self.breadth_sample(self.record, slot)
+                sample["mints"] = mints
+                if exit_only:
+                    del sample["scan"]
                 return append_fixture_cycle(db,self.record,{"NORMAL_TRADE_SIZE_USDC":1},
-                                            freshness_ns=60000000000,breadth_sample=sample)
+                                            freshness_ns=30_000_000_000,breadth_sample=sample)
             first = write(1,["fixture","missing"])
             self.assertEqual(first["breadth"]["missing"],1)
             self.assertEqual(len(first["states"]),14)
@@ -181,10 +270,14 @@ class Engine(unittest.TestCase):
                 self.assertEqual(state["states"][key+"consecutive_samples.2"],
                                  "open" if i>=4 else "flat")
                 self.assertEqual(state["states"][key+"strictly_rising.1"],"flat")
+            closed = write(5, ["fixture"], exit_only=True)
+            self.assertFalse(closed["breadth"]["complete"])
+            self.assertEqual(closed["models"][key+"consecutive_samples.2"]["completed"],1)
+            self.assertEqual(set(closed["states"].values()), {"flat"})
             self.cycle(1)
             self.assertRaises(ValueError,append_fixture_cycle,db,self.record,
                               {"NORMAL_TRADE_SIZE_USDC":1},freshness_ns=60000000000)
-            self.assertEqual(db.execute("SELECT count(*) FROM cryp13_fixture_regime").fetchone()[0],4)
+            self.assertEqual(db.execute("SELECT count(*) FROM cryp13_fixture_regime").fetchone()[0],5)
 
     def test_restart_and_replay(self):
         import sqlite3
