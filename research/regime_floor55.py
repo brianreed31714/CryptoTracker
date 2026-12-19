@@ -70,11 +70,24 @@ def run_with_floor55(candidates, settings, **kwargs):
     if settings.get("LIVE_TRADING") is not False or os.getenv("PAPER_REGIME_FLOOR55_ENABLED") != "1":
         return main.run_paper_research(candidates, settings, **kwargs)
     cache = {}
+    missing = set()
+    staged = None
+    failure = None
 
     def record(lookup, key):
         def observed(*args):
+            nonlocal failure
             value = lookup(*args)
-            cache[key(*args)] = monotonic(), value
+            # Decide while the actual shared quote is current. An unrelated
+            # first quote can precede the exact token/size needed by this book.
+            try:
+                requested = key(*args)
+                cache[requested] = monotonic(), value
+                if failure is None and (staged is None or requested in missing):
+                    evaluate()
+            except Exception as exc:
+                # A private book error must never invalidate a control quote.
+                failure = exc
             return value
         return observed
 
@@ -86,13 +99,13 @@ def run_with_floor55(candidates, settings, **kwargs):
     for name, key in keys.items():
         if kwargs.get(name) is not None:
             kwargs[name] = record(kwargs[name], key)
-    result = main.run_paper_research(candidates, settings, **kwargs)
-    if not result.get("models"):
-        return result
 
     def fresh(key):
         item = cache.get(key)
-        return item[1] if item and monotonic() - item[0] <= 30 else None
+        if item and monotonic() - item[0] <= 30:
+            return item[1]
+        missing.add(key)
+        return None
 
     def entry(c, size):
         quote = fresh(keys["integrity_lookup"](c, size))
@@ -103,17 +116,44 @@ def run_with_floor55(candidates, settings, **kwargs):
             return {"error": "no_current_passing_quote"}
         return quote
 
-    try:
+    def evaluate():
+        nonlocal staged
+        missing.clear()
         book = _book(main.DATA_DIR / ID)
-        cycle = book._run_paper_research(
-            [dict(c) for c in candidates], settings,
-            price_lookup=lambda token: fresh(("price", token)),
-            integrity_lookup=entry,
-            exit_value_lookup=lambda pos: fresh(keys["exit_value_lookup"](pos)),
-            data_quality=kwargs.get("data_quality"),
-        )
-        if ID in cycle.get("models", {}):
-            result[ID] = {"status": "EVALUATED"}
+        # Only the private module buffers writes. Each retry starts from
+        # committed state, replacing the entire provisional decision.
+        rows, states = [], []
+        append, save = book._append_csv, book._save_state
+        try:
+            book._append_csv = lambda path, row: rows.append((path, row))
+            book._save_state = states.append
+            book._run_paper_research(
+                [dict(c) for c in candidates], settings,
+                price_lookup=lambda token: fresh(("price", token)),
+                integrity_lookup=entry,
+                exit_value_lookup=lambda pos: fresh(keys["exit_value_lookup"](pos)),
+                data_quality=kwargs.get("data_quality"),
+            )
+        finally:
+            book._append_csv, book._save_state = append, save
+        state, = states
+        if set(state["models"]) != {ID}:
+            raise ValueError("Expected one isolated floor55 model")
+        staged = book, rows, state
+
+    result = main.run_paper_research(candidates, settings, **kwargs)
+    if not result.get("models"):
+        return result
+    try:
+        if failure is not None:
+            raise failure
+        if staged is None:
+            evaluate()
+        book, rows, state = staged
+        for path, row in rows:
+            book._append_csv(path, row)
+        book._save_state(state)
+        result[ID] = {"status": "EVALUATED"}
     except Exception as exc:
         result[ID] = {"status": "FAILED", "error": type(exc).__name__}
         print(f"  PAPER {ID} FAILED: {type(exc).__name__}")
