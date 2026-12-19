@@ -887,6 +887,52 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "roundtrip_below_model_floor"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
+    def test_early_stop4_holds_above_boundary_then_stops_after_reload(self):
+        variant = "dec13.early_breakout.stop_loss_pct.1"
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_STOP4_ENABLED": "1"}):
+            result = self._early_cycle(delta=28, roundtrip=99)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            parent = lab.MODEL_SPECS["early_breakout"]
+            self.assertEqual(parent.stop_pct, -4)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["spec"], lab.asdict(parent))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertEqual(state["models"][variant]["position"]["entry_token_raw"], 60)
+            self._early_cycle(price=.9601)
+            self.assertEqual(self.rows(folder / lab.DECISION_FILE.name)[-1]["action"], "HOLD")
+            self.assertEqual(len(self.rows(folder / lab.TRADE_FILE.name)), 1)
+            regime_floor55._book.cache_clear()
+            self._early_cycle(price=.96)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(sell["exit_quote_status"], "EXECUTABLE_JUPITER")
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.024)
+            self.assertAlmostEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.976)
+            parent_sell = [r for r in self.rows(lab.TRADE_FILE) if r["model"] == "early_breakout"][-1]
+            for key in ("reason", "exit_quote_status", "realized_pnl_usd"):
+                self.assertEqual(parent_sell[key], sell[key])
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self._early_cycle())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_early_stop4_gap_keeps_actual_simulated_proceeds(self):
+        variant = regime_floor55.EARLY_STOP4_ID
+        with patch.dict("os.environ", {"PAPER_EARLY_STOP4_ENABLED": "1"}):
+            self._early_cycle()
+            self._early_cycle(price=.90)
+        _, sell = self.rows(self.root / variant / lab.TRADE_FILE.name)
+        self.assertEqual((sell["reason"], sell["exit_quote_status"]), ("STOP", "EXECUTABLE_JUPITER"))
+        self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
+
+    def test_early_stop4_skips_live_mode(self):
+        with patch.dict("os.environ", {"PAPER_EARLY_STOP4_ENABLED": "1"}):
+            self.assertNotIn(regime_floor55.EARLY_STOP4_ID, self._early_cycle(live=True))
+        self.assertFalse((self.root / regime_floor55.EARLY_STOP4_ID).exists())
+
     def test_early68_rejects_below_floor_while_parent_enters(self):
         variant = regime_floor55.EARLY68_ID
         with patch.dict("os.environ", {"PAPER_EARLY_FLOOR68_ENABLED": "1"}):
