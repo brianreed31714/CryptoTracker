@@ -395,6 +395,47 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertEqual(result[self.variant]["status"], "EVALUATED")
             self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
 
+    def test_liquidity50_filters_entries_without_changing_market_breadth(self):
+        low = "dec13.regime_filtered.liquidity_usd.1"
+        high = "dec13.regime_filtered.liquidity_usd.2"
+        with patch.dict("os.environ", {"PAPER_REGIME_LIQUIDITY20000_ENABLED": "1",
+                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1"}):
+            self.cycle(live=True, passed=False)
+            self.assertFalse((self.root / high).exists())
+            result = self.cycle(liquidity=49_999.99)
+        lower, = self.rows(self.root / low / lab.DECISION_FILE.name)
+        upper, = self.rows(self.root / high / lab.DECISION_FILE.name)
+        self.assertEqual((lower["action"], upper["action"]), ("ENTER", "REJECT"))
+        self.assertEqual(upper["reason"], "no_eligible_candidate")
+        self.assertEqual(upper["regime"], "RISK_ON")
+        for key in ("regime", "token_address", "score", "threshold"):
+            self.assertEqual(lower[key], upper[key])
+        self.assertEqual(result[high]["status"], "EVALUATED")
+        self.assertNotIn(high, result["models"])
+        self.assertFalse((self.root / high / lab.TRADE_FILE.name).exists())
+
+    def test_liquidity50_inclusive_entry_shared_quote_restart_stop_and_disable(self):
+        variant = "dec13.regime_filtered.liquidity_usd.2"
+        directory = self.root / variant
+        with patch.dict("os.environ", {"PAPER_REGIME_LIQUIDITY20000_ENABLED": "1",
+                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1"}):
+            self.cycle(liquidity=50_000)
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["liquidity_usd"], 50_000)
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertIsNotNone(state["models"][variant]["position"])
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.9, liquidity=35_000)
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(self.rows(directory / lab.EQUITY_FILE.name)[-1]["equity"], "14.82")
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertNotIn(variant, self.cycle())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
             with self.assertRaisesRegex(OSError, "control save failed"):
