@@ -24,7 +24,8 @@ LIQUIDITY = {LIQ20_ID: 20_000, LIQ50_ID: 50_000, LIQ100_ID: 100_000}
 BREADTH8_ID = "dec13.regime_filtered.breadth_pct.1"
 BREADTH12_ID = "dec13.regime_filtered.breadth_pct.2"
 BREADTH16_ID = "dec13.regime_filtered.breadth_pct.3"
-BREADTH = {BREADTH8_ID: 8, BREADTH12_ID: 12, BREADTH16_ID: 16}
+BREADTH20_ID = "dec13.regime_filtered.breadth_pct.4"
+BREADTH = {BREADTH8_ID: 8, BREADTH12_ID: 12, BREADTH16_ID: 16, BREADTH20_ID: 20}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 

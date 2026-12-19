@@ -484,6 +484,12 @@ class RegimeFloor55Test(unittest.TestCase):
     def test_breadth16_accepts_exact_floor(self):
         self._check_breadth_entry((8, 12, 16), 4, 25, "RISK_ON", "ENTER")
 
+    def test_breadth20_rejects_just_below_floor_while_parent_enters(self):
+        self._check_breadth_entry((8, 12, 16, 20), 5, 26, "NEUTRAL", "REJECT")
+
+    def test_breadth20_accepts_exact_floor(self):
+        self._check_breadth_entry((8, 12, 16, 20), 5, 25, "RISK_ON", "ENTER")
+
     def _check_breadth_entry(self, thresholds, surging, eligible, regime, action):
         # Only the first candidate can trade. Other liquid names still count.
         peers = [dict(token_address=f"peer-{i}", liquidity=20_000, price_usd=1,
@@ -520,6 +526,9 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_breadth16_isolated_entry_audit_restart_stop_and_disable(self):
         self._check_breadth_stop(3, 16)
+
+    def test_breadth20_isolated_entry_audit_restart_stop_and_disable(self):
+        self._check_breadth_stop(4, 20)
 
     def _check_breadth_stop(self, index, pct):
         variant = f"dec13.regime_filtered.breadth_pct.{index}"
