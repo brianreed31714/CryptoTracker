@@ -1078,10 +1078,46 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
-    def _check_whale_entry(self, index, weights, parent_score, **signals):
-        variant = f"dec13.whale_luna.weights_pct.{index}"
+    def test_whale_omit_quant_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(1, [0, 45, 35, 20], 53.2, omitted="quant", quant_score_raw=120,
+                                score_delta=0, whale_score_bonus=25, token_social_bonus=3,
+                                ai_confirmation_detail=dict(assessment="POSITIVE", confidence=20))
+
+    def test_whale_omit_quant_removes_full_balanced_signal_and_keeps_safety(self):
+        variant = regime_floor55.WHALE_OMIT_QUANT_ID
         folder = self.root / variant
-        with patch.dict("os.environ", {f"PAPER_WHALE_WEIGHTS{index}_ENABLED": "1"}):
+        flags = {"PAPER_WHALE_WEIGHTS1_ENABLED": "1", "PAPER_WHALE_OMIT_QUANT_ENABLED": "1"}
+        with patch.dict("os.environ", flags):
+            for quant, delta in ((0, -90), (120, 60)):
+                self.cycle(quant_score_raw=quant, score_delta=delta, whale_score_bonus=10,
+                           birdeye_smart_bonus=5, token_social_bonus=5, passed=False)
+            self.cycle(whale_score_bonus=25, token_social_bonus=10, liquidity=19999)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in rows], [37, 37, 65])
+        self.assertTrue(all(r["reason"] == "no_eligible_candidate" for r in rows))
+        first = self.root / regime_floor55.WHALE1_ID
+        other = self.rows(first / lab.DECISION_FILE.name)
+        self.assertNotEqual(other[0]["score"], other[1]["score"])
+        self.assertNotIn("omit_and_renormalize", json.loads((first / lab.STATE_FILE.name).read_bytes()))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_whale_omit_quant_live_exclusion_and_failed_quote(self):
+        variant = regime_floor55.WHALE_OMIT_QUANT_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_OMIT_QUANT_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(whale_score_bonus=25, token_social_bonus=10, passed=False)
+        row, = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def _check_whale_entry(self, index, weights, parent_score, omitted=None, **signals):
+        family = "omit_and_renormalize" if omitted else "weights_pct"
+        variant = f"dec13.whale_luna.{family}.{index}"
+        folder = self.root / variant
+        flag = f"OMIT_{omitted.upper()}" if omitted else f"WEIGHTS{index}"
+        with patch.dict("os.environ", {f"PAPER_WHALE_{flag}_ENABLED": "1"}):
             result = self.cycle(volume_5m=100000, volume_acceleration=1, buy_sell_ratio_5m=1,
                                 research_entry_path="NORMAL", **signals)
             self.assertEqual(result[variant]["status"], "EVALUATED")
@@ -1090,6 +1126,7 @@ class RegimeFloor55Test(unittest.TestCase):
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["whale_luna"]))
             self.assertEqual(state["weights_pct"], weights)
+            self.assertEqual(state.get("omit_and_renormalize"), omitted)
             self.assertEqual(set(state["models"]), {variant})
             self.assertEqual(state["models"][variant]["position"]["size_usdc"], 1.5)
             parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "whale_luna"]
