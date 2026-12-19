@@ -2061,22 +2061,28 @@ def surge_signal_base_row(signal):
 
 def direct_token_market_snapshot(token_address):
     """
-    Used only when a tracked surge is no longer present in the normal scan.
-    This is read-only and never affects entry/exit decisions.
+    Shared by surge monitoring and the paper lab fallback for absent candidates.
+    DEX marks are indicative only. Never invert a quote-side price.
 
     V11.5.3 captures price + market cap from the SAME DEX request so forward
     performance can later be analyzed by both price return and MC trajectory.
     """
-    pairs = ms.get_token_pairs(token_address)
-    pair = ms.choose_best_pair(pairs)
+    try:
+        pair = ms.get_requested_pair(token_address)
+    except Exception:
+        return {"mark_status": "UNAVAILABLE", "reason": "LOOKUP_FAILED",
+                "price_usd": None, "market_cap": None}
 
     if not pair:
         return {
-            "price_usd": 0.0,
-            "market_cap": 0.0,
+            "mark_status": "UNAVAILABLE",
+            "reason": "NO_QUALIFIED_PAIR",
+            "price_usd": None,
+            "market_cap": None,
         }
 
     return {
+        **ms.pair_provenance(pair),
         "price_usd": scanner_safe_number(pair.get("priceUsd")),
         "market_cap": scanner_safe_number(
             pair.get("marketCap") or pair.get("fdv")
@@ -2085,10 +2091,8 @@ def direct_token_market_snapshot(token_address):
 
 
 def direct_token_price(token_address):
-    """Backward-compatible price-only wrapper."""
-    return safe_number(
-        direct_token_market_snapshot(token_address).get("price_usd")
-    )
+    """An unavailable DEX mark has no numeric price."""
+    return direct_token_market_snapshot(token_address)["price_usd"]
 
 
 def register_surge_signals(candidates, settings):
@@ -4536,8 +4540,7 @@ def scan_candidates(settings):
 
     for token_address in addresses:
         try:
-            pairs = ms.get_token_pairs(token_address)
-            pair = ms.choose_best_pair(pairs)
+            pair = ms.get_requested_pair(token_address)
 
             if not pair:
                 continue
@@ -4548,10 +4551,7 @@ def scan_candidates(settings):
                 continue
 
             base = pair.get("baseToken", {})
-            actual_address = base.get(
-                "address",
-                token_address,
-            )
+            actual_address = base["address"]
 
             market_cap = scanner_safe_number(
                 pair.get("marketCap")
@@ -4568,7 +4568,7 @@ def scan_candidates(settings):
                 "symbol": base.get("symbol", "?"),
                 "name": base.get("name", "?"),
                 "token_address": actual_address,
-                "pair_address": pair.get("pairAddress", ""),
+                **ms.pair_provenance(pair),
                 "dex": pair.get("dexId", "?"),
                 "price_usd": scanner_safe_number(
                     pair.get("priceUsd")
@@ -7267,8 +7267,7 @@ def jupiter_liquidation_value_usdc(
 
 def held_token_momentum(token_address):
     try:
-        pairs = ms.get_token_pairs(token_address)
-        pair = ms.choose_best_pair(pairs)
+        pair = ms.get_requested_pair(token_address)
 
         if not pair:
             return None
@@ -7296,6 +7295,7 @@ def held_token_momentum(token_address):
             )
 
         return {
+            **ms.pair_provenance(pair),
             "score": score,
             "score_delta": score - previous_score,
             "price_usd": scanner_safe_number(pair.get("priceUsd")),
@@ -8457,6 +8457,19 @@ def run_cycle(
     # V11.9 paper laboratory: independent virtual portfolios share this
     # enriched candidate stream. The lab receives no signer and cannot swap.
     if bool(settings.get("PAPER_RESEARCH_ENABLED", 1)):
+        try:
+            from research.paper_mark_identity import require_indicative_roster
+            require_indicative_roster(candidates)
+        except Exception:
+            # Do not let a failed mark check fall through to later consumers.
+            for candidate in candidates:
+                if isinstance(candidate, dict):
+                    candidate["paper_actions"] = [{
+                        "model": "research", "action": "PASS",
+                        "reason": "candidate mark unavailable",
+                    }]
+            print("  PAPER RESEARCH WARNING: candidate mark unavailable")
+            return
         for candidate in candidates:
             candidate["research_entry_path"] = surge_entry_path(candidate, settings)
         try:

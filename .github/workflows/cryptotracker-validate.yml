@@ -23,6 +23,8 @@ jobs:
           python-version: "3.12"
       - name: Install Smart Money test dependency
         run: python -m pip install requests python-dotenv
+      - name: Verify paper marks with synthetic Solana pairs
+        run: python -B -m unittest -v test_requested_pair test_paper_mark_identity
       - name: Validate credit-safe Smart Money observer
         run: |
           python -m py_compile SmartMoneyMonitor/solana_public_rpc_v23.py

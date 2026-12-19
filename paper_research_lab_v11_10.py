@@ -602,15 +602,22 @@ def _candidate_row(candidate, regime, scores, data_quality=None):
 
 
 def _current_price(position, candidates_by_token, price_lookup):
+    from research.paper_mark_identity import indicative_price, _solana_key
+
     token = position.get("token_address")
-    candidate = candidates_by_token.get(token)
-    if candidate:
-        return _num(candidate.get("price_usd")), candidate
+    if not _solana_key(token):
+        return None, None
+    if token in candidates_by_token:
+        row = candidates_by_token[token]
+        if type(row) is not dict or row.get("token_address") != token:
+            return None, None
+        price = indicative_price(row, token)
+        return price, row if price is not None else None
     try:
-        snap = price_lookup(token) if price_lookup else {}
-        return _num((snap or {}).get("price_usd")), None
+        mark = price_lookup(token) if price_lookup else None
     except Exception:
-        return 0.0, None
+        return None, None
+    return indicative_price(mark, token), None
 
 
 def _close_position(
@@ -803,7 +810,7 @@ def _manage_staged_position(
         return
 
     price, candidate = _current_price(position, candidates_by_token, price_lookup)
-    if price <= 0:
+    if price is None:
         return
 
     entry_price = _num(position.get("entry_price"))
@@ -932,7 +939,7 @@ def _manage_position(
     if not position:
         return
     price, candidate = _current_price(position, candidates_by_token, price_lookup)
-    if price <= 0:
+    if price is None:
         _append_csv(DECISION_FILE, {
             "timestamp": now.isoformat(), "date": now.date().isoformat(), "model": name,
             "action": "HOLD_NO_PRICE", "symbol": position.get("symbol", ""),
@@ -1032,7 +1039,7 @@ def _manage_shadow_positions(name, model, spec, candidates_by_token, price_looku
     kept = []
     for position in positions:
         price, candidate = _current_price(position, candidates_by_token, price_lookup)
-        if price <= 0:
+        if price is None:
             kept.append(position)
             continue
         reason, raw_return = _shadow_exit_reason(position, candidate, spec, price, now)

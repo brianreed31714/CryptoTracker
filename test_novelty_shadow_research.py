@@ -19,7 +19,9 @@ from research.paper_shadow_experiments import (
 
 def sample(**changes):
     item = {
-        "token_address": "TEST_MINT_1",
+        "token_address": "1"*31+"2", "base_mint": "1"*31+"2",
+        "quote_mint": "1"*31+"3", "pair_address": "1"*31+"4",
+        "chain": "solana", "price_unit": "USD_PER_BASE_TOKEN", "mark_status": "INDICATIVE",
         "name": "FuckRocket",
         "symbol": "FRKT",
         "momentum_state": "SURGING",
@@ -36,6 +38,7 @@ def sample(**changes):
         "score_delta": 65,
     }
     item.update(changes)
+    item["source_price_usd"] = item["price_usd"]
     return item
 
 
