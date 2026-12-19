@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 import paper_research_lab_v11_10 as lab
+from research import regime_floor55
 
 class SignalActionsTest(unittest.TestCase):
     def run_cycle(self, rows=(), position=None, safe=False):
@@ -117,8 +118,8 @@ class RegimeFloor55Test(unittest.TestCase):
 
         opt_in = {"PAPER_REGIME_FLOOR55_ENABLED": "1"} if enabled else {}
         with patch.dict("os.environ", opt_in):
-            return lab.run_paper_research([candidate], {"LIVE_TRADING": live},
-                                          integrity_lookup=quote, exit_value_lookup=sell)
+            return regime_floor55.run_with_floor55(
+                [candidate], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell)
 
     def rows(self, path):
         with path.open(encoding="utf-8", newline="") as stream:
@@ -172,11 +173,51 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_expired_quote_cannot_open(self):
         # The variant runs after the main books have finished writing.
-        with patch.object(lab, "monotonic", side_effect=lambda: 0 if not lab.STATE_FILE.exists() else 31):
+        with patch.object(regime_floor55, "monotonic", side_effect=lambda: 0 if not lab.STATE_FILE.exists() else 31):
             result = self.cycle()
         self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
         self.assertEqual(self.rows(self.book / lab.DECISION_FILE.name)[0]["action"], "REJECT")
         self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
+
+    def test_occupied_parent_shared_quotes_and_rollback(self):
+        def candidate(token, price=1):
+            return dict(token_address=token, symbol=token, price_usd=price,
+                        momentum_state="SURGING" if price == 1 else "COOLING",
+                        liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
+                        volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
+                        price_5m=6, price_1h=12, quant_score_raw=110)
+
+        def cycle(*items, enabled=True, quote_ok=True, proceeds=1.32):
+            def quote(c, size):
+                rt = 98.8 if c["token_address"] == "A" else 99.6
+                return dict(passed=quote_ok, worst_roundtrip_pct=rt if quote_ok else 0,
+                            samples=[dict(return_pct=rt, token_raw=100)])
+            with patch.dict("os.environ", {"PAPER_REGIME_FLOOR55_ENABLED": str(int(enabled)),
+                                           "PAPER_SHADOW_EXPERIMENTS_ENABLED": "1"}):
+                result = regime_floor55.run_with_floor55(
+                    list(items), {"LIVE_TRADING": False}, integrity_lookup=quote,
+                    exit_value_lookup=lambda p: proceeds)
+            self.assertEqual(result["models"]["regime_filtered"]["position"]["token_address"], "A")
+            for item in items:
+                self.assertNotIn(self.variant, item["paper_model_scores"])
+            return result
+
+        cycle(candidate("A"), enabled=False)
+        cycle(candidate("B"), candidate("A"), quote_ok=False)
+        trades = self.book / lab.TRADE_FILE.name
+        self.assertFalse(trades.exists())
+        result = cycle(candidate("B"), candidate("A"))
+        self.assertEqual(result["models"]["low_friction"]["position"]["token_address"], "B")
+        self.assertEqual(self.rows(trades)[0]["token_address"], "B")
+        cycle(candidate("A"))
+        decisions = self.book / lab.DECISION_FILE.name
+        self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_PRICE")
+        cycle(candidate("B", .9), candidate("A", .99), proceeds=None)
+        self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_EXIT_QUOTE")
+        self.assertEqual(len(self.rows(trades)), 1)
+        snapshot = {p.name: p.read_bytes() for p in self.book.iterdir()}
+        cycle(candidate("A"), enabled=False)
+        self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.book.iterdir()})
 
 
 if __name__=='__main__':

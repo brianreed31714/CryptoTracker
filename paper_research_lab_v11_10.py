@@ -17,8 +17,7 @@ import math
 import os
 import re
 from difflib import SequenceMatcher
-from dataclasses import dataclass, asdict, replace
-from time import monotonic
+from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -35,7 +34,6 @@ SHADOW_TRADE_FILE = DATA_DIR / "shadow_trades.csv"
 EQUITY_FILE = DATA_DIR / "model_equity.csv"
 SUMMARY_DIR = DATA_DIR / "daily"
 _CYCLE_ROWS = ContextVar("paper_cycle_rows", default=None)
-FLOOR55_ID = "dec13.regime_filtered.score_floor.1"
 
 
 def _num(value, default=0.0):
@@ -56,9 +54,6 @@ def _bool_env(name, default=True):
 
 def _append_csv(path, row):
     """Append while safely evolving CSV schemas without losing old rows."""
-    if row.get("model") == FLOOR55_ID:
-        # Keep the separate book out of main-book reports and alert capture.
-        path = DATA_DIR / FLOOR55_ID / path.name
     captured = _CYCLE_ROWS.get()
     if captured is not None and path in (TRADE_FILE, DECISION_FILE):
         captured.append((path, dict(row)))
@@ -138,12 +133,11 @@ def _load_state(starting_equity):
     }
 
 
-def _save_state(state, path=None):
-    path = path or STATE_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
+def _save_state(state):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temp = STATE_FILE.with_suffix(".tmp")
     temp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
-    temp.replace(path)
+    temp.replace(STATE_FILE)
 
 
 @dataclass(frozen=True)
@@ -933,14 +927,11 @@ def _manage_position(
     price_lookup,
     exit_value_lookup,
     now,
-    observations=None,
 ):
     position = model.get("position")
     if not position:
         return
     price, candidate = _current_price(position, candidates_by_token, price_lookup)
-    if observations is not None and price > 0:
-        observations["price", position.get("token_address")] = (monotonic(), price)
     if price <= 0:
         _append_csv(DECISION_FILE, {
             "timestamp": now.isoformat(), "date": now.date().isoformat(), "model": name,
@@ -987,9 +978,6 @@ def _manage_position(
                 exit_value = exit_value_lookup(position)
                 if exit_value is not None and _num(exit_value) > 0:
                     quote_status = "EXECUTABLE_JUPITER"
-                    if observations is not None:
-                        key = ("exit", position.get("token_address"), position["entry_token_raw"])
-                        observations[key] = (monotonic(), exit_value)
                 else:
                     exit_value = None
                     quote_status = "EXIT_QUOTE_EMPTY"
@@ -1314,11 +1302,6 @@ def _run_paper_research(
     quality_flags = str(data_quality.get("flags") or "")
     starting_equity = _num(os.getenv("PAPER_STARTING_EQUITY_USDC", "15"), 15)
     state = _load_state(starting_equity)
-    # Explicit paper-only opt-in. Never extend MODEL_SPECS or its quote budget.
-    observations = {} if (
-        settings.get("LIVE_TRADING") is False
-        and os.getenv("PAPER_REGIME_FLOOR55_ENABLED") == "1"
-    ) else None
 
     for name in MODEL_SPECS:
         state.setdefault("models", {}).setdefault(name, {
@@ -1363,7 +1346,6 @@ def _run_paper_research(
                 price_lookup,
                 exit_value_lookup,
                 now,
-                observations=observations if name == "regime_filtered" else None,
             )
         _manage_shadow_positions(
             name,
@@ -1477,79 +1459,10 @@ def _run_paper_research(
             now,
         )
 
-    sizes = (normal_size, early_size, probe_size)
-    _enter_and_mark(state, MODEL_SPECS, ranked_by_model, regime, now, sizes,
-                    integrity_lookup, helius_status, quality_flags, observations)
-    _save_state(state)
-    result = {"regime": regime, "models": state["models"]}
-    if strategy16_result is not None:
-        result["strategy16"] = strategy16_result
-    if observations is not None:
-        try:
-            result[FLOOR55_ID] = _run_floor55(
-                ranked_by_model["regime_filtered"], candidates_by_token, regime,
-                now, sizes, starting_equity, observations, helius_status, quality_flags,
-            )
-        except Exception as exc:
-            # Optional book failures must never suppress original fills or alerts.
-            result[FLOOR55_ID] = {"status": "FAILED", "error": type(exc).__name__}
-            print(f"  PAPER {FLOOR55_ID} FAILED: {type(exc).__name__}")
-    return result
-
-
-def _run_floor55(ranked, candidates_by_token, regime, now, sizes, starting_equity,
-                 observations, helius_status, quality_flags):
-    """Frozen 55 is control-equivalent. Share inputs, never positions or fills."""
-    spec = replace(MODEL_SPECS["regime_filtered"], threshold=55)
-    path = DATA_DIR / FLOOR55_ID / "state.json"
-    if path.exists():
-        state = json.loads(path.read_text(encoding="utf-8"))
-        if set(state["models"]) != {FLOOR55_ID} or state["spec"] != asdict(spec):
-            raise ValueError("Unexpected floor55 book or configuration")
-    else:
-        if path.parent.exists() and any(path.parent.glob("*.csv")):
-            raise ValueError("Missing state for existing floor55 ledger")
-        state = {"created_at": now.isoformat(), "spec": asdict(spec), "models": {
-            FLOOR55_ID: dict(starting_equity=starting_equity, realized_pnl=0.0,
-                             peak_equity=starting_equity, max_drawdown_pct=0.0,
-                             completed=0, wins=0, losses=0, position=None),
-        }}
-
-    def recent(key):
-        item = observations.get(key)
-        return item[1] if item and monotonic() - item[0] <= 30 else None
-
-    def entry_quote(candidate, size):
-        quote = recent(("entry", candidate.get("token_address"), size))
-        if (not quote or quote.get("passed") is not True
-                or not math.isfinite(_num(quote.get("worst_roundtrip_pct")))
-                or not quote.get("samples")
-                or not all(_num(s.get("token_raw")) > 0 for s in quote["samples"])):
-            return {"error": "no_current_passing_quote"}
-        return quote
-
-    model = state["models"][FLOOR55_ID]
-    _manage_position(
-        FLOOR55_ID, model, spec, candidates_by_token,
-        lambda token: {"price_usd": recent(("price", token))},
-        lambda pos: recent(("exit", pos["token_address"], pos["entry_token_raw"])),
-        now,
-    )
-    scores = [(c, {FLOOR55_ID: s["regime_filtered"]}) for c, s in ranked]
-    _enter_and_mark(state, {FLOOR55_ID: spec}, {FLOOR55_ID: scores}, regime, now,
-                    sizes, entry_quote, helius_status, quality_flags)
-    state["lab_sha256"] = _STRATEGY16_LAB_SOURCE_SHA256
-    _save_state(state, path)
-    return {"status": "EVALUATED", "cycle": state["last_cycle_at"]}
-
-
-def _enter_and_mark(state, specs, ranked_by_model, regime, now, sizes,
-                    integrity_lookup, helius_status, quality_flags, observations=None):
-    normal_size, early_size, probe_size = sizes
     # Nominate first, quote second. This removes sequential model-order bias.
     nominations = {}
     model_nomination = {}
-    for name, spec in specs.items():
+    for name, spec in MODEL_SPECS.items():
         model = state["models"][name]
         if model.get("position"):
             continue
@@ -1593,13 +1506,10 @@ def _enter_and_mark(state, specs, ranked_by_model, regime, now, sizes,
             quote_cache[key] = (
                 integrity_lookup(item["candidate"], item["size"]) or {}
             )
-            if observations is not None:
-                token = item["candidate"].get("token_address")
-                observations["entry", token, item["size"]] = (monotonic(), quote_cache[key])
         except Exception as exc:
             quote_cache[key] = {"error": str(exc)}
 
-    for name, spec in specs.items():
+    for name, spec in MODEL_SPECS.items():
         model = state["models"][name]
         if model.get("position"):
             continue
@@ -1748,6 +1658,11 @@ def _enter_and_mark(state, specs, ranked_by_model, regime, now, sizes,
 
     state["last_cycle_at"] = now.isoformat()
     state["last_regime"] = regime
+    _save_state(state)
+    result = {"regime": regime, "models": state["models"]}
+    if strategy16_result is not None:
+        result["strategy16"] = strategy16_result
+    return result
 
 
 def _observe_strategy16(observer, scored, regime, quality_flags, settings=None):
