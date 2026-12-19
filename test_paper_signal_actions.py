@@ -1162,6 +1162,34 @@ class RegimeFloor55Test(unittest.TestCase):
     def test_whale_omit_ai_live_exclusion_liquidity_and_failed_quote(self):
         self._check_whale_rejections(regime_floor55.WHALE_OMIT_AI_ID, "PAPER_WHALE_OMIT_AI_ENABLED")
 
+    def test_whale_omit_social_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(4, [6000 / 92, 1800 / 92, 1400 / 92, 0], 53.36, omitted="social",
+                                quant_score_raw=120, score_delta=0, whale_score_bonus=13,
+                                ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100))
+
+    def test_whale_omit_social_renormalizes_differently_from_weights4(self):
+        variant = regime_floor55.WHALE_OMIT_SOCIAL_ID
+        folder = self.root / variant
+        flags = {"PAPER_WHALE_OMIT_SOCIAL_ENABLED": "1", "PAPER_WHALE_OMIT_QUANT_ENABLED": "1",
+                 "PAPER_WHALE_WEIGHTS4_ENABLED": "1"}
+        with patch.dict("os.environ", flags):
+            for social in (0, 5, 10):
+                self.cycle(quant_score_raw=120, score_delta=0, volume_acceleration=1,
+                           buy_sell_ratio_5m=1, volume_5m=100000, token_social_bonus=social,
+                           ai_confirmation_detail=dict(assessment="POSITIVE", confidence=50),
+                           whale_score_bonus=10, passed=False)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in rows], [round(44.2 / .92, 6)] * 3)
+        self.assertTrue(all(r["reason"] == "no_eligible_candidate" for r in rows))
+        fourth = self.rows(self.root / regime_floor55.WHALE4_ID / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in fourth], [47.5] * 3)
+        other = self.rows(self.root / regime_floor55.WHALE_OMIT_QUANT_ID / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in other], [35.5, 45.5, 55.5])
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_whale_omit_social_live_exclusion_liquidity_and_failed_quote(self):
+        self._check_whale_rejections(regime_floor55.WHALE_OMIT_SOCIAL_ID, "PAPER_WHALE_OMIT_SOCIAL_ENABLED")
+
     def _check_whale_rejections(self, variant, flag):
         folder = self.root / variant
         with patch.dict("os.environ", {flag: "1"}):
