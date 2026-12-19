@@ -51,13 +51,13 @@ def _book(directory):
         return state
 
     def settle(name, model, position, price, reason, now, *, exit_value_usdc, exit_quote_status):
-        if exit_value_usdc is not None and math.isfinite(float(exit_value_usdc)):
-            return close(name, model, position, price, reason, now, exit_value_usdc, exit_quote_status)
-        # No paper sale using an unrelated quote or a fallback mark.
-        book._append_csv(book.DECISION_FILE, dict(
-            timestamp=now.isoformat(), date=now.date().isoformat(), model=ID,
-            action="HOLD_NO_EXIT_QUOTE", token_address=position["token_address"],
-            symbol=position.get("symbol", ""), reason=reason))
+        # The parent applies its estimated round-trip cost when proceeds are absent.
+        # Keep the mark explicitly labeled and leave executable proceeds blank.
+        if exit_value_usdc is None or not math.isfinite(float(exit_value_usdc)):
+            if not math.isfinite(price) or price <= 0:
+                raise ValueError("No valid exit mark")
+            return close(name, model, position, price, reason, now, None, "MARK_FALLBACK")
+        return close(name, model, position, price, reason, now, exit_value_usdc, exit_quote_status)
 
     book._load_state = load_book
     book._save_state = lambda state: save({**state, **identity})

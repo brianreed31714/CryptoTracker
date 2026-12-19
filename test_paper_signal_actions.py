@@ -1,5 +1,6 @@
 import csv
 import json
+from datetime import datetime, timedelta
 import unittest
 import tempfile
 from pathlib import Path
@@ -213,11 +214,38 @@ class RegimeFloor55Test(unittest.TestCase):
         decisions = self.book / lab.DECISION_FILE.name
         self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_PRICE")
         cycle(candidate("B", .9), candidate("A", .99), proceeds=None)
-        self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_EXIT_QUOTE")
-        self.assertEqual(len(self.rows(trades)), 1)
+        sale = self.rows(trades)[-1]
+        self.assertEqual((sale["action"], sale["reason"], sale["exit_quote_status"]),
+                         ("SELL", "STOP", "MARK_FALLBACK"))
+        self.assertEqual(sale["exit_value_usdc"], "")
         snapshot = {p.name: p.read_bytes() for p in self.book.iterdir()}
         cycle(candidate("A"), enabled=False)
         self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.book.iterdir()})
+
+    def test_variant_only_stop_and_max_hold_use_parent_mark_costs(self):
+        for reason, price, age, net in (("STOP", .9, 1, -10.4), ("MAX_HOLD", 1.01, 46, .6)):
+            with self.subTest(reason=reason):
+                self.cycle()
+                # Only the controls exit while the separate paper book is disabled.
+                controls = self.cycle(price=.9, enabled=False, passed=False)
+                self.assertFalse(any(m["position"] for m in controls["models"].values()))
+                self.calls.clear()
+                book = regime_floor55._book(self.book)
+                future = datetime.now() + timedelta(minutes=age)
+                with patch.object(book, "datetime", wraps=datetime) as clock:
+                    clock.now.return_value = future
+                    result = self.cycle(price=price, passed=False)
+                self.assertEqual(result[self.variant]["status"], "EVALUATED")
+                self.assertFalse(any(call[0] == "exit" for call in self.calls))
+                self.assertIsNone(json.loads(book.STATE_FILE.read_text())["models"][self.variant]["position"])
+                sale = self.rows(book.TRADE_FILE)[-1]
+                self.assertEqual((sale["model"], sale["action"], sale["reason"]),
+                                 (self.variant, "SELL", reason))
+                self.assertEqual(sale["exit_quote_status"], "MARK_FALLBACK")
+                self.assertEqual(sale["exit_value_usdc"], "")
+                self.assertAlmostEqual(float(sale["estimated_cost_pct"]), .4)
+                self.assertAlmostEqual(float(sale["net_return_pct"]), net)
+                self.assertAlmostEqual(float(sale["realized_pnl_usd"]), 1.5 * net / 100)
 
 
 if __name__=='__main__':
