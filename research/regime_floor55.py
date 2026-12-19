@@ -38,6 +38,7 @@ EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74, EARLY62_ID: 62}
 EARLY_RISK_ON_ID = "dec13.early_breakout.risk_on_only.1"
 EARLY_STOP4_ID = "dec13.early_breakout.stop_loss_pct.1"
 EARLY_STOP5_ID = "dec13.early_breakout.stop_loss_pct.2"
+EARLY_STOP6_ID = "dec13.early_breakout.stop_loss_pct.3"
 EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
 EARLY_CONFIRM_ID = "dec13.early_breakout.confirmations.1"
 CONSENSUS2_ID = "dec13.consensus.2.gate0"
@@ -229,7 +230,7 @@ def _whale_score(candidate, weights):
                 + social * clip(f["token_social"] / 10), 0, 100)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 6)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 7)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -260,6 +261,9 @@ def _book(directory):
     elif variant == EARLY_STOP5_ID:
         model = replace(main.MODEL_SPECS["early_breakout"], stop_pct=-5)
         suffix = "earlyStop5"
+    elif variant == EARLY_STOP6_ID:
+        model = replace(main.MODEL_SPECS["early_breakout"], stop_pct=-6)
+        suffix = "earlyStop6"
     elif variant in CONSENSUS:
         quorum, risk_on = CONSENSUS[variant]
         model = replace(main.MODEL_SPECS["strict_baseline"], threshold=quorum,
@@ -452,6 +456,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(CONSENSUS3_RISK_ID)
     if os.getenv("PAPER_EARLY_STOP5_ENABLED") == "1":
         variants.append(EARLY_STOP5_ID)
+    if os.getenv("PAPER_EARLY_STOP6_ENABLED") == "1":
+        variants.append(EARLY_STOP6_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
