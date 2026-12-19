@@ -1,4 +1,4 @@
-"""Isolated Regime Filtered paper books sharing one control cycle."""
+"""Isolated paper books sharing one control cycle."""
 from dataclasses import asdict, replace
 from functools import lru_cache
 from hashlib import sha256
@@ -30,6 +30,8 @@ SAMPLES2_ID = "dec13.regime_filtered.consecutive_samples.1"
 SAMPLES3_ID = "dec13.regime_filtered.consecutive_samples.2"
 SAMPLES = {SAMPLES2_ID: 2, SAMPLES3_ID: 3}
 RISING_ID = "dec13.regime_filtered.strictly_rising.1"
+EARLY68_ID = "dec13.early_breakout.score_floor.2"
+EARLY_FLOORS = {EARLY68_ID: 68}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -91,7 +93,7 @@ def _rising_sample(book, candidates, quality, sequence):
                 breadth_rising=rising)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + 1)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + 1)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -109,6 +111,9 @@ def _book(directory):
     elif variant == RISING_ID:
         model = parent
         suffix = "rising"
+    elif variant in EARLY_FLOORS:
+        model = replace(main.MODEL_SPECS["early_breakout"], threshold=EARLY_FLOORS[variant])
+        suffix = f"early{EARLY_FLOORS[variant]}"
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -225,6 +230,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
                     if os.getenv(f"PAPER_REGIME_SAMPLES{count}_ENABLED") == "1")
     if os.getenv("PAPER_REGIME_RISING_ENABLED") == "1":
         variants.append(RISING_ID)
+    variants.extend(variant for variant, floor in EARLY_FLOORS.items()
+                    if os.getenv(f"PAPER_EARLY_FLOOR{floor}_ENABLED") == "1")
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
