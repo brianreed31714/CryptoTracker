@@ -38,6 +38,7 @@ EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74, EARLY62_ID: 62}
 EARLY_RISK_ON_ID = "dec13.early_breakout.risk_on_only.1"
 EARLY_STOP4_ID = "dec13.early_breakout.stop_loss_pct.1"
 EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
+EARLY_CONFIRM_ID = "dec13.early_breakout.confirmations.1"
 WHALE1_ID = "dec13.whale_luna.weights_pct.1"
 WHALE2_ID = "dec13.whale_luna.weights_pct.2"
 WHALE3_ID = "dec13.whale_luna.weights_pct.3"
@@ -130,6 +131,35 @@ def _rising_sample(book, candidates, quality, sequence):
                 breadth_rising=rising)
 
 
+def _early_confirmations(book, candidates, quality, sequence):
+    # Use pre-allocation entry signals. Quote retries must never count as scans.
+    previous, prior = getattr(book, "_published_early", (None, set()))
+    valid = type(sequence) is int and sequence > 0
+    adjacent = valid and previous is not None and sequence == previous + 1
+    usable = valid and (previous is None or sequence > previous) and not (quality or {}).get("flags")
+    qualified, seen = set(), set()
+    if usable:
+        spec = main.MODEL_SPECS["early_breakout"]
+        regime = main._regime(candidates)
+        for candidate in candidates:
+            mint = candidate.get("token_address")
+            if not isinstance(mint, str) or not mint.strip():
+                continue
+            if mint in seen:
+                qualified.discard(mint)
+                continue
+            seen.add(mint)
+            score = main._model_score(candidate, spec, regime)
+            safe, _ = main._model_safety_pass("early_breakout", candidate, spec, regime, score)
+            if safe and math.isfinite(score):
+                qualified.add(mint)
+    confirmed = qualified & prior if adjacent else set()
+    audit = dict(scan_sequence=sequence if valid else None, previous_sequence=previous,
+                 consecutive_scan=adjacent, usable_scan=bool(usable),
+                 qualifying_mints=len(qualified), confirmed_mints=len(confirmed))
+    return audit, qualified, confirmed
+
+
 def _whale_score(candidate, weights):
     # Whale Luna weights the penalized balanced signal, not raw quant.
     # The public balanced score clips negatives too early for this blend.
@@ -157,7 +187,7 @@ def _whale_score(candidate, weights):
                 + social * clip(f["token_social"] / 10), 0, 100)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + 4)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + 5)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -185,6 +215,9 @@ def _book(directory):
         # The frozen 4% loss magnitude matches the parent's signed stop.
         model = replace(main.MODEL_SPECS["early_breakout"], stop_pct=-4)
         suffix = "earlyStop4"
+    elif variant == EARLY_CONFIRM_ID:
+        model = main.MODEL_SPECS["early_breakout"]
+        suffix = "earlyConfirm2"
     elif variant == EARLY_HOLD30_ID:
         model = replace(main.MODEL_SPECS["early_breakout"], max_hold_minutes=30)
         suffix = "earlyHold30"
@@ -220,6 +253,17 @@ def _book(directory):
         if variant in WHALE_OMISSIONS:
             identity["omit_and_renormalize"] = WHALE_OMISSIONS[variant]
         book._model_score = lambda candidate, spec, regime: _whale_score(candidate, weights)
+    if variant == EARLY_CONFIRM_ID:
+        identity["confirmations"] = 2
+        parent_gate = book._model_safety_pass
+
+        def confirmation_gate(name, candidate, spec, regime, score):
+            safe, reasons = parent_gate(name, candidate, spec, regime, score)
+            if safe and candidate.get("token_address") not in book._confirmed:
+                return False, ["consecutive_confirmations"]
+            return safe, reasons
+
+        book._model_safety_pass = confirmation_gate
     if variant in LIQUIDITY:
         minimum = LIQUIDITY[variant]
         identity["liquidity_usd"] = minimum
@@ -338,6 +382,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(WHALE_OMIT_AI_ID)
     if os.getenv("PAPER_WHALE_OMIT_SOCIAL_ENABLED") == "1":
         variants.append(WHALE_OMIT_SOCIAL_ID)
+    if os.getenv("PAPER_EARLY_CONFIRM2_ENABLED") == "1":
+        variants.append(EARLY_CONFIRM_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
@@ -376,6 +422,7 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
     missing = set()
     staged = None
     failure = None
+    confirmations = None
 
     def receive(requested):
         nonlocal failure
@@ -402,13 +449,17 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         return quote
 
     def evaluate():
-        nonlocal staged
+        nonlocal staged, confirmations
         missing.clear()
         book = _book(main.DATA_DIR / variant)
         if variant in SAMPLES:
             book._sample_audit = _sample(book, candidates, data_quality, scan_sequence)
         elif variant == RISING_ID:
             book._sample_audit = _rising_sample(book, candidates, data_quality, scan_sequence)
+        elif variant == EARLY_CONFIRM_ID:
+            if confirmations is None:
+                confirmations = _early_confirmations(book, candidates, data_quality, scan_sequence)
+            audit, qualified, book._confirmed = confirmations
         # Only the private module buffers writes. Each retry starts from
         # committed state, replacing the entire provisional decision.
         rows, states = [], []
@@ -435,6 +486,15 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
             equity, = (row for path, row in rows if path == book.EQUITY_FILE)
             equity.update(book._sample_audit)
             state["sample"] = book._sample_audit
+        if variant == EARLY_CONFIRM_ID:
+            state["confirmation_scan"] = audit
+            for path, row in rows:
+                if path == book.EQUITY_FILE:
+                    row.update(audit)
+                elif path == book.OBS_FILE:
+                    mint = row["token_address"]
+                    row.update(scan_sequence=audit["scan_sequence"],
+                               confirmations=int(mint in qualified) + int(mint in book._confirmed))
         staged = book, rows, state
 
     def publish(result):
@@ -452,6 +512,9 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
                 book._published_sample = sample["scan_sequence"], sample["risk_on_run"]
             elif variant == RISING_ID:
                 book._published_breadth = state["sample"]
+            elif variant == EARLY_CONFIRM_ID:
+                audit, qualified, _ = confirmations
+                book._published_early = audit["scan_sequence"], qualified
             result[variant] = {"status": "EVALUATED"}
         except Exception as exc:
             result[variant] = {"status": "FAILED", "error": type(exc).__name__}
