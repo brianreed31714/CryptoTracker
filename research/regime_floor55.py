@@ -42,11 +42,24 @@ WHALE1_ID = "dec13.whale_luna.weights_pct.1"
 WHALE2_ID = "dec13.whale_luna.weights_pct.2"
 WHALE3_ID = "dec13.whale_luna.weights_pct.3"
 WHALE4_ID = "dec13.whale_luna.weights_pct.4"
+WHALE_OMIT_QUANT_ID = "dec13.whale_luna.omit_and_renormalize.1"
+WHALE_OMISSIONS = {WHALE_OMIT_QUANT_ID: "quant"}
+
+
+def _without_whale_component(omitted):
+    # Keep the other components in the frozen parent's proportions.
+    parent = {"quant": 60, "whale": 18, "ai": 14, "social": 8}
+    remaining = 100 - parent[omitted]
+    return tuple(0 if key == omitted else value * 100 / remaining
+                 for key, value in parent.items())
+
+
 WHALE_WEIGHTS = {
     WHALE1_ID: (50, 35, 10, 5),
     WHALE2_ID: (50, 15, 30, 5),
     WHALE3_ID: (70, 22, 0, 8),
     WHALE4_ID: (60, 25, 15, 0),
+    **{key: _without_whale_component(value) for key, value in WHALE_OMISSIONS.items()},
 }
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -169,7 +182,8 @@ def _book(directory):
         suffix = "earlyHold30"
     elif variant in WHALE_WEIGHTS:
         model = main.MODEL_SPECS["whale_luna"]
-        suffix = "whaleWeights" + variant.rsplit(".", 1)[-1]
+        suffix = ("whaleOmit" + WHALE_OMISSIONS[variant].title() if variant in WHALE_OMISSIONS
+                  else "whaleWeights" + variant.rsplit(".", 1)[-1])
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -195,6 +209,8 @@ def _book(directory):
     if variant in WHALE_WEIGHTS:
         weights = WHALE_WEIGHTS[variant]
         identity["weights_pct"] = list(weights)
+        if variant in WHALE_OMISSIONS:
+            identity["omit_and_renormalize"] = WHALE_OMISSIONS[variant]
         book._model_score = lambda candidate, spec, regime: _whale_score(candidate, weights)
     if variant in LIQUIDITY:
         minimum = LIQUIDITY[variant]
@@ -306,6 +322,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(WHALE3_ID)
     if os.getenv("PAPER_WHALE_WEIGHTS4_ENABLED") == "1":
         variants.append(WHALE4_ID)
+    if os.getenv("PAPER_WHALE_OMIT_QUANT_ENABLED") == "1":
+        variants.append(WHALE_OMIT_QUANT_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
