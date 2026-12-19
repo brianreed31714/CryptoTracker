@@ -23,6 +23,10 @@ jobs:
           python-version: "3.12"
       - name: Install Smart Money test dependency
         run: python -m pip install requests python-dotenv
+      - name: Offline normal alert adapter (loopback only)
+        run: |
+          python -m pip install --only-binary=:all: pycurl==7.45.7
+          python -m unittest test_cryp11_alert_model test_cryp11_integration test_cryp11_cutover test_cryp11_normal test_cryp11_transport
       - name: Validate credit-safe Smart Money observer
         run: |
           python -m py_compile SmartMoneyMonitor/solana_public_rpc_v23.py

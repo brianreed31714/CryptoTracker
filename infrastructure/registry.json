@@ -339,6 +339,29 @@
       }
     },
     {
+      "id": "alert_transport_candidate",
+      "role": "offline_validation",
+      "entrypoint": "test_cryp11_transport.py",
+      "managed_by": null,
+      "depends_on": [],
+      "deployment_component": null,
+      "script_pattern": null,
+      "source_files": [
+        "cryp11_alert_model.py",
+        "cryp11_integration.py",
+        "cryp11_normal.py",
+        "cryp11_transport.py",
+        "test_cryp11_alert_model.py",
+        "test_cryp11_cutover.py",
+        "test_cryp11_integration.py",
+        "test_cryp11_normal.py",
+        "test_cryp11_transport.py"
+      ],
+      "health": {
+        "type": "not_applicable"
+      }
+    },
+    {
       "id": "host_audit",
       "role": "read_only_audit",
       "entrypoint": "infrastructure/audit_both_projects.ps1",
