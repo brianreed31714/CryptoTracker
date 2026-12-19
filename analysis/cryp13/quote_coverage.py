@@ -194,6 +194,12 @@ def annotate_receipt_rosters(report):
     if traced:
         require(type(timing["lab_to_check_ns"]) is int)
         require(timing["lab_to_check_ns"] == checked - lab_start)
+    # Discovery is fixed before the callback. Use its origin, not the
+    # final roster_fresh flag which can expire after a timely receipt.
+    window = scan.get("request_window")
+    gecko = scan.get("selected_diagnostic",{}).get("external",{}).get("gecko")
+    current = (type(window) is dict and window.get("discovery_this_scan") is True
+               and gecko in ("refreshed","disabled"))
     previous = lab_start
     for item in report["timings"]:
         if "at_receipt" not in item:
@@ -207,6 +213,8 @@ def annotate_receipt_rosters(report):
         elapsed = at - start
         status = ("incomplete" if not scan["complete"] else
                   "unverified" if not traced else
+                  "cached_discovery" if gecko=="cached" else
+                  "unverified" if not current else
                   "stale" if elapsed > ttl else "within_bound")
         # The raw callback match does not guarantee a complete, timely roster.
         matched = status == "within_bound" and point["status"] == "matched"

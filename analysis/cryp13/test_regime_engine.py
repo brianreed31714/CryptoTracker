@@ -221,6 +221,33 @@ class Engine(unittest.TestCase):
                 self.assertFalse(current["history"])
                 self.assertEqual(set(current["gates"].values()), {"unavailable"})
 
+    def test_breadth_rejects_discovery_rewritten_after_selection(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        first = self.breadth_step(10,2,25)
+
+        def rewrite(sample):
+            trace = sample["scan"]
+            selected = trace["selected"]
+            if field == "cache":
+                trace["external"].update(gecko="cached",age=1)
+            elif field == "feed":
+                trace["dex_feeds"][1][1] = None
+            else:
+                trace["external"]["whale"] = "missing"
+            trace["selection"] = selection_record(trace, selected, selected, 100,
+                                                   "a"*64, [(1,1,1)]*len(selected))
+            # Restore plausible values without changing the original proof.
+            trace["external"].update(gecko="refreshed",whale="empty")
+            trace["external"].pop("age",None)
+            trace["dex_feeds"][1][1] = 0
+
+        for field in ("cache","feed","whale"):
+            with self.subTest(field=field):
+                result = self.breadth_step(11,3,25,first,adjust=rewrite)
+                self.assertFalse(result["complete"])
+                self.assertFalse(result["history"])
+                self.assertEqual(set(result["gates"].values()), {"unavailable"})
+
     def test_breadth_clock_and_persisted_history(self):
         step = self.breadth_step
         ttl = 30_000_000_000

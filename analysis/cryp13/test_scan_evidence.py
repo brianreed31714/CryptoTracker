@@ -210,11 +210,11 @@ class Scans(unittest.TestCase):
         trace,rows = self.scan(["accepted","excluded"])
         from analysis.cryp13.coverage_binding import selection_record
         trace["discovery"] = discovery_roster(trace["selected"], ())
-        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
-                                              100,"b"*64,[(1,1,1)]*trace["active"])
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         trace["external"] = dict(whale="empty",gecko="refreshed",cache="d"*64,policy=external_policy({}))
         trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
+        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                              100,"b"*64,[(1,1,1)]*trace["active"])
         accepted,excluded = trace["outcomes"]
         accepted["expected_filter"] = True
         excluded["expected_filter"] = False
@@ -243,7 +243,8 @@ class Scans(unittest.TestCase):
         ranks = [(1,1,3), (0,1,2), (0,1,1)]
         trace["selection"] = selection_record(trace, active, active, 100, "b"*64, ranks)
         self.assertTrue(inspect_scan(trace, rows, time_ns(), 30_000_000_000, None)["complete"])
-        for change in ("drop", "replace", "cap", "attempt", "scanner", "active"):
+        for change in ("drop", "replace", "cap", "attempt", "scanner", "active",
+                       "dex_count", "refresh", "old_proof"):
             with self.subTest(change=change):
                 bad, candidates = deepcopy((trace, rows))
                 proof = bad["selection"]
@@ -262,6 +263,16 @@ class Scans(unittest.TestCase):
                     proof["cap"] = 2
                 elif change == "attempt":
                     bad["attempt"] += 1
+                elif change == "dex_count":
+                    bad["dex_feeds"][0][1] += 1
+                elif change == "refresh":
+                    bad["external"]["policy"]["refresh"] += 60
+                elif change == "old_proof":
+                    from analysis.cryp13.fixture_evidence import digest
+                    proof["attempt_sha256"] = digest([
+                        bad["session"],bad["attempt"],bad["started"],bad["active"],bad["selected"],
+                        proof["cap"],proof["scanner_sha256"],proof["active_sha256"],
+                        proof["profile"],bad["discovery"]])
                 else:
                     proof[change + "_sha256"] = "c"*64
                 with self.assertRaises(ValueError):
@@ -314,13 +325,13 @@ class Scans(unittest.TestCase):
             trace.update(attempt=attempt, quote_policy_sha256=quote, quote_drift=drift)
             trace["outcomes"][0]["expected_filter"] = True
             trace["discovery"] = discovery_roster(trace["selected"], ())
-            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
-                                                  cap, scanner, [(1,1,1)])
             trace["dex_feeds"] = [[key, 1] for key in DEX_FEEDS]
             trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
                                      policy=external_policy(dict(GECKO_DISCOVERY_REFRESH_SECONDS=refresh)))
             if cached:
                 trace["external"].update(gecko="cached", age=60)
+            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
+                                                  cap, scanner, [(1,1,1)])
             return inspect_scan(trace, rows, tick, 30_000_000_000, prior)
 
         prior = read(1)
@@ -356,12 +367,12 @@ class Scans(unittest.TestCase):
             trace.update(attempt=slot+1, discovery=discovery_roster(trace["selected"], ()),
                          dex_feeds=[[key, 1] for key in DEX_FEEDS])
             trace["outcomes"][0]["expected_filter"] = True
-            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
-                                                  100, "b"*64, [(1,1,1)])
             trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
                                      policy=external_policy({}))
             if age is not None:
                 trace["external"].update(gecko="cached", age=age)
+            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
+                                                  100, "b"*64, [(1,1,1)])
             result = inspect_scan(trace, rows, end, 30*unit, prior)
             return json.loads(json.dumps(result))
 
@@ -427,14 +438,14 @@ class Scans(unittest.TestCase):
         trace["attempt"] = 2
         from analysis.cryp13.coverage_binding import selection_record
         trace["discovery"] = discovery_roster(trace["selected"], ())
-        trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
-                                              100,"b"*64,[(1,1,1)]*trace["active"])
         earlier = dict(trace, attempt=1, started=trace["started"]-1,
                        dex_feeds=[[key,1] for key in DEX_FEEDS])
         earlier["selection"] = selection_record(earlier, earlier["selected"], earlier["selected"],
                                                 100, "b"*64, [(1,1,1)]*earlier["active"])
         prior = inspect_scan(earlier, rows, time_ns(), 30_000_000_000, None)
         def read():
+            trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
+                                                  100,"b"*64,[(1,1,1)]*trace["active"])
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
         self.assertFalse(read()["roster_fresh"])
         faults = {
@@ -674,7 +685,7 @@ class Scans(unittest.TestCase):
             proof = bad["selection"]
             mutate(proof["profile"])
             proof["attempt_sha256"] = digest([1,1,2,len(active),selected,cap,stamp,
-                                              proof["active_sha256"],proof["profile"],bad["discovery"]])
+                                              proof["active_sha256"],proof["profile"],bad["discovery"],{}])
             with self.assertRaises(ValueError):
                 check_selection(bad,ms,settings,[])
         del trace["selection"]["ranks"]

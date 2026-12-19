@@ -95,14 +95,14 @@ class EarlyFixture(unittest.TestCase):
         self.assertEqual(len(value["models"]),10)
         return json.loads(json.dumps(value,allow_nan=False))
 
-    def bind_selection(self, trace, *, cap=100, scanner="b"*64):
+    def bind_selection(self, trace, *, cap=100, scanner="b"*64, refresh=300):
         from analysis.cryp13.coverage_binding import discovery_roster, selection_record
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         selected = trace["selected"]
         trace["dex_feeds"] = [[key, len(selected) if not i else 0]
                               for i, key in enumerate(DEX_FEEDS)]
         trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
-                                 policy=external_policy({}))
+                                 policy=external_policy(dict(GECKO_DISCOVERY_REFRESH_SECONDS=refresh)))
         for outcome in trace["outcomes"]:
             outcome["expected_filter"] = True
         trace["discovery"] = discovery_roster(selected, ())
@@ -182,6 +182,7 @@ class EarlyFixture(unittest.TestCase):
             outcomes[-1]["appended"] = boundary + 1
             yield dict(record, invalid=True)
             for change in (dict(invalid=True), dict(outcomes=trace["outcomes"][:-1]),
+                           dict(external=dict(trace["external"],cache="d"*64)),
                            dict(scan_returned=boundary+1),
                            dict(scan_returned=boundary+1, outcomes=outcomes)):
                 yield dict(record, early_scan=dict(trace, **change))
@@ -250,7 +251,7 @@ class EarlyFixture(unittest.TestCase):
             elif field == "cap":
                 self.bind_selection(trace, cap=99)
             elif field == "refresh":
-                trace["external"]["policy"]["refresh"] += 60
+                self.bind_selection(trace, refresh=trace["external"]["policy"]["refresh"]+60)
             else:
                 trace.update(quote_policy_sha256="e"*64, quote_drift=False)
             return row

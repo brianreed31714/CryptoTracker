@@ -33,12 +33,12 @@ class ReceiptRoster(unittest.TestCase):
         trace = self.trace
         trace["active"] = len(active)
         trace["discovery"] = discovery_roster(active, ())
-        trace["selection"] = selection_record(trace, active, trace["selected"], 1, "a"*64,
-                                               [(1,1,1)]*len(active))
         trace["dex_feeds"] = [[key, len(active) if not i else 0]
                               for i, key in enumerate(DEX_FEEDS)]
         trace["external"] = dict(whale="empty", gecko="refreshed", cache="b"*64,
                                  policy=external_policy({}))
+        trace["selection"] = selection_record(trace, active, trace["selected"], 1, "a"*64,
+                                               [(1,1,1)]*len(active))
 
     def report(self, ttl=30 * fixtures.S, kind="paper_lab"):
         with closing(sqlite3.connect(":memory:")) as db, patch(
@@ -62,6 +62,43 @@ class ReceiptRoster(unittest.TestCase):
         self.assertFalse(report["scan"]["roster_fresh"])
         self.assertEqual(report["decisions"][fixtures.KEY]["status"], "stale")
         self.assertFalse(report["order_allowed"])
+
+    def test_cached_discovery_gets_no_roster_credit_at_receipt(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        from analysis.cryp13.scan_evidence import inspect_scan
+        report = self.report()
+        trace = self.trace
+        rows = self.record["candidates"]
+        ttl = report["freshness_ns"]
+        prior = inspect_scan(trace,rows,10,ttl,None,lab_start=7)
+        # A valid half-second hit with a timely callback is still inherited.
+        trace.update(attempt=2,started=fixtures.S//2+1,scan_returned=fixtures.S//2+5,
+                     enriched=fixtures.S//2+6)
+        for field in ("requested","received","appended"):
+            trace["outcomes"][0][field] += fixtures.S//2
+        trace["external"].update(gecko="cached",age=0.5)
+        trace["selection"] = selection_record(trace,["fixture"],["fixture"],1,"a"*64,[(1,1,1)])
+        scan = inspect_scan(trace,rows,11*fixtures.S,ttl,prior,lab_start=report["start_utc_ns"])
+        self.assertTrue(scan["complete"])
+        self.assertFalse(scan["roster_fresh"])
+        report["scan"] = scan
+        annotate_receipt_rosters(report)
+        point = report["timings"][0]["at_receipt"]
+        self.assertEqual(point["status"],"matched")
+        self.assertEqual(point["arms"],[fixtures.KEY])
+        self.assertTrue(point["roster"]["within_ttl"])
+        self.assertEqual(point["roster"]["status"],"cached_discovery")
+        self.assertEqual(point["roster"]["matched_arms"],[])
+        self.assertFalse(point["roster"]["grants_eligibility"])
+
+    def test_missing_or_unconfirmed_discovery_cannot_match_at_receipt(self):
+        for window in (None, {}, dict(discovery_this_scan=1), dict(discovery_this_scan=False)):
+            report = self.report()
+            report["scan"]["request_window"] = window
+            annotate_receipt_rosters(report)
+            roster = report["timings"][0]["at_receipt"]["roster"]
+            self.assertEqual(roster["status"],"unverified")
+            self.assertEqual(roster["matched_arms"],[])
 
     def test_long_scan_can_expire_before_lab_callback_limit(self):
         check = self.report(7 * fixtures.S - 2)["timings"][0]["at_receipt"]

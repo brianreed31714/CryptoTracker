@@ -184,6 +184,15 @@ def check_discovery(trace, proof):
         require(discovery_roster(trace["selected"][:count], ()) == captured)
 
 
+def _attempt_digest(trace,active,selected,cap,identity,ledger,profile):
+    # The same addresses can come from a refresh, a cache hit or a partial
+    # discovery. Bind the outcomes at selection, before the pair requests.
+    # This detects changes against a retained proof, not source authenticity.
+    sources = {k:trace[k] for k in ("dex_feeds","external") if k in trace}
+    return digest([trace["session"],trace["attempt"],trace["started"],active,selected,
+                   cap,identity,ledger,profile,trace["discovery"],sources])
+
+
 def selection_record(trace,active,selected,cap,identity,ranks):
     """Check the original prefix at selection time, keeping excluded mints out of storage."""
     require(type(cap) is int and cap>0 and selected==active[:cap])
@@ -194,10 +203,10 @@ def selection_record(trace,active,selected,cap,identity,ranks):
     require(trace.get("discovery") == fresh)
     # The consumer needs the original rank sequence. Only the aggregate and
     # digests leave the transient trace, never individual timestamps.
-    return dict(active_sha256=digest(active),cap=cap,scanner_sha256=identity,profile=profile,
+    ledger = digest(active)
+    return dict(active_sha256=ledger,cap=cap,scanner_sha256=identity,profile=profile,
                 ranks=[list(key) for key in ranks],fresh_sha256=fresh["sha256"],
-                attempt_sha256=digest([trace["session"],trace["attempt"],trace["started"],
-                                       len(active),selected,cap,identity,digest(active),profile,fresh]))
+                attempt_sha256=_attempt_digest(trace,len(active),selected,cap,identity,ledger,profile))
 
 
 def check_attempt(trace,proof):
@@ -214,9 +223,8 @@ def check_attempt(trace,proof):
     require(type(ledger) is str and re.fullmatch("[0-9a-f]{64}",ledger))
     if active==len(selected):
         require(digest(selected)==ledger)
-    require(proof.get("attempt_sha256")==digest([
-        trace["session"],trace["attempt"],trace["started"],active,selected,
-        cap,identity,ledger,proof["profile"],trace["discovery"]]))
+    require(proof.get("attempt_sha256")==_attempt_digest(
+        trace,active,selected,cap,identity,ledger,proof["profile"]))
 
 
 def check_selection(trace,scanner,settings,candidates):
