@@ -1009,23 +1009,30 @@ class RegimeFloor55Test(unittest.TestCase):
                     candidate, regime_floor55.WHALE_WEIGHTS[regime_floor55.WHALE1_ID]), expected)
 
     def test_whale_weights1_exact_floor_independent_entry_restart_stop_disable(self):
-        variant = "dec13.whale_luna.weights_pct.1"
+        self._check_whale_entry(1, [50, 35, 10, 5], 45.6, quant_score_raw=104,
+                                score_delta=0, whale_score_bonus=25)
+
+    def test_whale_weights2_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(2, [50, 15, 30, 5], 47.6, quant_score_raw=120, score_delta=18,
+                                ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100))
+
+    def _check_whale_entry(self, index, weights, parent_score, **signals):
+        variant = f"dec13.whale_luna.weights_pct.{index}"
         folder = self.root / variant
-        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS1_ENABLED": "1"}):
-            result = self.cycle(quant_score_raw=104, volume_5m=100000, score_delta=0,
-                                volume_acceleration=1, buy_sell_ratio_5m=1,
-                                research_entry_path="NORMAL", whale_score_bonus=25)
+        with patch.dict("os.environ", {f"PAPER_WHALE_WEIGHTS{index}_ENABLED": "1"}):
+            result = self.cycle(volume_5m=100000, volume_acceleration=1, buy_sell_ratio_5m=1,
+                                research_entry_path="NORMAL", **signals)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
             self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["whale_luna"]))
-            self.assertEqual(state["weights_pct"], [50, 35, 10, 5])
+            self.assertEqual(state["weights_pct"], weights)
             self.assertEqual(set(state["models"]), {variant})
             self.assertEqual(state["models"][variant]["position"]["size_usdc"], 1.5)
             parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "whale_luna"]
             other, = self.rows(folder / lab.DECISION_FILE.name)
-            self.assertEqual((float(parent["score"]), parent["action"]), (45.6, "REJECT"))
+            self.assertEqual((float(parent["score"]), parent["action"]), (parent_score, "REJECT"))
             self.assertEqual((float(other["score"]), other["action"]), (58, "ENTER"))
             regime_floor55._book.cache_clear()
             self.cycle(price=.90)
@@ -1038,6 +1045,36 @@ class RegimeFloor55Test(unittest.TestCase):
         before = {p.name: p.read_bytes() for p in folder.iterdir()}
         self.assertNotIn(variant, self.cycle())
         self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_whale_weights2_only_counts_positive_ai_and_preserves_first_book(self):
+        first, second = regime_floor55.WHALE1_ID, regime_floor55.WHALE2_ID
+        flags = {"PAPER_WHALE_WEIGHTS1_ENABLED": "1", "PAPER_WHALE_WEIGHTS2_ENABLED": "1"}
+        with patch.dict("os.environ", flags):
+            for assessment, confidence in (("NEGATIVE", 100), ("POSITIVE", 99), ("POSITIVE", 100)):
+                self.cycle(quant_score_raw=120, score_delta=18, volume_5m=100000,
+                           volume_acceleration=1, buy_sell_ratio_5m=1, research_entry_path="NORMAL",
+                           token_social_bonus=0, ai_confirmation_detail=dict(
+                               assessment=assessment, confidence=confidence))
+        # The controls already hold this token. Reaching 58 cannot reuse their first quote.
+        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        for model, scores, reason in ((first, [28, 37.9, 38], "no_eligible_candidate"),
+                                      (second, [28, 57.7, 58], "no_executable_quote")):
+            rows = self.rows(self.root / model / lab.DECISION_FILE.name)
+            self.assertEqual([float(r["score"]) for r in rows], scores)
+            self.assertEqual([r["action"] for r in rows], ["REJECT"] * 3)
+            self.assertEqual([r["reason"] for r in rows], ["no_eligible_candidate"] * 2 + [reason])
+            self.assertFalse((self.root / model / lab.TRADE_FILE.name).exists())
+
+    def test_whale_weights2_skips_live_and_failed_quotes(self):
+        variant = regime_floor55.WHALE2_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS2_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(whale_score_bonus=25, passed=False)
+        row, = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
     def test_whale_weights1_rejects_without_bonus_while_parent_enters(self):
         variant = regime_floor55.WHALE1_ID
