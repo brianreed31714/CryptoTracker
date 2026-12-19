@@ -173,12 +173,82 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
 
     def test_expired_quote_cannot_open(self):
-        # The variant runs after the main books have finished writing.
-        with patch.object(regime_floor55, "monotonic", side_effect=lambda: 0 if not lab.STATE_FILE.exists() else 31):
+        # Age the quote before the private decision, not after it was made.
+        book = regime_floor55._book(self.book)
+        run = book._run_paper_research
+        clock = 0
+
+        def slow_decision(*args, **kwargs):
+            nonlocal clock
+            clock += 30.01
+            return run(*args, **kwargs)
+
+        with patch.object(regime_floor55, "monotonic", side_effect=lambda: clock), \
+                patch.object(book, "_run_paper_research", side_effect=slow_decision):
             result = self.cycle()
         self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
         self.assertEqual(self.rows(self.book / lab.DECISION_FILE.name)[0]["action"], "REJECT")
         self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
+
+    def test_slow_control_writes_do_not_expire_an_already_evaluated_quote(self):
+        save = lab._save_state
+        clock = 0
+        unpublished = []
+
+        def slow_save(state):
+            nonlocal clock
+            clock += 62.061
+            unpublished.append(not self.book.exists())
+            save(state)
+
+        with patch.object(regime_floor55, "monotonic", side_effect=lambda: clock), \
+                patch.object(lab, "_save_state", side_effect=slow_save):
+            result = self.cycle()
+        self.assertEqual(unpublished, [True])
+        self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
+        self.assertEqual([r["action"] for r in self.rows(self.book / lab.DECISION_FILE.name)], ["ENTER"])
+        self.assertEqual([r["action"] for r in self.rows(self.book / lab.TRADE_FILE.name)], ["BUY"])
+        self.assertEqual(len(self.rows(self.book / lab.EQUITY_FILE.name)), 1)
+        enabled_calls = list(self.calls)
+        self.calls.clear()
+        with tempfile.TemporaryDirectory() as other:
+            with patch.multiple(lab, **{k: Path(other) / getattr(lab, k).name for k in (
+                    "STATE_FILE", "TRADE_FILE", "DECISION_FILE", "EQUITY_FILE",
+                    "SHADOW_TRADE_FILE", "OBS_FILE")}, DATA_DIR=Path(other)):
+                self.cycle(enabled=False)
+        self.assertEqual(self.calls, enabled_calls)
+
+    def test_discard_provisional_fill_when_controls_fail(self):
+        with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
+            with self.assertRaisesRegex(OSError, "control save failed"):
+                self.cycle()
+        self.assertTrue(self.calls)
+        self.assertFalse(self.book.exists())
+
+    def test_wait_for_matching_token_and_size_and_publish_once(self):
+        run = lab.run_paper_research
+
+        def unrelated_quotes(candidates, settings, **kwargs):
+            quote = kwargs["integrity_lookup"]
+            quote(dict(candidates[0], token_address="other"), 1.5)
+            quote(candidates[0], 0.75)
+            return run(candidates, settings, **kwargs)
+
+        with patch.object(lab, "run_paper_research", side_effect=unrelated_quotes):
+            self.cycle()
+        trades = self.rows(self.book / lab.TRADE_FILE.name)
+        self.assertEqual([(r["token_address"], float(r["size_usdc"])) for r in trades],
+                         [("test-mint", 1.5)])
+        for path in (lab.DECISION_FILE, lab.EQUITY_FILE, lab.OBS_FILE):
+            self.assertEqual(len(self.rows(self.book / path.name)), 1)
+
+    def test_private_failure_does_not_break_control_quotes(self):
+        book = regime_floor55._book(self.book)
+        with patch.object(book, "_run_paper_research", side_effect=ValueError("private failure")):
+            result = self.cycle()
+        self.assertEqual(result[self.variant]["status"], "FAILED")
+        self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
+        self.assertFalse(self.book.exists())
 
     def test_occupied_parent_shared_quotes_and_rollback(self):
         def candidate(token, price=1):
