@@ -236,6 +236,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
     if prior and prior["session"]==session:
         require(prior["attempt"] < attempt and prior["started"] < start)
     counts = Counter()
+    recent_requests = Counter()
     durations = Counter()
     timed = 'scan_returned' in trace
     # Older captures have no append boundary. Never infer one from a response.
@@ -261,6 +262,9 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
             received = outcome.get("received",req if not timed and status=="error" else None)
         require(type(req) is int and type(received) is int)
         require(previous <= req <= received <= cutoff)
+        # Request timing alone cannot establish the age of the provider's data.
+        if status in ("candidate","filtered") and checked_ns-req <= ttl:
+            recent_requests[status] += 1
         previous = received
         durations[status] += received-req
         if append_timed:
@@ -295,6 +299,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
     legacy = legacy_fixture and not (any(key in trace for key in selection_fields) or
                                      any("expected_filter" in o for o in outcomes))
     discovery_ok = legacy
+    discovery_this_scan = False
     scope = "legacy_analysis_only" if legacy else "missing_selection"
     continuity = None
     if trace.get("selection") is not None:
@@ -322,13 +327,24 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
                                    window_ns=(start,boundary))
         selected_only["external"] = external
         discovery_ok = discovery_ok and external["complete"]
+        discovery_this_scan = discovery_ok and external["gecko"] != "cached"
         selected_only["discovery"] = dict(trace["discovery"])
         selected_only["selection"] = {k:proof[k] for k in (
             "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
     complete = discovery_ok and bool(passed) and not (capped or counts["error"] or counts["no_pair"])
     age = None if oldest is None else checked_ns-oldest
-    usable = complete and age <= ttl and checked_ns-start <= ttl
-    consecutive = (prior["consecutive_rosters"] if adjacent else 0)+1 if usable else 0
+    # An inherited discovery roster supports continuity diagnostics only.
+    # Never count it as a new discovery, even for a sub-second cache hit.
+    timely = complete and age <= ttl and checked_ns-start <= ttl
+    usable = timely and (legacy or discovery_this_scan)
+    # Older reports counted cache hits as fresh. Start both counts over at
+    # that boundary without rewriting the persisted evidence.
+    previous_window = prior.get("request_window") if adjacent else None
+    consecutive = (prior["consecutive_rosters"] if previous_window else 0)+1 if usable else 0
+    previous_complete = previous_window["consecutive_complete"] if previous_window else 0
+    request_window = dict(ttl_ns=ttl,candidates=recent_requests["candidate"],
+                          filtered=recent_requests["filtered"],discovery_this_scan=discovery_this_scan,
+                          consecutive_complete=previous_complete+1 if timely else 0)
     timing = None
     if "stages" in trace:
         require(timed and "enriched" in trace)
@@ -357,5 +373,6 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
                 timing=timing,selected_diagnostic=selected_only,session=session,attempt=attempt,started=start,source="selected_watchlist",
                 selected=len(selected),capped=capped,counts=dict(counts),complete=complete,
                 oldest_candidate_age_ns=age,checked_ns=checked_ns,roster_fresh=usable,
+                request_window=request_window,
                 consecutive_rosters=consecutive,trace_sha256=digest(trace),
                 expected_mints_sha256=digest(sorted(passed)))

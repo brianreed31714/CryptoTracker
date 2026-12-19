@@ -291,7 +291,10 @@ class Scans(unittest.TestCase):
         trace["outcomes"][0].update(requested=tick, received=tick, appended=tick)
         trace["attempt"] = 2
         trace["external"].update(gecko="cached",age=60)
-        self.assertEqual(read(first)["consecutive_rosters"],2)
+        hit = read(first)
+        self.assertEqual(hit["consecutive_rosters"],0)
+        self.assertEqual(hit["request_window"]["consecutive_complete"],2)
+        self.assertFalse(hit["roster_fresh"])
         trace["external"]["whale"] = "missing"
         self.assertFalse(read(first)["complete"])
         trace["external"]["whale"] = "read"
@@ -321,7 +324,7 @@ class Scans(unittest.TestCase):
             return inspect_scan(trace, rows, tick, 30_000_000_000, prior)
 
         prior = read(1)
-        self.assertEqual(read(2, prior, cached=True)["consecutive_rosters"], 2)
+        self.assertEqual(read(2, prior, cached=True)["request_window"]["consecutive_complete"], 2)
         previous = dict(prior)
         del previous["continuity_sha256"]
         self.assertFalse(read(2, previous, cached=True)["complete"])
@@ -333,9 +336,12 @@ class Scans(unittest.TestCase):
                 stale = read(2, prior, cached=True, **changes)
                 self.assertFalse(stale["complete"])
                 self.assertEqual(stale["consecutive_rosters"], 0)
+                self.assertEqual(stale["request_window"]["consecutive_complete"], 0)
                 fresh = read(2, prior, **changes)
                 self.assertEqual(fresh["consecutive_rosters"], 1)
-                self.assertEqual(read(3, fresh, cached=True, **changes)["consecutive_rosters"], 2)
+                hit = read(3, fresh, cached=True, **changes)
+                self.assertEqual(hit["request_window"]["consecutive_complete"], 2)
+                self.assertEqual(hit["consecutive_rosters"], 0)
 
     def test_cache_age_must_fit_the_original_refresh_across_all_attempts(self):
         from analysis.cryp13.coverage_binding import selection_record
@@ -361,7 +367,24 @@ class Scans(unittest.TestCase):
 
         first = read(0)
         hit = read(1, 60, first)
-        self.assertEqual(hit["consecutive_rosters"], 2)
+        self.assertEqual(hit["request_window"]["consecutive_complete"], 2)
+        self.assertEqual(hit["consecutive_rosters"], 0)
+        self.assertTrue(first["request_window"]["discovery_this_scan"])
+        for age in (0.5, 30, 60):
+            cached = read(1, age, first, offset=int((age-60)*unit))
+            self.assertTrue(cached["complete"])
+            self.assertFalse(cached["roster_fresh"])
+            self.assertFalse(cached["prospective_confirmation_allowed"])
+            self.assertEqual(cached["request_window"], dict(
+                ttl_ns=30*unit, candidates=1, filtered=0, discovery_this_scan=False,
+                consecutive_complete=2))
+        refreshed = read(2, prior=hit)
+        self.assertTrue(refreshed["roster_fresh"])
+        self.assertEqual(refreshed["consecutive_rosters"], 1)
+        self.assertEqual(refreshed["request_window"]["consecutive_complete"], 3)
+        old = dict(hit, roster_fresh=True, consecutive_rosters=2)
+        del old["request_window"]
+        self.assertEqual(read(2, prior=old)["consecutive_rosters"], 1)
         for invalid in (60, 119, 121):
             with self.subTest(age=invalid):
                 bad = read(2, invalid, hit)
@@ -379,7 +402,8 @@ class Scans(unittest.TestCase):
 
         # A late discovery call is bounded by the first request, not by lab time.
         jitter = read(1, 60.25, first, duration=unit//2)
-        self.assertTrue(jitter["roster_fresh"])
+        self.assertTrue(jitter["complete"])
+        self.assertFalse(jitter["roster_fresh"])
         self.assertFalse(read(2, 120.75, jitter, duration=unit//2)["complete"])
         before = read(1, 299.5, first, offset=239*unit+unit//2)
         self.assertTrue(before["complete"])
@@ -727,6 +751,21 @@ class Scans(unittest.TestCase):
         self.assertRaises(ValueError,inspect_scan,trace,[],time_ns(),30_000_000_000,None)
         trace["outcomes"][0]["mint"] = "other"
         self.assertRaises(ValueError,inspect_scan,trace,rows,time_ns(),30_000_000_000,None)
+
+    def test_request_window_counts_successful_queries_without_inferring_quote_freshness(self):
+        trace,rows = self.scan(["a","excluded","bad","b","empty"], clock=lambda:100)
+        for outcome in trace["outcomes"][1:]:
+            for key in ("requested","received","appended","failed"):
+                if key in outcome:
+                    outcome[key] = 110
+        trace["scan_returned"] = 110
+        for checked,candidates,filtered in ((130,2,1),(131,1,1),(141,0,0)):
+            report = inspect_scan(trace,rows,checked,30,None)
+            self.assertFalse(report["roster_fresh"])
+            self.assertFalse(report["prospective_confirmation_allowed"])
+            self.assertEqual(report["request_window"],dict(
+                ttl_ns=30,candidates=candidates,filtered=filtered,
+                discovery_this_scan=False,consecutive_complete=0))
 
     def test_selected_diagnostic_does_not_release_cap_hold(self):
         from analysis.cryp13.fixture_evidence import digest
