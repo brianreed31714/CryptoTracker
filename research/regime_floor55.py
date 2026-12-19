@@ -27,7 +27,8 @@ BREADTH16_ID = "dec13.regime_filtered.breadth_pct.3"
 BREADTH20_ID = "dec13.regime_filtered.breadth_pct.4"
 BREADTH = {BREADTH8_ID: 8, BREADTH12_ID: 12, BREADTH16_ID: 16, BREADTH20_ID: 20}
 SAMPLES2_ID = "dec13.regime_filtered.consecutive_samples.1"
-SAMPLES = {SAMPLES2_ID: 2}
+SAMPLES3_ID = "dec13.regime_filtered.consecutive_samples.2"
+SAMPLES = {SAMPLES2_ID: 2, SAMPLES3_ID: 3}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 

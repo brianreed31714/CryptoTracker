@@ -628,6 +628,63 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual([x["risk_on_run"] for x in rows], ["1", "1"])
         self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
 
+    def test_samples3_rejects_second_signal_while_two_sample_book_enters(self):
+        two, three = regime_floor55.SAMPLES2_ID, regime_floor55.SAMPLES3_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES2_ENABLED": "1",
+                                       "PAPER_REGIME_SAMPLES3_ENABLED": "1"}):
+            self.cycle(sequence=1, passed=False)
+            self.calls.clear()
+            result = self.cycle(sequence=2)
+        self.assertTrue(result["models"]["regime_filtered"]["position"])
+        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        for variant, action in ((two, "ENTER"), (three, "REJECT")):
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            decision = self.rows(self.root / variant / lab.DECISION_FILE.name)[-1]
+            self.assertEqual((decision["action"], decision["regime"]), (action, "RISK_ON"))
+            self.assertEqual(self.rows(self.root / variant / lab.EQUITY_FILE.name)[-1]["risk_on_run"], "2")
+        self.assertFalse((self.root / three / lab.TRADE_FILE.name).exists())
+
+    def test_samples3_third_signal_entry_reload_stop_and_disable(self):
+        variant = "dec13.regime_filtered.consecutive_samples.2"
+        directory = self.root / variant
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES3_ENABLED": "1"}):
+            self.cycle(live=True, passed=False, sequence=1)
+            self.assertFalse(directory.exists())
+            self.cycle(sequence=2, passed=False)
+            self.cycle(sequence=3, passed=False)
+            self.calls.clear()
+            result = self.cycle(sequence=4)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["consecutive_samples"], 3)
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertTrue(state["models"][variant]["position"])
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.9, sequence=1)
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            rows = self.rows(directory / lab.EQUITY_FILE.name)
+            self.assertEqual([x["risk_on_run"] for x in rows], ["1", "2", "3", "0"])
+            self.assertEqual(rows[-1]["equity"], "14.82")
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertNotIn(variant, self.cycle(sequence=2))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_samples3_cannot_bridge_gap_incomplete_snapshot_or_restart(self):
+        directory = self.root / regime_floor55.SAMPLES3_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_SAMPLES3_ENABLED": "1"}):
+            for seq in (1, 2, 4, 5, 6, 7, 8):
+                self.cycle(sequence=seq, passed=False, quality={"flags": "STALE"} if seq == 6 else {})
+            regime_floor55._book.cache_clear()
+            self.cycle(sequence=9)
+        rows = self.rows(directory / lab.EQUITY_FILE.name)
+        self.assertEqual([int(x["risk_on_run"]) for x in rows], [1, 2, 1, 2, 0, 1, 2, 1])
+        self.assertFalse((directory / lab.TRADE_FILE.name).exists())
+
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
             with self.assertRaisesRegex(OSError, "control save failed"):
