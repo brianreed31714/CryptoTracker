@@ -1,5 +1,6 @@
 """Optional post-control capture. No database discovery or runtime enable switch."""
 import json
+from hashlib import sha256
 from time import monotonic_ns
 from analysis.cryp13.producer_capture import observe, snapshot
 from analysis.cryp13.fixture_evidence import digest, require
@@ -43,6 +44,20 @@ def _trial_hold(lab, db, binding, trace, schema, entered):
     return None
 
 
+def _control_state(lab):
+    try:
+        raw = lab.STATE_FILE.read_bytes()
+    except FileNotFoundError:
+        return "absent"
+    return sha256(raw).hexdigest()
+
+
+def floor55_manifest(producer, lab, settings):
+    """Record the starting control once when preparing a separate replay ledger."""
+    from analysis.cryp13.coverage_binding import coverage_manifest
+    return dict(coverage_manifest(producer,lab,settings),floor55_start=_control_state(lab))
+
+
 def _check_scope(db, binding, traced, lab):
     """Keep each configured ledger in its original scope, including on restart."""
     from analysis.cryp13.quote_coverage import evidence_scope
@@ -69,8 +84,7 @@ def _check_scope(db, binding, traced, lab):
             if order=="DESC":
                 # A missed write can leave the control ahead even when a caller
                 # reuses the expected number on the next invocation.
-                from hashlib import sha256
-                require(prior["floor55"]["control_state_sha256"]==sha256(lab.STATE_FILE.read_bytes()).hexdigest())
+                require(prior["floor55"]["control_state_sha256"]==_control_state(lab))
         require(prior["binding"]==expected)
 
 
@@ -120,6 +134,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             window,cycle,payload = staged
             require(pilot_db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
                                     (cycle,)).fetchall()==[(payload,)])
+            require(json.loads(payload)["floor55"]["control_state_sha256"]==_control_state(lab))
             check_write_window(window)
             require(0 <= monotonic_ns()-entered <= freshness_ns)
             pilot_db.commit()
@@ -147,6 +162,10 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
                     sorted(schema)==[("table","cryp13_commit_receipts")]+coverage))
             if disposable:
                 hold = _trial_hold(lab,pilot_db,binding,scan_trace,schema,entered)
+            if not schema and caller and "floor55_sequence" in caller:
+                # A failed first commit rolls back CREATE TABLE too. An empty
+                # ledger alone cannot establish that the controls never ran.
+                require(caller["floor55_sequence"]==1 and binding["floor55_start"]==_control_state(lab))
             if schema and not hold:
                 _check_scope(pilot_db,binding,scan_trace is not None,lab)
     except Exception:
@@ -217,10 +236,15 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None, f
                 require(scan_trace["quote_policy_sha256"] == quote_policy(settings)[1])
                 for stage in ("before_discovery","after_selection","after_scan"):
                     require(scan_trace[stage] == expected["scanner_sha256"])
+            current = coverage_manifest(producer,lab,settings)
+            if floor55_sequence is not None:
+                # Retain the original baseline across reloads. Recomputing it
+                # after a control write would silently start another cohort.
+                current["floor55_start"] = expected["floor55_start"]
             if (files != (_file_id(path),_file_id(manifest)) or
                     json.loads(manifest.read_text(encoding="utf-8")) != expected or
                     settings.get("LIVE_TRADING") is not False or
-                    coverage_manifest(producer,lab,settings) != expected):
+                    current != expected):
                 raise ValueError("Coverage binding changed")
             return dict(expected,caller=caller)
 

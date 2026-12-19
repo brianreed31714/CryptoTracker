@@ -242,6 +242,9 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                 _check_regime_row(direct_lab,result,slot,rows,event)
             if capture_parent or direct:
                 record[prefix_name+"_entry"] = parent_entry(result,owner)
+            if direct:
+                record["observer"] = select(result.get("strategy16") or {},
+                    ("status","cycles","duplicate","source_identity_sha256","policy_sha256"))
             if any(field in e for e in events):
                 record[prefix_name+"_sales"] = [select(t,("entry_time","entry_price","size_usdc",
                     "roundtrip_preflight_pct","token_address","exit_quote_status","exit_value_usdc"))

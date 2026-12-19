@@ -179,6 +179,17 @@ def stage_floor55(lab, record, settings, report, previous, ttl):
         prior = previous["floor55"]
         require(prior["cycle"]==previous["cycle"] and digest(prior)==previous["floor55_sha256"])
         require(prior["sequence"]==seq-1 and prior["source"]=="direct_callback_replay")
+    # The control lab catches observer failures and can still return a sale.
+    # The callback count alone cannot distinguish a failed post-commit return.
+    observer = record["observer"]
+    if observer=={"status":"FIXTURE"}:
+        require(prior is None or prior["observer"]==observer)
+    else:
+        require(observer["status"]=="PAPER_STUDY_COLLECTING" and observer["duplicate"] is False)
+        require(type(observer["cycles"]) is int and observer["cycles"]>0)
+        require(observer["source_identity_sha256"] and observer["policy_sha256"])
+        if prior:
+            require(observer==dict(prior["observer"],cycles=prior["observer"]["cycles"]+1))
     entry = record["regime_entry"]
     allowed,coverage = _paired_regime_entries(report,entry,floor_only=True)
     result = _cycle(_trial_lab(lab),record,settings,prior,ttl,None,allowed,floor_only=True)
@@ -186,7 +197,7 @@ def stage_floor55(lab, record, settings, report, previous, ttl):
     position = result["models"][FLOOR55].get("position")
     if position:
         require(position.get("parent_link"))
-    result.update(source="direct_callback_replay",sequence=seq,entry_coverage=coverage,
+    result.update(source="direct_callback_replay",sequence=seq,entry_coverage=coverage,observer=observer,
                   states=_states(result),order_allowed=False,paper_execution_eligible=False)
     return result
 

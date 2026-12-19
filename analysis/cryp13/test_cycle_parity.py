@@ -175,11 +175,10 @@ def compare(history):
 
 
 class CycleParity(unittest.TestCase):
-    def direct_cycles(self, enabled, slope=0, fault=None, *, sequences=None):
+    def direct_cycles(self, enabled, slope=0, fault=None, *, sequences=None, blocked=None, existing=False):
         import sqlite3
-        from contextlib import closing
-        from analysis.cryp13.coverage_binding import coverage_manifest
-        from analysis.cryp13.paper_hook import configured_run
+        from contextlib import closing, ExitStack
+        from analysis.cryp13.paper_hook import configured_run, floor55_manifest
         from analysis.cryp13.producer_capture import observe, position_id
         calls, outputs, votes, records = [], [], [], []
         fx = base.Inputs()
@@ -212,6 +211,8 @@ class CycleParity(unittest.TestCase):
 
         def observer(**inputs):
             votes.append(inputs)
+            if seq==3 and fault=="observer":
+                raise RuntimeError("simulated observer interruption")
             return {"status":"FIXTURE"}
 
         with TemporaryDirectory() as tmp:
@@ -219,16 +220,18 @@ class CycleParity(unittest.TestCase):
             prices = (1.0,1.01,0.91,0.80) if sequences else (1.0,1.01,0.91)
             for seq,price in enumerate(prices,1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=seq*2)
-                with isolated(root,False) as lab:
+                with isolated(root,False) as lab, ExitStack() as stack:
                     self.assertEqual(lab._STRATEGY16_LAB_SOURCE_SHA256,base.lab._STRATEGY16_LAB_SOURCE_SHA256)
                     lab.datetime = Clock
                     invoke = lab.run_paper_research
+                    if existing and seq==1:
+                        lab._save_state(lab._load_state(15))
                     if enabled and sequences:
                         directory = root/"data/cryp13"
                         ledger = directory/"regime.sqlite3"
                         if seq==1:
                             directory.mkdir(parents=True)
-                            manifest = coverage_manifest("a"*64,lab,dict(SETTINGS,LIVE_TRADING=False))
+                            manifest = floor55_manifest("a"*64,lab,dict(SETTINGS,LIVE_TRADING=False))
                             (directory/"activation.json").write_text(json.dumps(manifest))
                             with closing(sqlite3.connect(ledger)) as db:
                                 db.execute("PRAGMA application_id=0x43523133")
@@ -238,18 +241,44 @@ class CycleParity(unittest.TestCase):
                                 item = json.loads(payload[0])
                                 item["floor55"]["models"] = {}
                                 db.execute("UPDATE cryp13_quote_coverage SET payload=? WHERE rowid=2",(json.dumps(item),))
+                        if seq==blocked:
+                            reader = stack.enter_context(closing(sqlite3.connect(ledger,timeout=0)))
+                            reader.execute("BEGIN")
+                            reader.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+                            before = ledger.read_bytes()
                         invoke = configured_run(root,invoke,"a"*64,lab,floor55_sequence=sequences[seq-1])
                     elif enabled:
                         invoke = partial(observe,invoke,direct_lab=lab,sink=lambda b:records.append(json.loads(b)))
                     outputs.append(invoke([dict(fx.c,price_usd=price)],dict(SETTINGS,LIVE_TRADING=False),
                         integrity_lookup=integrity,exit_value_lookup=sell,strategy16_observer=observer,
                         data_quality={"helius_status":"AVAILABLE","flags":""}))
+                    if enabled and seq==blocked:
+                        self.assertEqual(ledger.read_bytes(),before)
             if enabled and sequences:
                 with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
-                    records = [json.loads(r[0]) for r in db.execute(
-                        "SELECT payload FROM cryp13_quote_coverage ORDER BY rowid")]
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='cryp13_quote_coverage'").fetchone():
+                        records = [json.loads(r[0]) for r in db.execute(
+                            "SELECT payload FROM cryp13_quote_coverage ORDER BY rowid")]
             files = {p.name:sha256(p.read_bytes()).hexdigest() for p in lab.DATA_DIR.iterdir() if p.is_file()}
         return (calls,outputs,votes,files),records
+
+    def test_floor55_restart_after_blocked_commit_never_rebases_controls(self):
+        for existing,blocked in ((False,1),(True,1),(True,3)):
+            steps = (1,1,2,3) if blocked==1 else (1,2,3,3)
+            baseline,_ = self.direct_cycles(False,sequences=steps,existing=existing)
+            with patch("builtins.print") as warning:
+                observed,records = self.direct_cycles(True,sequences=steps,existing=existing,blocked=blocked)
+            self.assertEqual(observed,baseline)
+            warning.assert_any_call("CRYP13 paper cycle unavailable")
+            self.assertEqual([r["floor55"]["sequence"] for r in records],list(range(1,blocked)))
+
+    def test_floor55_failed_observer_keeps_prior_book(self):
+        options = dict(sequences=(1,2,3,4),fault="observer")
+        baseline,_ = self.direct_cycles(False,**options)
+        observed,records = self.direct_cycles(True,**options)
+        self.assertEqual(observed,baseline)
+        self.assertEqual(observed[1][2]["strategy16"]["status"],"OBSERVER_FAILED")
+        self.assertEqual([r["floor55"]["sequence"] for r in records],[1,2])
 
     def test_floor55_direct_ledger_and_control_reentry(self):
         from analysis.cryp13.regime_engine import FLOOR55
