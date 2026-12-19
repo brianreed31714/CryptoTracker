@@ -101,12 +101,13 @@ class RegimeFloor55Test(unittest.TestCase):
         self.addCleanup(env.stop)
         self.calls = []
 
-    def cycle(self, price=1, enabled=True, live=False, passed=True):
+    def cycle(self, price=1, enabled=True, live=False, passed=True, **changes):
         candidate = dict(token_address="test-mint", symbol="TEST", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
                          volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
                          price_5m=6, price_1h=12, quant_score_raw=110)
+        candidate.update(changes)
 
         def quote(c, size):
             self.calls.append(("entry", c["token_address"], size))
@@ -125,6 +126,58 @@ class RegimeFloor55Test(unittest.TestCase):
     def rows(self, path):
         with path.open(encoding="utf-8", newline="") as stream:
             return list(csv.DictReader(stream))
+
+    def test_floor60_is_opt_in_and_changes_only_the_threshold(self):
+        second = "dec13.regime_filtered.score_floor.2"
+        other = self.root / second
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1"}):
+            self.cycle(live=True, passed=False)
+            self.assertFalse(other.exists())
+            result = self.cycle(volume_acceleration=1, buy_sell_ratio_5m=1, score_delta=12)
+        self.assertNotIn(second, result["models"])
+        self.assertEqual(result[second]["status"], "EVALUATED")
+        first, = self.rows(self.book / lab.DECISION_FILE.name)
+        later, = self.rows(other / lab.DECISION_FILE.name)
+        self.assertEqual(first["score"], later["score"])
+        self.assertTrue(55 <= float(first["score"]) < 60)
+        self.assertEqual((first["action"], later["action"]), ("ENTER", "REJECT"))
+        a, b = [json.loads((d / lab.STATE_FILE.name).read_bytes()) for d in (self.book, other)]
+        self.assertEqual(b["spec"], dict(a["spec"], threshold=60))
+        self.assertEqual(set(b["models"]), {second})
+        self.assertIsNone(b["models"][second]["position"])
+        before = {p.name: p.read_bytes() for p in other.iterdir()}
+        self.cycle()
+        self.assertEqual(before, {p.name: p.read_bytes() for p in other.iterdir()})
+
+    def test_floor60_uses_shared_quotes_and_persists_separate_stop(self):
+        second = "dec13.regime_filtered.score_floor.2"
+        other = self.root / second
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1"}):
+            self.cycle()
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            regime_floor55._book.cache_clear()
+            result = self.cycle(price=.9)
+        self.assertEqual(sum(e["action"] == "SELL" for e in result["trade_events"]),
+                         sum(c[0] == "exit" for c in self.calls))
+        for name, directory in ((self.variant, self.book), (second, other)):
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (name, name, "STOP"))
+            self.assertEqual(self.rows(directory / lab.EQUITY_FILE.name)[-1]["equity"], "14.82")
+            self.assertNotIn(name, lab.STATE_FILE.read_text())
+
+    def test_floor60_identity_failure_preserves_other_books(self):
+        second = "dec13.regime_filtered.score_floor.2"
+        directory = self.root / second
+        directory.mkdir()
+        path = directory / lab.STATE_FILE.name
+        path.write_text('{"models":{}}')
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1"}):
+            result = self.cycle()
+        self.assertEqual(result[second]["status"], "FAILED")
+        self.assertEqual(result[self.variant]["status"], "EVALUATED")
+        self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
+        self.assertEqual(path.read_text(), '{"models":{}}')
+        self.assertFalse((directory / lab.TRADE_FILE.name).exists())
 
     def test_independent_entry_restart_and_stop(self):
         result = self.cycle()

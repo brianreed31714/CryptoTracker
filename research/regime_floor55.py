@@ -1,4 +1,4 @@
-"""One optional paper book. The original lab and Strategy16 own their own cycle."""
+"""Isolated Regime Filtered paper books sharing one control cycle."""
 from dataclasses import asdict, replace
 from functools import lru_cache
 from hashlib import sha256
@@ -13,20 +13,24 @@ from time import monotonic
 import paper_research_lab_v11_10 as main
 
 ID = "dec13.regime_filtered.score_floor.1"
+FLOOR60_ID = "dec13.regime_filtered.score_floor.2"
+FLOORS = {ID: 55, FLOOR60_ID: 60}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=len(FLOORS))
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
-    spec = spec_from_file_location(__name__ + "._book", main.__file__)
+    variant = directory.name
+    threshold = FLOORS[variant]
+    spec = spec_from_file_location(f"{__name__}._book{threshold}", main.__file__)
     book = module_from_spec(spec)
     sys.modules[spec.name] = book
     spec.loader.exec_module(book)
     if book._STRATEGY16_LAB_SOURCE_SHA256 != main._STRATEGY16_LAB_SOURCE_SHA256:
         raise ValueError("Loaded lab changed")
-    book.MODEL_SPECS = {ID: replace(main.MODEL_SPECS["regime_filtered"], threshold=55)}
+    book.MODEL_SPECS = {variant: replace(main.MODEL_SPECS["regime_filtered"], threshold=threshold)}
     book.DATA_DIR = directory
     for name in ("STATE_FILE", "OBS_FILE", "DECISION_FILE", "TRADE_FILE",
                  "SHADOW_TRADE_FILE", "EQUITY_FILE"):
@@ -37,17 +41,17 @@ def _book(directory):
         key != "PAPER_SHADOW_EXPERIMENTS_ENABLED" and main._bool_env(key, default))
     book._add_shadow_positions = lambda *args, **kwargs: None
     load, save, close = book._load_state, book._save_state, book._close_position
-    identity = dict(spec=asdict(book.MODEL_SPECS[ID]), lab_sha256=book._STRATEGY16_LAB_SOURCE_SHA256,
+    identity = dict(spec=asdict(book.MODEL_SPECS[variant]), lab_sha256=book._STRATEGY16_LAB_SOURCE_SHA256,
                     helper_sha256=SOURCE)
 
     def load_book(seed):
         if not book.STATE_FILE.exists():
             if any(directory.glob("*.csv")):
-                raise ValueError("Missing state for existing floor55 ledger")
+                raise ValueError("Missing state for existing paper ledger")
             return load(seed)
         state = json.loads(book.STATE_FILE.read_text(encoding="utf-8"))
-        if set(state["models"]) != {ID} or any(state.get(k) != v for k, v in identity.items()):
-            raise ValueError("Floor55 book or configuration mismatch")
+        if set(state["models"]) != {variant} or any(state.get(k) != v for k, v in identity.items()):
+            raise ValueError("Paper book or configuration mismatch")
         return state
 
     def settle(name, model, position, price, reason, now, *, exit_value_usdc, exit_quote_status):
@@ -70,35 +74,55 @@ def run_with_floor55(candidates, settings, **kwargs):
     if settings.get("LIVE_TRADING") is not False or os.getenv("PAPER_REGIME_FLOOR55_ENABLED") != "1":
         return main.run_paper_research(candidates, settings, **kwargs)
     cache = {}
-    missing = set()
-    staged = None
-    failure = None
+    variants = [ID]
+    if os.getenv("PAPER_REGIME_FLOOR60_ENABLED") == "1":
+        variants.append(FLOOR60_ID)
+    keys = {
+        "price_lookup": lambda token: ("price", token),
+        "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
+        "exit_value_lookup": lambda p: ("exit", p.get("token_address"), p.get("entry_token_raw")),
+    }
+    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache)
+                 for v in variants]
 
     def record(lookup, key):
         def observed(*args):
-            nonlocal failure
             value = lookup(*args)
             # Decide while the actual shared quote is current. An unrelated
             # first quote can precede the exact token/size needed by this book.
             try:
                 requested = key(*args)
                 cache[requested] = monotonic(), value
-                if failure is None and (staged is None or requested in missing):
-                    evaluate()
-            except Exception as exc:
-                # A private book error must never invalidate a control quote.
-                failure = exc
+            except (TypeError, AttributeError):
+                # An uncacheable result must still reach its original caller.
+                return value
+            for receive, _ in observers:
+                receive(requested)
             return value
         return observed
 
-    keys = {
-        "price_lookup": lambda token: ("price", token),
-        "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
-        "exit_value_lookup": lambda p: ("exit", p.get("token_address"), p.get("entry_token_raw")),
-    }
     for name, key in keys.items():
         if kwargs.get(name) is not None:
             kwargs[name] = record(kwargs[name], key)
+    result = main.run_paper_research(candidates, settings, **kwargs)
+    if result.get("models"):
+        for _, publish in observers:
+            publish(result)
+    return result
+
+
+def _observer(variant, candidates, settings, data_quality, keys, cache):
+    missing = set()
+    staged = None
+    failure = None
+
+    def receive(requested):
+        nonlocal failure
+        try:
+            if failure is None and (staged is None or requested in missing):
+                evaluate()
+        except Exception as exc:
+            failure = exc
 
     def fresh(key):
         item = cache.get(key)
@@ -119,7 +143,7 @@ def run_with_floor55(candidates, settings, **kwargs):
     def evaluate():
         nonlocal staged
         missing.clear()
-        book = _book(main.DATA_DIR / ID)
+        book = _book(main.DATA_DIR / variant)
         # Only the private module buffers writes. Each retry starts from
         # committed state, replacing the entire provisional decision.
         rows, states = [], []
@@ -132,29 +156,28 @@ def run_with_floor55(candidates, settings, **kwargs):
                 price_lookup=lambda token: fresh(("price", token)),
                 integrity_lookup=entry,
                 exit_value_lookup=lambda pos: fresh(keys["exit_value_lookup"](pos)),
-                data_quality=kwargs.get("data_quality"),
+                data_quality=data_quality,
             )
         finally:
             book._append_csv, book._save_state = append, save
         state, = states
-        if set(state["models"]) != {ID}:
-            raise ValueError("Expected one isolated floor55 model")
+        if set(state["models"]) != {variant}:
+            raise ValueError("Expected one isolated paper model")
         staged = book, rows, state
 
-    result = main.run_paper_research(candidates, settings, **kwargs)
-    if not result.get("models"):
-        return result
-    try:
-        if failure is not None:
-            raise failure
-        if staged is None:
-            evaluate()
-        book, rows, state = staged
-        for path, row in rows:
-            book._append_csv(path, row)
-        book._save_state(state)
-        result[ID] = {"status": "EVALUATED"}
-    except Exception as exc:
-        result[ID] = {"status": "FAILED", "error": type(exc).__name__}
-        print(f"  PAPER {ID} FAILED: {type(exc).__name__}")
-    return result
+    def publish(result):
+        try:
+            if failure is not None:
+                raise failure
+            if staged is None:
+                evaluate()
+            book, rows, state = staged
+            for path, row in rows:
+                book._append_csv(path, row)
+            book._save_state(state)
+            result[variant] = {"status": "EVALUATED"}
+        except Exception as exc:
+            result[variant] = {"status": "FAILED", "error": type(exc).__name__}
+            print(f"  PAPER {variant} FAILED: {type(exc).__name__}")
+
+    return receive, publish
