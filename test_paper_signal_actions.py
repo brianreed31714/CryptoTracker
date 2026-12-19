@@ -1135,9 +1135,36 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
     def test_whale_omit_whale_live_exclusion_liquidity_and_failed_quote(self):
-        variant = regime_floor55.WHALE_OMIT_WHALE_ID
+        self._check_whale_rejections(regime_floor55.WHALE_OMIT_WHALE_ID, "PAPER_WHALE_OMIT_WHALE_ENABLED")
+
+    def test_whale_omit_ai_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(3, [6000 / 86, 1800 / 86, 0, 800 / 86], 49.88, omitted="ai",
+                                quant_score_raw=120, score_delta=0, whale_score_bonus=25,
+                                token_social_bonus=2.35)
+
+    def test_whale_omit_ai_ignores_assessment_and_confidence(self):
+        variant = regime_floor55.WHALE_OMIT_AI_ID
         folder = self.root / variant
-        with patch.dict("os.environ", {"PAPER_WHALE_OMIT_WHALE_ENABLED": "1"}):
+        flags = {"PAPER_WHALE_OMIT_QUANT_ENABLED": "1", "PAPER_WHALE_OMIT_AI_ENABLED": "1"}
+        with patch.dict("os.environ", flags):
+            for assessment, confidence in (("NEGATIVE", 100), ("POSITIVE", 50), ("POSITIVE", 100)):
+                self.cycle(quant_score_raw=120, score_delta=0, volume_acceleration=1,
+                           buy_sell_ratio_5m=1, volume_5m=100000, token_social_bonus=5,
+                           ai_confirmation_detail=dict(assessment=assessment, confidence=confidence),
+                           whale_score_bonus=10, passed=False)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in rows], [round(41.2 / .86, 6)] * 3)
+        self.assertTrue(all(r["reason"] == "no_eligible_candidate" for r in rows))
+        other = self.rows(self.root / regime_floor55.WHALE_OMIT_QUANT_ID / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in other], [28, 45.5, 63])
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_whale_omit_ai_live_exclusion_liquidity_and_failed_quote(self):
+        self._check_whale_rejections(regime_floor55.WHALE_OMIT_AI_ID, "PAPER_WHALE_OMIT_AI_ENABLED")
+
+    def _check_whale_rejections(self, variant, flag):
+        folder = self.root / variant
+        with patch.dict("os.environ", {flag: "1"}):
             self.assertNotIn(variant, self.cycle(live=True, passed=False))
             self.assertFalse(folder.exists())
             self.cycle(liquidity=19999)

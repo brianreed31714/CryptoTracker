@@ -44,7 +44,12 @@ WHALE3_ID = "dec13.whale_luna.weights_pct.3"
 WHALE4_ID = "dec13.whale_luna.weights_pct.4"
 WHALE_OMIT_QUANT_ID = "dec13.whale_luna.omit_and_renormalize.1"
 WHALE_OMIT_WHALE_ID = "dec13.whale_luna.omit_and_renormalize.2"
-WHALE_OMISSIONS = {WHALE_OMIT_QUANT_ID: "quant", WHALE_OMIT_WHALE_ID: "whale"}
+WHALE_OMIT_AI_ID = "dec13.whale_luna.omit_and_renormalize.3"
+WHALE_OMISSIONS = {
+    WHALE_OMIT_QUANT_ID: "quant",
+    WHALE_OMIT_WHALE_ID: "whale",
+    WHALE_OMIT_AI_ID: "ai",
+}
 
 
 def _without_whale_component(omitted):
@@ -327,6 +332,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(WHALE_OMIT_QUANT_ID)
     if os.getenv("PAPER_WHALE_OMIT_WHALE_ENABLED") == "1":
         variants.append(WHALE_OMIT_WHALE_ID)
+    if os.getenv("PAPER_WHALE_OMIT_AI_ENABLED") == "1":
+        variants.append(WHALE_OMIT_AI_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
