@@ -15,7 +15,8 @@ import paper_research_lab_v11_10 as main
 ID = "dec13.regime_filtered.score_floor.1"
 FLOOR60_ID = "dec13.regime_filtered.score_floor.2"
 FLOOR65_ID = "dec13.regime_filtered.score_floor.3"
-FLOORS = {ID: 55, FLOOR60_ID: 60, FLOOR65_ID: 65}
+FLOOR70_ID = "dec13.regime_filtered.score_floor.4"
+FLOORS = {ID: 55, FLOOR60_ID: 60, FLOOR65_ID: 65, FLOOR70_ID: 70}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 

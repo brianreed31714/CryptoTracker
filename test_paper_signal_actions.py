@@ -298,16 +298,45 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual(result[second]["status"], "EVALUATED")
         self.assertEqual(before, {p.name: p.read_bytes() for p in other.iterdir()})
 
-    def test_three_floors_share_quotes_and_persist_separate_stops(self):
+    def test_floor70_isolated_threshold_and_rollback(self):
+        third = "dec13.regime_filtered.score_floor.3"
+        fourth = "dec13.regime_filtered.score_floor.4"
+        directory = self.root / fourth
         with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1",
                                        "PAPER_REGIME_FLOOR65_ENABLED": "1"}):
+            with patch.dict("os.environ", {"PAPER_REGIME_FLOOR70_ENABLED": "1"}):
+                self.cycle(live=True, passed=False)
+                self.assertFalse(directory.exists())
+                result = self.cycle(volume_acceleration=1, buy_sell_ratio_5m=1, score_delta=42)
+            self.assertNotIn(fourth, result["models"])
+            self.assertEqual(result[fourth]["status"], "EVALUATED")
+            lower, = self.rows(self.root / third / lab.DECISION_FILE.name)
+            upper, = self.rows(directory / lab.DECISION_FILE.name)
+            self.assertTrue(65 <= float(upper["score"]) < 70, upper["score"])
+            self.assertEqual(lower["score"], upper["score"])
+            self.assertEqual((lower["action"], upper["action"]), ("ENTER", "REJECT"))
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            parent = lab.asdict(lab.MODEL_SPECS["regime_filtered"])
+            self.assertEqual(state["spec"], dict(parent, threshold=70))
+            self.assertEqual(set(state["models"]), {fourth})
+            self.assertIsNone(state["models"][fourth]["position"])
+            before = {p.name: p.read_bytes() for p in directory.iterdir()}
+            result = self.cycle(price=.9)
+            self.assertNotIn(fourth, result)
+            self.assertEqual(result[third]["status"], "EVALUATED")
+            self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_four_floors_share_quotes_and_persist_separate_stops(self):
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1",
+                                       "PAPER_REGIME_FLOOR65_ENABLED": "1",
+                                       "PAPER_REGIME_FLOOR70_ENABLED": "1"}):
             self.cycle()
             self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
             regime_floor55._book.cache_clear()
             result = self.cycle(price=.9)
         self.assertEqual(sum(e["action"] == "SELL" for e in result["trade_events"]),
                          sum(c[0] == "exit" for c in self.calls))
-        for i in (1, 2, 3):
+        for i in (1, 2, 3, 4):
             variant = f"dec13.regime_filtered.score_floor.{i}"
             directory = self.root / variant
             buy, sell = self.rows(directory / lab.TRADE_FILE.name)
