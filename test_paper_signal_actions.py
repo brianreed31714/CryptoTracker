@@ -1,8 +1,12 @@
+import csv
+import json
+from datetime import datetime, timedelta
 import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 import paper_research_lab_v11_10 as lab
+from research import regime_floor55
 
 class SignalActionsTest(unittest.TestCase):
     def run_cycle(self, rows=(), position=None, safe=False):
@@ -74,6 +78,174 @@ class StrategySentenceTests(unittest.TestCase):
         self.assertIn('NEW_EXIT', text)
         text = lab.trade_alert_sentence({'model': 'balanced_ev', 'action': 'BUY'})
         self.assertNotIn('score', text)
+
+
+class RegimeFloor55Test(unittest.TestCase):
+    variant = "dec13.regime_filtered.score_floor.1"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.book = self.root / self.variant
+        files = {key: self.root / getattr(lab, key).name for key in (
+            "STATE_FILE", "TRADE_FILE", "DECISION_FILE", "EQUITY_FILE",
+            "SHADOW_TRADE_FILE", "OBS_FILE")}
+        paths = patch.multiple(lab, DATA_DIR=self.root, **files)
+        paths.start()
+        self.addCleanup(paths.stop)
+        env = patch.dict("os.environ", {"PAPER_RESEARCH_ENABLED": "1",
+                         "PAPER_SHADOW_EXPERIMENTS_ENABLED": "0",
+                         "PAPER_STARTING_EQUITY_USDC": "15"}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.calls = []
+
+    def cycle(self, price=1, enabled=True, live=False, passed=True):
+        candidate = dict(token_address="test-mint", symbol="TEST", price_usd=price,
+                         momentum_state="SURGING" if price == 1 else "COOLING",
+                         liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
+                         volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
+                         price_5m=6, price_1h=12, quant_score_raw=110)
+
+        def quote(c, size):
+            self.calls.append(("entry", c["token_address"], size))
+            return dict(passed=passed, worst_roundtrip_pct=99.6, reasons=[] if passed else ["fail"],
+                        samples=[dict(return_pct=99.6, token_raw=100)])
+
+        def sell(pos):
+            self.calls.append(("exit", pos["token_address"], pos["entry_token_raw"]))
+            return 1.32
+
+        opt_in = {"PAPER_REGIME_FLOOR55_ENABLED": "1"} if enabled else {}
+        with patch.dict("os.environ", opt_in):
+            return regime_floor55.run_with_floor55(
+                [candidate], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell)
+
+    def rows(self, path):
+        with path.open(encoding="utf-8", newline="") as stream:
+            return list(csv.DictReader(stream))
+
+    def test_independent_entry_restart_and_stop(self):
+        result = self.cycle()
+        self.assertEqual(result[self.variant]["status"], "EVALUATED")
+        self.assertNotIn(self.variant, result["models"])
+        self.assertNotIn(self.variant, lab.MODEL_SPECS)
+        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        path = self.book / "state.json"
+        initial = json.loads(path.read_text())
+        self.assertEqual(initial["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+        self.assertEqual(initial["spec"]["threshold"], 55)
+        self.assertEqual(initial["models"][self.variant]["position"]["entry_token_raw"], 100)
+        self.assertEqual(initial["lab_sha256"], lab._STRATEGY16_LAB_SOURCE_SHA256)
+        # Each new callback reloads its book from disk. An occupied book cannot rebuy.
+        self.cycle()
+        self.calls.clear()
+        result = self.cycle(price=.9)
+        self.assertEqual(sum(call[0] == "exit" for call in self.calls),
+                         sum(e["action"] == "SELL" for e in result["trade_events"]))
+        self.assertTrue(all(e["model"] != self.variant for e in result["trade_events"]))
+        saved = json.loads(path.read_text())["models"][self.variant]
+        self.assertIsNone(saved["position"])
+        self.assertEqual(saved["completed"], 1)
+        self.assertAlmostEqual(saved["realized_pnl"], -.18)
+        trades = self.rows(self.book / lab.TRADE_FILE.name)
+        self.assertEqual([(t["model"], t["action"]) for t in trades],
+                         [(self.variant, "BUY"), (self.variant, "SELL")])
+        self.assertEqual(trades[-1]["exit_quote_status"], "EXECUTABLE_JUPITER")
+        self.assertEqual(trades[-1]["reason"], "STOP")
+        self.assertEqual(self.rows(self.book / lab.EQUITY_FILE.name)[-1]["equity"], "14.82")
+        for main in (lab.TRADE_FILE, lab.EQUITY_FILE, lab.STATE_FILE, lab.DECISION_FILE):
+            self.assertNotIn(self.variant, main.read_text())
+
+    def test_disabled_and_live_never_enroll_or_inherit_parent(self):
+        self.cycle(enabled=False)
+        self.cycle(live=True)
+        self.assertFalse(self.book.exists())
+        result = self.cycle(price=.9)
+        self.assertEqual(result["models"]["regime_filtered"]["completed"], 1)
+        self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
+        self.assertEqual(self.rows(self.book / lab.EQUITY_FILE.name)[0]["equity"], "15.0")
+        self.assertEqual(self.rows(self.book / lab.DECISION_FILE.name)[0]["action"], "REJECT")
+
+    def test_failed_quote_cannot_open(self):
+        self.cycle(passed=False)
+        self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
+
+    def test_expired_quote_cannot_open(self):
+        # The variant runs after the main books have finished writing.
+        with patch.object(regime_floor55, "monotonic", side_effect=lambda: 0 if not lab.STATE_FILE.exists() else 31):
+            result = self.cycle()
+        self.assertIsNotNone(result["models"]["regime_filtered"]["position"])
+        self.assertEqual(self.rows(self.book / lab.DECISION_FILE.name)[0]["action"], "REJECT")
+        self.assertFalse((self.book / lab.TRADE_FILE.name).exists())
+
+    def test_occupied_parent_shared_quotes_and_rollback(self):
+        def candidate(token, price=1):
+            return dict(token_address=token, symbol=token, price_usd=price,
+                        momentum_state="SURGING" if price == 1 else "COOLING",
+                        liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
+                        volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
+                        price_5m=6, price_1h=12, quant_score_raw=110)
+
+        def cycle(*items, enabled=True, quote_ok=True, proceeds=1.32):
+            def quote(c, size):
+                rt = 98.8 if c["token_address"] == "A" else 99.6
+                return dict(passed=quote_ok, worst_roundtrip_pct=rt if quote_ok else 0,
+                            samples=[dict(return_pct=rt, token_raw=100)])
+            with patch.dict("os.environ", {"PAPER_REGIME_FLOOR55_ENABLED": str(int(enabled)),
+                                           "PAPER_SHADOW_EXPERIMENTS_ENABLED": "1"}):
+                result = regime_floor55.run_with_floor55(
+                    list(items), {"LIVE_TRADING": False}, integrity_lookup=quote,
+                    exit_value_lookup=lambda p: proceeds)
+            self.assertEqual(result["models"]["regime_filtered"]["position"]["token_address"], "A")
+            for item in items:
+                self.assertNotIn(self.variant, item["paper_model_scores"])
+            return result
+
+        cycle(candidate("A"), enabled=False)
+        cycle(candidate("B"), candidate("A"), quote_ok=False)
+        trades = self.book / lab.TRADE_FILE.name
+        self.assertFalse(trades.exists())
+        result = cycle(candidate("B"), candidate("A"))
+        self.assertEqual(result["models"]["low_friction"]["position"]["token_address"], "B")
+        self.assertEqual(self.rows(trades)[0]["token_address"], "B")
+        cycle(candidate("A"))
+        decisions = self.book / lab.DECISION_FILE.name
+        self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_PRICE")
+        cycle(candidate("B", .9), candidate("A", .99), proceeds=None)
+        sale = self.rows(trades)[-1]
+        self.assertEqual((sale["action"], sale["reason"], sale["exit_quote_status"]),
+                         ("SELL", "STOP", "MARK_FALLBACK"))
+        self.assertEqual(sale["exit_value_usdc"], "")
+        snapshot = {p.name: p.read_bytes() for p in self.book.iterdir()}
+        cycle(candidate("A"), enabled=False)
+        self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.book.iterdir()})
+
+    def test_variant_only_stop_and_max_hold_use_parent_mark_costs(self):
+        for reason, price, age, net in (("STOP", .9, 1, -10.4), ("MAX_HOLD", 1.01, 46, .6)):
+            with self.subTest(reason=reason):
+                self.cycle()
+                # Only the controls exit while the separate paper book is disabled.
+                controls = self.cycle(price=.9, enabled=False, passed=False)
+                self.assertFalse(any(m["position"] for m in controls["models"].values()))
+                self.calls.clear()
+                book = regime_floor55._book(self.book)
+                future = datetime.now() + timedelta(minutes=age)
+                with patch.object(book, "datetime", wraps=datetime) as clock:
+                    clock.now.return_value = future
+                    result = self.cycle(price=price, passed=False)
+                self.assertEqual(result[self.variant]["status"], "EVALUATED")
+                self.assertFalse(any(call[0] == "exit" for call in self.calls))
+                self.assertIsNone(json.loads(book.STATE_FILE.read_text())["models"][self.variant]["position"])
+                sale = self.rows(book.TRADE_FILE)[-1]
+                self.assertEqual((sale["model"], sale["action"], sale["reason"]),
+                                 (self.variant, "SELL", reason))
+                self.assertEqual(sale["exit_quote_status"], "MARK_FALLBACK")
+                self.assertEqual(sale["exit_value_usdc"], "")
+                self.assertAlmostEqual(float(sale["estimated_cost_pct"]), .4)
+                self.assertAlmostEqual(float(sale["net_return_pct"]), net)
+                self.assertAlmostEqual(float(sale["realized_pnl_usd"]), 1.5 * net / 100)
 
 
 if __name__=='__main__':

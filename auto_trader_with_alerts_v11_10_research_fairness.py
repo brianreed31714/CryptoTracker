@@ -8474,7 +8474,13 @@ def run_cycle(
                 # A bad/absent optional activation never suppresses the 15
                 # existing paper books or changes their execution parameters.
                 print(f"  STRATEGY16 ACTIVATION WARNING: {type(exc).__name__}")
-            paper_result = paper_lab.run_paper_research(
+            paper_cycle = paper_lab.run_paper_research
+            if settings.get("LIVE_TRADING") is False and os.getenv("PAPER_REGIME_FLOOR55_ENABLED") == "1":
+                try:
+                    from research.regime_floor55 import run_with_floor55 as paper_cycle
+                except Exception as exc:
+                    print(f"  FLOOR55 IMPORT WARNING: {type(exc).__name__}")
+            paper_result = paper_cycle(
                 candidates,
                 settings,
                 price_lookup=direct_token_market_snapshot,
