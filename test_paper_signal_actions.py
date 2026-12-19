@@ -766,7 +766,7 @@ class RegimeFloor55Test(unittest.TestCase):
                          ["RISK_ON", "NEUTRAL", "RISK_ON"])
         self.assertFalse((directory / lab.TRADE_FILE.name).exists())
 
-    def _early_cycle(self, delta=42, price=1, roundtrip=99.6, live=False, peers=()):
+    def _early_cycle(self, delta=42, price=1, roundtrip=99.6, live=False, peers=(), sequence=None):
         candidate = dict(token_address="early-mint", symbol="EARLY", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=40, sells_5m=20, volume_5m=25000,
@@ -786,7 +786,76 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.dict("os.environ", {"PAPER_REGIME_FLOOR55_ENABLED": "1"}):
             return regime_floor55.run_with_floor55(
                 [candidate, *peers], {"LIVE_TRADING": live, "EARLY_ACCEL_TRADE_SIZE_USDC": .60},
-                integrity_lookup=quote, exit_value_lookup=sell)
+                integrity_lookup=quote, exit_value_lookup=sell, scan_sequence=sequence)
+
+    def test_early_confirm_two_signals_at_floor_shared_quote_reload_stop_and_disable(self):
+        variant = regime_floor55.EARLY_CONFIRM_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_CONFIRM2_ENABLED": "1"}):
+            self._early_cycle(delta=28, roundtrip=98, sequence=1)
+            self.calls.clear()
+            result = self._early_cycle(delta=28, roundtrip=99, sequence=2)
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
+            self.assertEqual(state["confirmations"], 2)
+            self.assertEqual(state["models"][variant]["position"]["size_usdc"], .60)
+            decisions = self.rows(folder / lab.DECISION_FILE.name)
+            self.assertEqual([(float(r["score"]), r["action"]) for r in decisions],
+                             [(62, "REJECT"), (62, "ENTER")])
+            regime_floor55._book.cache_clear()
+            self._early_cycle(price=.90, sequence=3)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.94)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self._early_cycle(sequence=4))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_early_confirm_reset_mint_gap_repeat_quality_duplicate_and_restart(self):
+        folder = self.root / regime_floor55.EARLY_CONFIRM_ID
+        with patch.dict("os.environ", {"PAPER_EARLY_CONFIRM2_ENABLED": "1"}):
+            self.cycle(passed=False, sequence=1)
+            self.cycle(passed=False, sequence=2, token_address="different")
+            self.cycle(passed=False, sequence=3)
+            self.cycle(passed=False, sequence=5)
+            self.cycle(passed=False, sequence=5)
+            self.cycle(passed=False, sequence=6)
+            self.cycle(passed=False, sequence=7, quality={"flags": "GAP"})
+            self.cycle(passed=False, sequence=8)
+            self.cycle(passed=False, sequence=9, peers=[dict(token_address="test-mint")])
+            self.cycle(passed=False, sequence=10)
+            regime_floor55._book.cache_clear()
+            self.cycle(passed=False, sequence=11)
+            self.cycle(passed=False, sequence=12)
+            self.cycle(passed=False, sequence=13, liquidity=19999)
+            self.cycle(passed=False, sequence=14)
+            self.cycle(passed=False)
+        obs = self.rows(folder / lab.OBS_FILE.name)
+        self.assertEqual([int(r["confirmations"]) for r in obs],
+                         [1, 1, 1, 1, 0, 1, 0, 1, 0, 0, 1, 1, 2, 0, 1, 0])
+        rows = self.rows(folder / lab.EQUITY_FILE.name)
+        self.assertEqual([r["scan_sequence"] for r in rows if r["confirmed_mints"] == "1"], ["12"])
+        self.assertEqual(self.rows(folder / lab.DECISION_FILE.name)[11]["reason"], "no_executable_quote")
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_early_confirm_no_live_or_reuse_of_previous_quote_when_parent_occupied(self):
+        variant = regime_floor55.EARLY_CONFIRM_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_CONFIRM2_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, sequence=1, passed=False))
+            self.assertFalse(folder.exists())
+            result = self.cycle(sequence=1)
+            self.assertTrue(result["models"]["early_breakout"]["position"])
+            self.calls.clear()
+            self.cycle(sequence=2)
+            self.assertNotIn(("entry", "test-mint", .75), self.calls)
+        self.assertEqual([r["reason"] for r in self.rows(folder / lab.DECISION_FILE.name)],
+                         ["no_eligible_candidate", "no_executable_quote"])
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
     def test_early62_matches_parent_below_and_at_floor_with_independent_state(self):
         variant = "dec13.early_breakout.score_floor.1"
