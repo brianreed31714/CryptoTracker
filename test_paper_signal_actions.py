@@ -766,7 +766,7 @@ class RegimeFloor55Test(unittest.TestCase):
                          ["RISK_ON", "NEUTRAL", "RISK_ON"])
         self.assertFalse((directory / lab.TRADE_FILE.name).exists())
 
-    def _early_cycle(self, delta=42, price=1, roundtrip=99.6, live=False):
+    def _early_cycle(self, delta=42, price=1, roundtrip=99.6, live=False, peers=()):
         candidate = dict(token_address="early-mint", symbol="EARLY", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=40, sells_5m=20, volume_5m=25000,
@@ -785,7 +785,7 @@ class RegimeFloor55Test(unittest.TestCase):
 
         with patch.dict("os.environ", {"PAPER_REGIME_FLOOR55_ENABLED": "1"}):
             return regime_floor55.run_with_floor55(
-                [candidate], {"LIVE_TRADING": live, "EARLY_ACCEL_TRADE_SIZE_USDC": .60},
+                [candidate, *peers], {"LIVE_TRADING": live, "EARLY_ACCEL_TRADE_SIZE_USDC": .60},
                 integrity_lookup=quote, exit_value_lookup=sell)
 
     def test_early62_matches_parent_below_and_at_floor_with_independent_state(self):
@@ -817,6 +817,75 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_early62_does_not_borrow_normal_quote_or_bypass_parent_cost_floor(self):
         self._check_early_cost(1, 62, 28)
+
+    @staticmethod
+    def _early_peers(count, move=1):
+        return [dict(token_address=f"peer-{i}", price_usd=1, liquidity=20000,
+                     price_5m=move, quant_score_raw=45,
+                     momentum_state="SURGING" if i == 0 else "COOLING")
+                for i in range(count)]
+
+    def test_early_risk_rejects_neutral_and_off_while_controls_enter(self):
+        variant = "dec13.early_breakout.risk_on_only.1"
+        flags = {f"PAPER_EARLY_FLOOR{floor}_ENABLED": "1" for floor in (62, 68, 74)}
+        flags["PAPER_EARLY_RISK_ON_ENABLED"] = "1"
+        with patch.dict("os.environ", flags):
+            result = self._early_cycle(delta=56, peers=self._early_peers(25))
+            for model in regime_floor55.EARLY_FLOORS:
+                row, = self.rows(self.root / model / lab.DECISION_FILE.name)
+                self.assertEqual(row["action"], "ENTER")
+            self.assertTrue(result["models"]["early_breakout"]["position"])
+            self._early_cycle(delta=56, peers=self._early_peers(24, 0))
+            self._early_cycle(delta=56, peers=self._early_peers(24, -3))
+        rows = self.rows(self.root / variant / lab.DECISION_FILE.name)
+        self.assertEqual([r["regime"] for r in rows], ["NEUTRAL", "NEUTRAL", "RISK_OFF"])
+        self.assertTrue(all(r["action"] == "REJECT" and float(r["score"]) == 74 for r in rows))
+        self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
+
+    def test_early_risk_boundary_entry_restart_off_stop_and_disable(self):
+        variant = "dec13.early_breakout.risk_on_only.1"
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_RISK_ON_ENABLED": "1"}):
+            result = self._early_cycle(delta=28, roundtrip=99, peers=self._early_peers(24))
+            self.assertEqual(result["regime"]["breadth"], .08)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            parent = lab.MODEL_SPECS["early_breakout"]
+            self.assertFalse(parent.requires_risk_on)
+            self.assertEqual(state["spec"], dict(lab.asdict(parent), requires_risk_on=True))
+            self.assertEqual(set(state["models"]), {variant})
+            pos = state["models"][variant]["position"]
+            self.assertEqual((pos["size_usdc"], pos["entry_token_raw"]), (.60, 60))
+            row, = self.rows(folder / lab.DECISION_FILE.name)
+            self.assertEqual((row["regime"], float(row["score"]), row["action"]), ("RISK_ON", 62, "ENTER"))
+            regime_floor55._book.cache_clear()
+            self.assertEqual(self._early_cycle(price=.90)["regime"]["name"], "RISK_OFF")
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.94)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self._early_cycle())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_early_risk_skips_live_mode(self):
+        variant = regime_floor55.EARLY_RISK_ON_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_RISK_ON_ENABLED": "1"}):
+            self.assertNotIn(variant, self._early_cycle(live=True))
+            self.assertFalse(folder.exists())
+
+    def test_early_risk_keeps_cost_floor(self):
+        variant = regime_floor55.EARLY_RISK_ON_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_EARLY_RISK_ON_ENABLED": "1"}):
+            self._early_cycle(roundtrip=98.99)
+        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        row, = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual((row["action"], row["reason"]), ("REJECT", "roundtrip_below_model_floor"))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
     def test_early68_rejects_below_floor_while_parent_enters(self):
         variant = regime_floor55.EARLY68_ID
