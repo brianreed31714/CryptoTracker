@@ -8236,12 +8236,18 @@ def display_candidate(candidate):
     )
 
 
+_PAPER_SCAN_SEQUENCE = 0
+
+
 def run_cycle(
     settings,
     api_key,
     signer,
     wallet_address,
 ):
+    # Count attempts before any early return so missed scans break paper streaks.
+    global _PAPER_SCAN_SEQUENCE
+    _PAPER_SCAN_SEQUENCE += 1
     print()
     print(
         f"[{datetime.now():%Y-%m-%d %H:%M:%S}] "
@@ -8475,9 +8481,11 @@ def run_cycle(
                 # existing paper books or changes their execution parameters.
                 print(f"  STRATEGY16 ACTIVATION WARNING: {type(exc).__name__}")
             paper_cycle = paper_lab.run_paper_research
+            paper_context = {}
             if settings.get("LIVE_TRADING") is False and os.getenv("PAPER_REGIME_FLOOR55_ENABLED") == "1":
                 try:
                     from research.regime_floor55 import run_with_floor55 as paper_cycle
+                    paper_context["scan_sequence"] = _PAPER_SCAN_SEQUENCE
                 except Exception as exc:
                     print(f"  FLOOR55 IMPORT WARNING: {type(exc).__name__}")
             paper_result = paper_cycle(
@@ -8500,6 +8508,7 @@ def run_cycle(
                     "flags": "" if helius_data_quality() == "AVAILABLE" else "HELIUS_UNAVAILABLE_OPTIONAL",
                 },
                 strategy16_observer=strategy16_observer,
+                **paper_context,
             )
             if paper_result.get("strategy16", {}).get("status") == "OBSERVER_FAILED":
                 print("  STRATEGY16 OBSERVER WARNING: study cycle failed; inspect its private database")

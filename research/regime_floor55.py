@@ -26,6 +26,8 @@ BREADTH12_ID = "dec13.regime_filtered.breadth_pct.2"
 BREADTH16_ID = "dec13.regime_filtered.breadth_pct.3"
 BREADTH20_ID = "dec13.regime_filtered.breadth_pct.4"
 BREADTH = {BREADTH8_ID: 8, BREADTH12_ID: 12, BREADTH16_ID: 16, BREADTH20_ID: 20}
+SAMPLES2_ID = "dec13.regime_filtered.consecutive_samples.1"
+SAMPLES = {SAMPLES2_ID: 2}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -52,7 +54,22 @@ def _breadth_snapshot(candidates, regime, quality_flags):
                 breadth_missing=missing, breadth_complete=complete)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH))
+def _sample(book, candidates, quality, sequence):
+    # The producer numbers scan attempts, including those that never reach
+    # the lab. Only the previous published sample in this process can count.
+    regime = book._regime(candidates)
+    audit = _breadth_snapshot(candidates, regime, (quality or {}).get("flags"))
+    previous, run = getattr(book, "_published_sample", (None, 0))
+    valid = type(sequence) is int and sequence > 0
+    adjacent = valid and previous is not None and sequence == previous + 1
+    qualifies = (valid and (previous is None or sequence > previous)
+                 and audit["breadth_complete"] and regime["name"] == "RISK_ON")
+    return dict(audit, scan_sequence=sequence if valid else None,
+                previous_sequence=previous, consecutive_scan=adjacent,
+                risk_on_run=(run + 1 if adjacent else 1) if qualifies else 0)
+
+
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES))
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -64,6 +81,9 @@ def _book(directory):
     elif variant in BREADTH:
         model = parent
         suffix = f"breadth{BREADTH[variant]}"
+    elif variant in SAMPLES:
+        model = parent
+        suffix = f"samples{SAMPLES[variant]}"
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -115,6 +135,19 @@ def _book(directory):
 
         book._regime = breadth_regime
 
+    if variant in SAMPLES:
+        required = SAMPLES[variant]
+        identity["consecutive_samples"] = required
+        parent_gate = book._model_safety_pass
+
+        def sample_gate(name, candidate, spec, regime, score):
+            safe, reasons = parent_gate(name, candidate, spec, regime, score)
+            if safe and book._sample_audit["risk_on_run"] < required:
+                return False, ["consecutive_samples"]
+            return safe, reasons
+
+        book._model_safety_pass = sample_gate
+
     def load_book(seed):
         if not book.STATE_FILE.exists():
             if any(directory.glob("*.csv")):
@@ -140,7 +173,7 @@ def _book(directory):
     return book
 
 
-def run_with_floor55(candidates, settings, **kwargs):
+def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
     """Run controls once. Only the controls can invoke the supplied providers."""
     if settings.get("LIVE_TRADING") is not False or os.getenv("PAPER_REGIME_FLOOR55_ENABLED") != "1":
         return main.run_paper_research(candidates, settings, **kwargs)
@@ -151,12 +184,14 @@ def run_with_floor55(candidates, settings, **kwargs):
                     if os.getenv(f"PAPER_REGIME_LIQUIDITY{minimum}_ENABLED") == "1")
     variants.extend(variant for variant, pct in BREADTH.items()
                     if os.getenv(f"PAPER_REGIME_BREADTH{pct}_ENABLED") == "1")
+    variants.extend(variant for variant, count in SAMPLES.items()
+                    if os.getenv(f"PAPER_REGIME_SAMPLES{count}_ENABLED") == "1")
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
         "exit_value_lookup": lambda p: ("exit", p.get("token_address"), p.get("entry_token_raw")),
     }
-    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache)
+    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache, scan_sequence)
                  for v in variants]
 
     def record(lookup, key):
@@ -185,7 +220,7 @@ def run_with_floor55(candidates, settings, **kwargs):
     return result
 
 
-def _observer(variant, candidates, settings, data_quality, keys, cache):
+def _observer(variant, candidates, settings, data_quality, keys, cache, scan_sequence):
     missing = set()
     staged = None
     failure = None
@@ -218,6 +253,8 @@ def _observer(variant, candidates, settings, data_quality, keys, cache):
         nonlocal staged
         missing.clear()
         book = _book(main.DATA_DIR / variant)
+        if variant in SAMPLES:
+            book._sample_audit = _sample(book, candidates, data_quality, scan_sequence)
         # Only the private module buffers writes. Each retry starts from
         # committed state, replacing the entire provisional decision.
         rows, states = [], []
@@ -240,6 +277,10 @@ def _observer(variant, candidates, settings, data_quality, keys, cache):
         if variant in BREADTH:
             equity, = (row for path, row in rows if path == book.EQUITY_FILE)
             equity.update(_breadth_snapshot(candidates, state["last_regime"], equity["data_quality_flags"]))
+        if variant in SAMPLES:
+            equity, = (row for path, row in rows if path == book.EQUITY_FILE)
+            equity.update(book._sample_audit)
+            state["sample"] = book._sample_audit
         staged = book, rows, state
 
     def publish(result):
@@ -252,6 +293,9 @@ def _observer(variant, candidates, settings, data_quality, keys, cache):
             for path, row in rows:
                 book._append_csv(path, row)
             book._save_state(state)
+            if variant in SAMPLES:
+                sample = state["sample"]
+                book._published_sample = sample["scan_sequence"], sample["risk_on_run"]
             result[variant] = {"status": "EVALUATED"}
         except Exception as exc:
             result[variant] = {"status": "FAILED", "error": type(exc).__name__}
