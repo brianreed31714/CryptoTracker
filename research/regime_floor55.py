@@ -35,6 +35,7 @@ EARLY62_ID = "dec13.early_breakout.score_floor.1"
 EARLY68_ID = "dec13.early_breakout.score_floor.2"
 EARLY74_ID = "dec13.early_breakout.score_floor.3"
 EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74, EARLY62_ID: 62}
+EARLY_RISK_ON_ID = "dec13.early_breakout.risk_on_only.1"
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -96,7 +97,7 @@ def _rising_sample(book, candidates, quality, sequence):
                 breadth_rising=rising)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + 1)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + 2)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -117,6 +118,9 @@ def _book(directory):
     elif variant in EARLY_FLOORS:
         model = replace(main.MODEL_SPECS["early_breakout"], threshold=EARLY_FLOORS[variant])
         suffix = f"early{EARLY_FLOORS[variant]}"
+    elif variant == EARLY_RISK_ON_ID:
+        model = replace(main.MODEL_SPECS["early_breakout"], requires_risk_on=True)
+        suffix = "earlyRiskOn"
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -235,6 +239,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(RISING_ID)
     variants.extend(variant for variant, floor in EARLY_FLOORS.items()
                     if os.getenv(f"PAPER_EARLY_FLOOR{floor}_ENABLED") == "1")
+    if os.getenv("PAPER_EARLY_RISK_ON_ENABLED") == "1":
+        variants.append(EARLY_RISK_ON_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
