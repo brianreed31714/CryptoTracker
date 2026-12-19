@@ -316,7 +316,8 @@ class Scans(unittest.TestCase):
         trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
-        prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1)
+        prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1,
+                     selection_scope="selection_consistency_only")
         def read():
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
         self.assertFalse(read()["roster_fresh"])
@@ -589,15 +590,48 @@ class Scans(unittest.TestCase):
         rows[0]["price_usd"] = 2
         self.assertRaises(ValueError,check_selection,trace,ms,{},rows)
 
+    def legacy_scan(self, addresses):
+        trace, rows = self.scan(addresses)
+        # This mock scanner cannot freeze selection. Explicitly construct
+        # the older fixture format for tests of pre-instrumentation records.
+        for key in ("before_discovery", "after_selection", "after_scan"):
+            self.assertIsNone(trace.pop(key))
+        return trace, rows
+
+    def test_failed_capture_retains_diagnostics_but_cannot_claim_freshness(self):
+        trace, rows = self.scan(["accepted"])
+        legacy, _ = self.legacy_scan(["accepted"])
+        def read(data):
+            return inspect_scan(data, rows, time_ns(), 30_000_000_000, None, legacy_fixture=True)
+        for data in (legacy, dict(legacy,legacy_fixture=True)):
+            blocked = inspect_scan(data, rows, time_ns(), 30_000_000_000, None)
+            self.assertFalse(blocked["roster_fresh"] or blocked["complete"])
+            self.assertEqual(blocked["selection_scope"], "missing_selection")
+        diagnostic = read(legacy)
+        self.assertTrue(diagnostic["roster_fresh"])
+        self.assertEqual(diagnostic["selection_scope"], "legacy_analysis_only")
+        self.assertFalse(diagnostic["prospective_confirmation_allowed"])
+        for key in ("before_discovery", "after_selection", "after_scan",
+                    "dex_feeds", "external", "selection"):
+            with self.subTest(key=key):
+                self.assertFalse(read(dict(legacy, **{key:None}))["complete"])
+        legacy["outcomes"][0]["expected_filter"] = True
+        for current in (trace, legacy):
+            result = read(current)
+            self.assertEqual(result["counts"]["candidate"], 1)
+            self.assertIsNotNone(result["timing"])
+            self.assertFalse(result["roster_fresh"])
+            self.assertEqual(result["consecutive_rosters"], 0)
+
     def test_coverage_counts_and_source_age(self):
         trace,rows = self.scan(["accepted","excluded","bad","empty","capped"],4)
         result = inspect_scan(trace,rows,time_ns(),30_000_000_000,None)
         self.assertEqual(result["counts"],dict(candidate=1,filtered=1,error=1,no_pair=1))
         self.assertEqual(result["capped"],1)
         self.assertFalse(result["complete"])
-        trace,rows = self.scan(["accepted","excluded"])
-        self.assertTrue(inspect_scan(trace,rows,time_ns(),30_000_000_000,None)["roster_fresh"])
-        self.assertFalse(inspect_scan(trace,rows,time_ns()+31_000_000_000,30_000_000_000,None)["roster_fresh"])
+        trace,rows = self.legacy_scan(["accepted","excluded"])
+        self.assertTrue(inspect_scan(trace,rows,time_ns(),30_000_000_000,None,legacy_fixture=True)["roster_fresh"])
+        self.assertFalse(inspect_scan(trace,rows,time_ns()+31_000_000_000,30_000_000_000,None,legacy_fixture=True)["roster_fresh"])
         self.assertRaises(ValueError,inspect_scan,trace,[],time_ns(),30_000_000_000,None)
         trace["outcomes"][0]["mint"] = "other"
         self.assertRaises(ValueError,inspect_scan,trace,rows,time_ns(),30_000_000_000,None)
@@ -649,7 +683,7 @@ class Scans(unittest.TestCase):
         trace = dict(session=1, attempt=1, started=2, selected=["A"], active=1,
                      outcomes=[outcome])
         def inspect(data, start=5):
-            return inspect_scan(data, rows, 10, 30, None, lab_start=start)
+            return inspect_scan(data, rows, 10, 30, None, lab_start=start, legacy_fixture=True)
         self.assertTrue(inspect(trace)["roster_fresh"])
         timed = dict(trace, scan_returned=5, outcomes=[dict(outcome, appended=5)])
         self.assertTrue(inspect(timed)["roster_fresh"])
@@ -660,7 +694,7 @@ class Scans(unittest.TestCase):
                     dict(timed, scan_returned=6, outcomes=[dict(outcome, appended=6)])):
             self.assertRaises(ValueError, inspect, bad)
         # In a scan-only diagnostic, the later return is still before check time.
-        self.assertTrue(inspect_scan(dict(trace, scan_returned=6), rows, 10, 30, None)["roster_fresh"])
+        self.assertTrue(inspect_scan(dict(trace, scan_returned=6), rows, 10, 30, None, legacy_fixture=True)["roster_fresh"])
 
     def test_request_time_is_separate_from_enrichment(self):
         ticks = iter([1, 5,7,8, 10,13, 14,25, 26,31, 34])
@@ -715,7 +749,7 @@ class Scans(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, isolated(Path(tmp), False) as lab, \
                 closing(sqlite3.connect(":memory:")) as db, \
                 patch.dict(os.environ, {"PAPER_RESEARCH_LOG_TOP_N": "25"}):
-            trace, _ = self.scan(addresses)
+            trace, _ = self.legacy_scan(addresses)
             # Put the strongest candidate just beyond the logged prefix.
             rows = [dict(fixture.c, token_address=mint, liquidity=10000,
                          quant_score_raw=3) for mint in addresses]
@@ -744,7 +778,7 @@ class Scans(unittest.TestCase):
             def control(rows,settings,**kw):
                 return "unchanged"
             for session,attempt,expected in ((1,1,1),(1,2,2),(1,4,1),(2,1,1)):
-                trace,rows = self.scan(["accepted"])
+                trace,rows = self.legacy_scan(["accepted"])
                 trace.update(session=session,attempt=attempt,enriched=time_ns())
                 result = run_cycle(control,rows,{},lab=base.lab,pilot_db=db,
                                    freshness_ns=30_000_000_000,scan_trace=trace)

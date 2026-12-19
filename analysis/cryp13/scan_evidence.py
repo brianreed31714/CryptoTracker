@@ -158,7 +158,8 @@ def enrichment_times(stages,returned,enriched):
     return durations
 
 
-def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
+def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_fixture=False):
+    require(type(legacy_fixture) is bool)
     require("invalid" not in trace)
     session,attempt,start = (trace[k] for k in ("session","attempt","started"))
     require(all(type(v) is int and v>0 for v in (session,attempt,start,checked_ns,ttl)))
@@ -228,7 +229,17 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                          outcomes_complete=bool(selected) and not (counts["error"] or counts["no_pair"]),
                          grants_eligibility=False)
     adjacent = bool(prior and prior["session"]==session and prior["attempt"]+1==attempt)
-    discovery_ok = True
+    # Preserve counts and timing after a failed capture. Only a legacy
+    # fixture without any selection instrumentation can omit the proof.
+    selection_fields = ("before_discovery", "after_selection", "after_scan",
+                        "dex_feeds", "external", "selection", "discovery")
+    legacy = legacy_fixture and not (any(key in trace for key in selection_fields) or
+                                     any("expected_filter" in o for o in outcomes))
+    discovery_ok = legacy
+    scope = "legacy_analysis_only" if legacy else "missing_selection"
+    if trace.get("selection") is not None:
+        scope = "selection_consistency_only"
+    adjacent = adjacent and prior.get("selection_scope")==scope
     if "discovery" in trace:
         require(trace.get("selection") is not None)
     if trace.get("selection") is not None:
@@ -275,7 +286,8 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None):
                           lab_to_check_ns=checked_ns-lab_start)
     else:
         require("enriched" not in trace)
-    return dict(timing=timing,selected_diagnostic=selected_only,session=session,attempt=attempt,started=start,source="selected_watchlist",
+    return dict(selection_scope=scope, prospective_confirmation_allowed=False,
+                timing=timing,selected_diagnostic=selected_only,session=session,attempt=attempt,started=start,source="selected_watchlist",
                 selected=len(selected),capped=capped,counts=dict(counts),complete=complete,
                 oldest_candidate_age_ns=age,checked_ns=checked_ns,roster_fresh=usable,
                 consecutive_rosters=consecutive,trace_sha256=digest(trace),

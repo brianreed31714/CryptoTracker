@@ -230,7 +230,7 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
         require(type(interval) is int and interval>0 and type(due) is int)
         require(trace["session"] <= due <= trace["started"] < due+interval)
         scan = inspect_scan(trace,record["candidates"],checked,ttl,None,lab_start=start)
-        require(scan["roster_fresh"])
+        require(scan["roster_fresh"] and scan["selection_scope"]=="selection_consistency_only")
         owner = "early_breakout"
         spec = lab.MODEL_SPECS[owner]
         qualified = []
@@ -239,10 +239,13 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
             if safe and not why and row["price_usd"]>0:
                 qualified.append(row["token_address"])
         current = dict(cycle=record["cycle"],session=scan["session"],attempt=scan["attempt"],
+                       selection_scope=scan["selection_scope"],prospective_confirmation_allowed=False,
                        started=scan["started"],scheduled_ns=due,interval_ns=interval,
                        qualified=sorted(qualified),trace_sha256=scan["trace_sha256"])
         previous = prior.get("confirmation") if prior else None
-        if not previous or previous["session"]!=current["session"]:
+        if (not previous or previous["session"]!=current["session"] or
+                previous.get("selection_scope")!=current["selection_scope"] or
+                previous.get("prospective_confirmation_allowed") is not False):
             return current,None
         require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=scan["started"])
         require(digest(previous)==prior["confirmation_sha256"])

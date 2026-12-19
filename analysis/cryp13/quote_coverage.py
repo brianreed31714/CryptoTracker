@@ -187,6 +187,7 @@ def annotate_receipt_rosters(report):
     require(0 < start <= lab_start <= end <= checked and 0 < ttl <= 30_000_000_000)
     require(type(scan["complete"]) is bool and type(scan["capped"]) is int and scan["capped"] >= 0)
     require(not scan["complete"] or scan["capped"] == 0)
+    require(not scan["complete"] or scan.get("selection_scope") == "selection_consistency_only")
     # Only the enriched trace establishes scanner return before lab start.
     timing = scan["timing"]
     traced = timing is not None and "lab_to_check_ns" in timing
@@ -250,8 +251,10 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
             expected = (dict(binding,caller=dict(caller,sequence=caller["sequence"]-1))
                         if disposable else binding)
             previous = prior.get("scan") if prior.get("binding")==expected else None
+            # Only offline diagnostics can request legacy interpretation.
+            legacy = report["evidence_scope"] in ("disposable_fixture", "unbound_diagnostic")
             report["scan"] = inspect_scan(trace,record["candidates"],time_ns(),ttl,previous,
-                                          lab_start=record["start_utc_ns"])
+                                          lab_start=record["start_utc_ns"],legacy_fixture=legacy)
             if report["evidence_scope"] == "scanner_coverage":
                 annotate_receipt_rosters(report)
             if disposable:

@@ -95,6 +95,20 @@ class EarlyFixture(unittest.TestCase):
         self.assertEqual(len(value["models"]),10)
         return json.loads(json.dumps(value,allow_nan=False))
 
+    def bind_selection(self, trace):
+        from analysis.cryp13.coverage_binding import discovery_roster, selection_record
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        selected = trace["selected"]
+        trace["dex_feeds"] = [[key, len(selected) if not i else 0]
+                              for i, key in enumerate(DEX_FEEDS)]
+        trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
+                                 policy=external_policy({}))
+        for outcome in trace["outcomes"]:
+            outcome["expected_filter"] = True
+        trace["discovery"] = discovery_roster(selected, ())
+        trace["selection"] = selection_record(trace, selected, selected, 100, "b"*64,
+                                               [(1,1,1)]*len(selected))
+
     def scheduled(self):
         from itertools import count
         interval = 60_000_000_000
@@ -119,6 +133,7 @@ class EarlyFixture(unittest.TestCase):
                 enriched_sha256=digest(record["candidates"]),active=len(selected),selected=selected,
                 outcomes=[dict(status="candidate",address=m,mint=m,base_matches=True,
                                requested=start+i*2,received=start+i*2+1) for i,m in enumerate(selected)])
+            self.bind_selection(record["early_scan"])
         return records
 
     def confirmed(self,record,prior=None):
@@ -191,6 +206,36 @@ class EarlyFixture(unittest.TestCase):
             self.assertEqual(closed["models"][CONFIRM]["completed"], 1)
             self.assertEqual(closed["states"][CONFIRM], "flat")
 
+    def test_missing_selection_cannot_fall_back_to_legacy_confirmation(self):
+        first, second, stop, _ = self.scheduled()
+
+        def stripped(record, all_markers):
+            bad = deepcopy(record)
+            trace = bad["early_scan"]
+            del trace["selection"], trace["discovery"]
+            if all_markers:
+                del trace["dex_feeds"], trace["external"]
+                for outcome in trace["outcomes"]:
+                    del outcome["expected_filter"]
+            return bad
+
+        before = self.confirmed(first)
+        opened = self.confirmed(second, before)
+        self.assertEqual(opened["states"][CONFIRM], "open")
+        self.assertFalse(opened["confirmation"]["prospective_confirmation_allowed"])
+        old = deepcopy(before)
+        del old["confirmation"]["selection_scope"]
+        old["confirmation_sha256"] = digest(old["confirmation"])
+        self.assertEqual(self.confirmed(second, old)["states"][CONFIRM], "flat")
+        for record, prior in ((first, None), (second, before), (stop, opened)):
+            for all_markers in (False, True):
+                with self.subTest(cycle=record["cycle"], all_markers=all_markers):
+                    result = self.confirmed(stripped(record, all_markers), prior)
+                    self.assertIsNone(result["confirmation"])
+                    self.assertEqual(result["states"][CONFIRM], "flat")
+                    if record is stop:
+                        self.assertEqual(result["models"][CONFIRM]["completed"], 1)
+
     def test_delayed_start_cannot_shift_the_next_scheduled_slot(self):
         first,second,_,_ = self.scheduled()
         # Both scheduled slots are one second earlier than the actual starts.
@@ -203,6 +248,7 @@ class EarlyFixture(unittest.TestCase):
         self.assertEqual(self.confirmed(second,prior)["states"][CONFIRM],"open")
         trace = second["early_scan"]
         trace["started"] = trace["scheduled_ns"]
+        self.bind_selection(trace)
         self.assertEqual(self.confirmed(second,prior)["states"][CONFIRM],"open")
         for changes in (
                 dict(scheduled_ns=trace["scheduled_ns"]+second_ns,started=trace["started"]+second_ns),

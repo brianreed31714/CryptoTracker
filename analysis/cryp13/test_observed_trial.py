@@ -153,6 +153,10 @@ class ObservedTrial(unittest.TestCase):
         self.assertEqual([c.args[0].rsplit("/",1)[-1] for c in get.call_args_list],addresses)
         self.assertEqual([o["status"] for o in trace["outcomes"]],[first,"candidate"])
         self.assertEqual(len(rows),1)
+        # Paired disposable trials model the legacy, uninstrumented input.
+        # Never discard a captured scanner identity to build that fixture.
+        for key in ("before_discovery", "after_selection", "after_scan"):
+            self.assertIsNone(trace.pop(key))
         for key,value in target.items():
             if key in rows[0]:
                 self.assertEqual(rows[0][key],value)
