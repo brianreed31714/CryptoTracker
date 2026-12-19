@@ -39,6 +39,9 @@ EARLY_RISK_ON_ID = "dec13.early_breakout.risk_on_only.1"
 EARLY_STOP4_ID = "dec13.early_breakout.stop_loss_pct.1"
 EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
 EARLY_CONFIRM_ID = "dec13.early_breakout.confirmations.1"
+CONSENSUS2_ID = "dec13.consensus.2.gate0"
+VOTERS = ("regime_filtered", "whale_luna", "early_breakout")
+CONSENSUS = {CONSENSUS2_ID: (2, False)}
 WHALE1_ID = "dec13.whale_luna.weights_pct.1"
 WHALE2_ID = "dec13.whale_luna.weights_pct.2"
 WHALE3_ID = "dec13.whale_luna.weights_pct.3"
@@ -131,6 +134,36 @@ def _rising_sample(book, candidates, quality, sequence):
                 breadth_rising=rising)
 
 
+def _consensus_votes(candidates, quality):
+    # Recompute the three control signals before allocation. A missing ballot
+    # cannot be replaced by a vote from a different mint, scan or replica.
+    regime = main._regime(candidates)
+    complete = _breadth_snapshot(candidates, regime, (quality or {}).get("flags"))["breadth_complete"]
+    ballots = {}
+    for c in candidates:
+        mint = c.get("token_address")
+        if not isinstance(mint, str) or not mint.strip():
+            continue
+        if mint in ballots or not complete:
+            ballots[mint] = None
+            continue
+        ballots[mint] = None
+        fields = ("price_usd", "price_5m", "price_1h", "liquidity", "buys_5m", "sells_5m",
+                  "volume_5m", "volume_acceleration", "buy_sell_ratio_5m", "score_delta")
+        if any(not math.isfinite(main._num(c.get(k), math.nan)) for k in fields):
+            continue
+        votes = {}
+        for name in VOTERS:
+            spec = main.MODEL_SPECS[name]
+            score = main._model_score(c, spec, regime)
+            if not math.isfinite(score):
+                break
+            votes[name], _ = main._model_safety_pass(name, c, spec, regime, score)
+        if len(votes) == len(VOTERS):
+            ballots[mint] = votes
+    return ballots
+
+
 def _early_confirmations(book, candidates, quality, sequence):
     # Use pre-allocation entry signals. Quote retries must never count as scans.
     previous, prior = getattr(book, "_published_early", (None, set()))
@@ -187,7 +220,7 @@ def _whale_score(candidate, weights):
                 + social * clip(f["token_social"] / 10), 0, 100)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + 5)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 5)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -215,6 +248,11 @@ def _book(directory):
         # The frozen 4% loss magnitude matches the parent's signed stop.
         model = replace(main.MODEL_SPECS["early_breakout"], stop_pct=-4)
         suffix = "earlyStop4"
+    elif variant in CONSENSUS:
+        quorum, risk_on = CONSENSUS[variant]
+        model = replace(main.MODEL_SPECS["strict_baseline"], threshold=quorum,
+                        requires_risk_on=risk_on, score_kind="consensus")
+        suffix = f"consensus{quorum}gate{int(risk_on)}"
     elif variant == EARLY_CONFIRM_ID:
         model = main.MODEL_SPECS["early_breakout"]
         suffix = "earlyConfirm2"
@@ -253,6 +291,14 @@ def _book(directory):
         if variant in WHALE_OMISSIONS:
             identity["omit_and_renormalize"] = WHALE_OMISSIONS[variant]
         book._model_score = lambda candidate, spec, regime: _whale_score(candidate, weights)
+    if variant in CONSENSUS:
+        identity.update(voters=list(VOTERS), min_votes=quorum, require_risk_on=risk_on)
+
+        def vote_count(candidate, spec, regime):
+            votes = book._ballots.get(candidate.get("token_address"))
+            return sum(votes.values()) if votes else 0
+
+        book._model_score = vote_count
     if variant == EARLY_CONFIRM_ID:
         identity["confirmations"] = 2
         parent_gate = book._model_safety_pass
@@ -384,6 +430,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(WHALE_OMIT_SOCIAL_ID)
     if os.getenv("PAPER_EARLY_CONFIRM2_ENABLED") == "1":
         variants.append(EARLY_CONFIRM_ID)
+    if os.getenv("PAPER_CONSENSUS_2_GATE0_ENABLED") == "1":
+        variants.append(CONSENSUS2_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
@@ -423,6 +471,7 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
     staged = None
     failure = None
     confirmations = None
+    ballots = None
 
     def receive(requested):
         nonlocal failure
@@ -449,7 +498,7 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         return quote
 
     def evaluate():
-        nonlocal staged, confirmations
+        nonlocal staged, confirmations, ballots
         missing.clear()
         book = _book(main.DATA_DIR / variant)
         if variant in SAMPLES:
@@ -460,6 +509,10 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
             if confirmations is None:
                 confirmations = _early_confirmations(book, candidates, data_quality, scan_sequence)
             audit, qualified, book._confirmed = confirmations
+        elif variant in CONSENSUS:
+            if ballots is None:
+                ballots = _consensus_votes(candidates, data_quality)
+            book._ballots = ballots
         # Only the private module buffers writes. Each retry starts from
         # committed state, replacing the entire provisional decision.
         rows, states = [], []
@@ -495,6 +548,13 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
                     mint = row["token_address"]
                     row.update(scan_sequence=audit["scan_sequence"],
                                confirmations=int(mint in qualified) + int(mint in book._confirmed))
+        if variant in CONSENSUS:
+            for path, row in rows:
+                if path == book.OBS_FILE:
+                    votes = ballots.get(row["token_address"])
+                    row.update(scan_sequence=scan_sequence, votes_observed=votes is not None)
+                    for voter in VOTERS:
+                        row["vote_" + voter] = int(votes[voter]) if votes else ""
         staged = book, rows, state
 
     def publish(result):

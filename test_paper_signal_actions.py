@@ -788,6 +788,83 @@ class RegimeFloor55Test(unittest.TestCase):
                 [candidate, *peers], {"LIVE_TRADING": live, "EARLY_ACCEL_TRADE_SIZE_USDC": .60},
                 integrity_lookup=quote, exit_value_lookup=sell, scan_sequence=sequence)
 
+    def test_consensus_two_votes_without_strict_entry_shared_quote_restart_stop_disable(self):
+        variant = regime_floor55.CONSENSUS2_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_2_GATE0_ENABLED": "1"}):
+            result = self.cycle(quant_score_raw=100, sequence=1)
+            self.assertNotIn(variant, result["models"])
+            self.assertFalse(result["models"]["strict_baseline"]["position"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertEqual(state["spec"], dict(lab.asdict(lab.MODEL_SPECS["strict_baseline"]),
+                                                 threshold=2, score_kind="consensus"))
+            self.assertEqual(state["voters"], ["regime_filtered", "whale_luna", "early_breakout"])
+            self.assertEqual((state["min_votes"], state["require_risk_on"]), (2, False))
+            self.assertEqual(state["models"][variant]["position"]["size_usdc"], 1.5)
+            row, = self.rows(folder / lab.OBS_FILE.name)
+            self.assertEqual([row["vote_" + k] for k in state["voters"]], ["1", "0", "1"])
+            self.assertEqual((row["scan_sequence"], row["score_" + variant]), ("1", "2"))
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.90, sequence=2)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(sell["exit_quote_status"], "EXECUTABLE_JUPITER")
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.18)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.82)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self.cycle(sequence=3))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_consensus_two_neutral_votes_and_one_vote_do_not_require_risk_on(self):
+        folder = self.root / regime_floor55.CONSENSUS2_ID
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_2_GATE0_ENABLED": "1"}):
+            self.cycle(quant_score_raw=40, sequence=1, passed=False)
+            self.cycle(quant_score_raw=40, sequence=2, whale_score_bonus=25)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([(r["action"], int(r["score"]), r["regime"]) for r in rows],
+                         [("REJECT", 1, "NEUTRAL"), ("ENTER", 2, "NEUTRAL")])
+        row = self.rows(folder / lab.OBS_FILE.name)[1]
+        self.assertEqual([row["vote_" + k] for k in regime_floor55.VOTERS], ["0", "1", "1"])
+
+    def test_consensus_two_does_not_pool_votes_across_mints_or_cycles(self):
+        variant = regime_floor55.CONSENSUS2_ID
+        folder = self.root / variant
+        whale = dict(token_address="other", price_usd=1, liquidity=50000, momentum_state="SURGING",
+                     buys_5m=100, sells_5m=20, price_5m=6, price_1h=12, quant_score_raw=40,
+                     volume_acceleration=1, volume_5m=100000, buy_sell_ratio_5m=1, score_delta=12,
+                     whale_score_bonus=25, token_social_bonus=10,
+                     ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100))
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_2_GATE0_ENABLED": "1"}):
+            self.cycle(quant_score_raw=40, sequence=1, peers=[whale], passed=False)
+            self.cycle(sequence=2, **dict(whale, token_address="test-mint"))
+        obs = self.rows(folder / lab.OBS_FILE.name)
+        self.assertEqual([[r["vote_" + k] for k in regime_floor55.VOTERS] for r in obs],
+                         [["0", "0", "1"], ["0", "1", "0"], ["0", "1", "0"]])
+        self.assertEqual([r["reason"] for r in self.rows(folder / lab.DECISION_FILE.name)],
+                         ["no_eligible_candidate"] * 2)
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_consensus_two_missing_duplicate_flagged_live_and_failed_quote(self):
+        variant = regime_floor55.CONSENSUS2_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_2_GATE0_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(sequence=1, price_1h=None, passed=False)
+            self.cycle(sequence=2, quality={"flags": "GAP"}, passed=False)
+            self.cycle(sequence=3, peers=[dict(token_address="test-mint")], passed=False)
+            self.cycle(sequence=4, passed=False)
+        obs = self.rows(folder / lab.OBS_FILE.name)
+        self.assertEqual([x["votes_observed"] for x in obs], ["False"] * 4 + ["True"])
+        self.assertTrue(all(x["vote_" + k] == "" for x in obs[:4] for k in regime_floor55.VOTERS))
+        decisions = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([r["reason"] for r in decisions], ["no_eligible_candidate"] * 3 + ["no_executable_quote"])
+        self.assertEqual(int(decisions[-1]["score"]), 3)
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
     def test_early_confirm_two_signals_at_floor_shared_quote_reload_stop_and_disable(self):
         variant = regime_floor55.EARLY_CONFIRM_ID
         folder = self.root / variant
