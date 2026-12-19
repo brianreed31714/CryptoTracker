@@ -30,9 +30,11 @@ SAMPLES2_ID = "dec13.regime_filtered.consecutive_samples.1"
 SAMPLES3_ID = "dec13.regime_filtered.consecutive_samples.2"
 SAMPLES = {SAMPLES2_ID: 2, SAMPLES3_ID: 3}
 RISING_ID = "dec13.regime_filtered.strictly_rising.1"
+# Floor 62 replicates the parent for attribution checks.
+EARLY62_ID = "dec13.early_breakout.score_floor.1"
 EARLY68_ID = "dec13.early_breakout.score_floor.2"
 EARLY74_ID = "dec13.early_breakout.score_floor.3"
-EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74}
+EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74, EARLY62_ID: 62}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 

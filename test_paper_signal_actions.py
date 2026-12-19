@@ -788,6 +788,36 @@ class RegimeFloor55Test(unittest.TestCase):
                 [candidate], {"LIVE_TRADING": live, "EARLY_ACCEL_TRADE_SIZE_USDC": .60},
                 integrity_lookup=quote, exit_value_lookup=sell)
 
+    def test_early62_matches_parent_below_and_at_floor_with_independent_state(self):
+        variant = "dec13.early_breakout.score_floor.1"
+        folder = self.root / variant
+        flags = {f"PAPER_EARLY_FLOOR{floor}_ENABLED": "1" for floor in (62, 68, 74)}
+        with patch.dict("os.environ", flags):
+            self._early_cycle(delta=27)
+            self.calls.clear()
+            result = self._early_cycle(delta=28)
+        parent = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "early_breakout"]
+        other = self.rows(folder / lab.DECISION_FILE.name)
+        fields = ("token_address", "score", "threshold", "action", "reason", "roundtrip_pct")
+        self.assertEqual([[r[k] for k in fields] for r in parent], [[r[k] for k in fields] for r in other])
+        self.assertEqual([r["action"] for r in other], ["REJECT", "ENTER"])
+        self.assertTrue(float(other[0]["score"]) < 62)
+        self.assertEqual(float(other[1]["score"]), 62)
+        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        self.assertNotIn(variant, result["models"])
+        state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+        self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
+        self.assertEqual(set(state["models"]), {variant})
+        for higher in (regime_floor55.EARLY68_ID, regime_floor55.EARLY74_ID):
+            self.assertFalse((self.root / higher / lab.TRADE_FILE.name).exists())
+            self.assertEqual(self.rows(self.root / higher / lab.DECISION_FILE.name)[-1]["action"], "REJECT")
+
+    def test_early62_exact_floor_sized_quote_isolated_stop_reload_and_disable(self):
+        self._check_early_entry(1, 62, 28)
+
+    def test_early62_does_not_borrow_normal_quote_or_bypass_parent_cost_floor(self):
+        self._check_early_cost(1, 62, 28)
+
     def test_early68_rejects_below_floor_while_parent_enters(self):
         variant = regime_floor55.EARLY68_ID
         with patch.dict("os.environ", {"PAPER_EARLY_FLOOR68_ENABLED": "1"}):
@@ -854,11 +884,11 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "roundtrip_below_model_floor"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
-    def test_early68_skips_live_mode(self):
-        flags = {"PAPER_EARLY_FLOOR68_ENABLED": "1", "PAPER_EARLY_FLOOR74_ENABLED": "1"}
+    def test_early_floors_skip_live_mode(self):
+        flags = {f"PAPER_EARLY_FLOOR{floor}_ENABLED": "1" for floor in (62, 68, 74)}
         with patch.dict("os.environ", flags):
             result = self._early_cycle(delta=56, live=True)
-        for variant in (regime_floor55.EARLY68_ID, regime_floor55.EARLY74_ID):
+        for variant in regime_floor55.EARLY_FLOORS:
             self.assertNotIn(variant, result)
             self.assertFalse((self.root / variant).exists())
 
