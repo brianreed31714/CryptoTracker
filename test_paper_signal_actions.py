@@ -473,32 +473,40 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertFalse(snapshot(rows, at_floor, "STALE")["breadth_complete"])
 
     def test_breadth12_rejects_just_below_floor_while_parent_enters(self):
-        self._check_breadth_entry(3, 26, "NEUTRAL", "REJECT")
+        self._check_breadth_entry((8, 12), 3, 26, "NEUTRAL", "REJECT")
 
     def test_breadth12_accepts_exact_floor(self):
-        self._check_breadth_entry(3, 25, "RISK_ON", "ENTER")
+        self._check_breadth_entry((8, 12), 3, 25, "RISK_ON", "ENTER")
 
-    def _check_breadth_entry(self, surging, eligible, regime, action):
+    def test_breadth16_rejects_just_below_floor_while_parent_enters(self):
+        self._check_breadth_entry((8, 12, 16), 4, 26, "NEUTRAL", "REJECT")
+
+    def test_breadth16_accepts_exact_floor(self):
+        self._check_breadth_entry((8, 12, 16), 4, 25, "RISK_ON", "ENTER")
+
+    def _check_breadth_entry(self, thresholds, surging, eligible, regime, action):
         # Only the first candidate can trade. Other liquid names still count.
         peers = [dict(token_address=f"peer-{i}", liquidity=20_000, price_usd=1,
                       price_5m=1, quant_score_raw=45,
                       momentum_state="SURGING" if i < surging else "COOLING")
                  for i in range(1, eligible)]
         peers.append(dict(peers[0], token_address="thin", liquidity=19_999))
-        first = "dec13.regime_filtered.breadth_pct.1"
-        second = "dec13.regime_filtered.breadth_pct.2"
-        with patch.dict("os.environ", {"PAPER_REGIME_BREADTH8_ENABLED": "1",
-                                       "PAPER_REGIME_BREADTH12_ENABLED": "1"}):
+        variants = [f"dec13.regime_filtered.breadth_pct.{i}" for i in range(1, len(thresholds) + 1)]
+        flags = {f"PAPER_REGIME_BREADTH{pct}_ENABLED": "1" for pct in thresholds}
+        with patch.dict("os.environ", flags):
             self.cycle(peers=peers)
         parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "regime_filtered"]
-        base, = self.rows(self.root / first / lab.DECISION_FILE.name)
-        other, = self.rows(self.root / second / lab.DECISION_FILE.name)
-        for row in (parent, base):
+        decisions = []
+        for variant in variants:
+            decision, = self.rows(self.root / variant / lab.DECISION_FILE.name)
+            decisions.append(decision)
+        other = decisions[-1]
+        for row in [parent, *decisions[:-1]]:
             self.assertEqual((row["regime"], row["action"]), ("RISK_ON", "ENTER"))
             self.assertEqual(row["token_address"], other["token_address"])
         self.assertEqual((other["regime"], other["action"]), (regime, action))
         self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
-        for variant in (first, second):
+        for variant in variants:
             counts, = self.rows(self.root / variant / lab.EQUITY_FILE.name)
             self.assertEqual((counts["breadth_surging"], counts["breadth_eligible"],
                               counts["breadth_missing"], counts["breadth_complete"]),
@@ -509,6 +517,9 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_breadth12_isolated_entry_audit_restart_stop_and_disable(self):
         self._check_breadth_stop(2, 12)
+
+    def test_breadth16_isolated_entry_audit_restart_stop_and_disable(self):
+        self._check_breadth_stop(3, 16)
 
     def _check_breadth_stop(self, index, pct):
         variant = f"dec13.regime_filtered.breadth_pct.{index}"
