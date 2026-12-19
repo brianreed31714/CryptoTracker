@@ -21,10 +21,35 @@ LIQ20_ID = "dec13.regime_filtered.liquidity_usd.1"
 LIQ50_ID = "dec13.regime_filtered.liquidity_usd.2"
 LIQ100_ID = "dec13.regime_filtered.liquidity_usd.3"
 LIQUIDITY = {LIQ20_ID: 20_000, LIQ50_ID: 50_000, LIQ100_ID: 100_000}
+BREADTH8_ID = "dec13.regime_filtered.breadth_pct.1"
+BREADTH = {BREADTH8_ID: 8}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY))
+def _breadth_snapshot(candidates, regime, quality_flags):
+    # Count the parent's full liquidity universe before entry filtering.
+    eligible = surging = missing = 0
+    for c in candidates:
+        liquidity = main._num(c.get("liquidity"), math.nan)
+        if not math.isfinite(liquidity):
+            missing += 1
+            continue
+        if liquidity < 20_000:
+            continue
+        eligible += 1
+        momentum = str(c.get("momentum_state") or "")
+        surging += momentum.upper() == "SURGING"
+        score = c.get("quant_score_raw", c.get("momentum_score"))
+        if (not momentum.strip() or not math.isfinite(main._num(c.get("price_5m"), math.nan))
+                or not math.isfinite(main._num(score, math.nan))):
+            missing += 1
+    complete = (eligible > 0 and not missing and not quality_flags
+                and regime["breadth"] == surging / eligible)
+    return dict(breadth_surging=surging, breadth_eligible=eligible,
+                breadth_missing=missing, breadth_complete=complete)
+
+
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH))
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -33,6 +58,9 @@ def _book(directory):
     if variant in LIQUIDITY:
         model = parent
         suffix = f"liquidity{LIQUIDITY[variant]}"
+    elif variant in BREADTH:
+        model = parent
+        suffix = f"breadth{BREADTH[variant]}"
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -71,6 +99,19 @@ def _book(directory):
 
         book._model_safety_pass = liquidity_gate
 
+    if variant in BREADTH:
+        threshold = BREADTH[variant]
+        identity["breadth_pct"] = threshold
+        parent_regime = book._regime
+
+        def breadth_regime(candidates):
+            regime = parent_regime(candidates)
+            if regime["name"] == "RISK_ON" and regime["breadth"] < threshold / 100:
+                return dict(regime, name="NEUTRAL")
+            return regime
+
+        book._regime = breadth_regime
+
     def load_book(seed):
         if not book.STATE_FILE.exists():
             if any(directory.glob("*.csv")):
@@ -105,6 +146,8 @@ def run_with_floor55(candidates, settings, **kwargs):
                 if os.getenv(f"PAPER_REGIME_FLOOR{floor}_ENABLED") == "1"]
     variants.extend(variant for variant, minimum in LIQUIDITY.items()
                     if os.getenv(f"PAPER_REGIME_LIQUIDITY{minimum}_ENABLED") == "1")
+    variants.extend(variant for variant, pct in BREADTH.items()
+                    if os.getenv(f"PAPER_REGIME_BREADTH{pct}_ENABLED") == "1")
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
@@ -191,6 +234,9 @@ def _observer(variant, candidates, settings, data_quality, keys, cache):
         state, = states
         if set(state["models"]) != {variant}:
             raise ValueError("Expected one isolated paper model")
+        if variant in BREADTH:
+            equity, = (row for path, row in rows if path == book.EQUITY_FILE)
+            equity.update(_breadth_snapshot(candidates, state["last_regime"], equity["data_quality_flags"]))
         staged = book, rows, state
 
     def publish(result):
