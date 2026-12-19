@@ -1046,6 +1046,38 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
+    def test_whale_weights4_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(4, [60, 25, 15, 0], 50.8, quant_score_raw=120, score_delta=0,
+                                whale_score_bonus=25, ai_confirmation_detail=dict(
+                                    assessment="POSITIVE", confidence=20))
+
+    def test_whale_weights4_ignores_social_without_changing_other_books(self):
+        flags = {f"PAPER_WHALE_WEIGHTS{i}_ENABLED": "1" for i in (1, 2, 3, 4)}
+        with patch.dict("os.environ", flags):
+            for bonus in (0, 10):
+                self.cycle(quant_score_raw=120, score_delta=18, volume_5m=100000,
+                           volume_acceleration=1, buy_sell_ratio_5m=1, passed=False,
+                           token_social_bonus=bonus)
+        expected = ([28, 33], [28, 33], [39.2, 47.2], [33.6, 33.6])
+        for i, scores in enumerate(expected, start=1):
+            folder = self.root / f"dec13.whale_luna.weights_pct.{i}"
+            rows = self.rows(folder / lab.DECISION_FILE.name)
+            self.assertEqual([float(r["score"]) for r in rows], scores)
+            self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+        parent = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "whale_luna"]
+        self.assertEqual([float(r["score"]) for r in parent], [33.6, 41.6])
+
+    def test_whale_weights4_skips_live_and_failed_quotes(self):
+        variant = regime_floor55.WHALE4_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS4_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(whale_score_bonus=25, passed=False)
+        row, = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
     def _check_whale_entry(self, index, weights, parent_score, **signals):
         variant = f"dec13.whale_luna.weights_pct.{index}"
         folder = self.root / variant

@@ -41,10 +41,12 @@ EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
 WHALE1_ID = "dec13.whale_luna.weights_pct.1"
 WHALE2_ID = "dec13.whale_luna.weights_pct.2"
 WHALE3_ID = "dec13.whale_luna.weights_pct.3"
+WHALE4_ID = "dec13.whale_luna.weights_pct.4"
 WHALE_WEIGHTS = {
     WHALE1_ID: (50, 35, 10, 5),
     WHALE2_ID: (50, 15, 30, 5),
     WHALE3_ID: (70, 22, 0, 8),
+    WHALE4_ID: (60, 25, 15, 0),
 }
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -302,6 +304,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(WHALE2_ID)
     if os.getenv("PAPER_WHALE_WEIGHTS3_ENABLED") == "1":
         variants.append(WHALE3_ID)
+    if os.getenv("PAPER_WHALE_WEIGHTS4_ENABLED") == "1":
+        variants.append(WHALE4_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
