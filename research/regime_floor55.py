@@ -38,6 +38,8 @@ EARLY_FLOORS = {EARLY68_ID: 68, EARLY74_ID: 74, EARLY62_ID: 62}
 EARLY_RISK_ON_ID = "dec13.early_breakout.risk_on_only.1"
 EARLY_STOP4_ID = "dec13.early_breakout.stop_loss_pct.1"
 EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
+WHALE1_ID = "dec13.whale_luna.weights_pct.1"
+WHALE_WEIGHTS = {WHALE1_ID: (50, 35, 10, 5)}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -99,7 +101,34 @@ def _rising_sample(book, candidates, quality, sequence):
                 breadth_rising=rising)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + 4)
+def _whale_score(candidate, weights):
+    # Whale Luna weights the penalized balanced signal, not raw quant.
+    # The public balanced score clips negatives too early for this blend.
+    f = main._features(candidate)
+    clip = main._clip
+    penalty = (
+        min(18, max(0, -f["delta"]) * .30)
+        + min(12, max(0, 1 - f["volume_accel"]) * 12)
+        + min(12, max(0, 1 - f["buy_sell"]) * 18)
+        + min(15, max(0, f["price_5m"] - 12) * .9)
+        + min(15, max(0, f["price_1h"] - 45) * .25)
+    )
+    balanced = 100 * (
+        .30 * clip(f["quant"] / 120)
+        + .20 * clip(f["delta"] / 60)
+        + .15 * clip((f["volume_accel"] - 1) / 3)
+        + .15 * clip((f["buy_sell"] - 1) / 1.5)
+        + .10 * clip(f["tx5"] / 80)
+        + .05 * clip(math.log10(max(f["volume_5m"], 1)) / 5)
+        + .05 * clip(1 - abs(f["price_5m"] - 6) / 20)
+    ) - penalty
+    quant, whale, ai, social = weights
+    return clip(quant / 100 * balanced + whale * clip(f["whale"] / 25)
+                + ai * clip(f["ai_confidence"] / 100)
+                + social * clip(f["token_social"] / 10), 0, 100)
+
+
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + 4)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -130,6 +159,9 @@ def _book(directory):
     elif variant == EARLY_HOLD30_ID:
         model = replace(main.MODEL_SPECS["early_breakout"], max_hold_minutes=30)
         suffix = "earlyHold30"
+    elif variant in WHALE_WEIGHTS:
+        model = main.MODEL_SPECS["whale_luna"]
+        suffix = "whaleWeights" + variant.rsplit(".", 1)[-1]
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -152,6 +184,10 @@ def _book(directory):
     load, save, close = book._load_state, book._save_state, book._close_position
     identity = dict(spec=asdict(book.MODEL_SPECS[variant]), lab_sha256=book._STRATEGY16_LAB_SOURCE_SHA256,
                     helper_sha256=SOURCE)
+    if variant in WHALE_WEIGHTS:
+        weights = WHALE_WEIGHTS[variant]
+        identity["weights_pct"] = list(weights)
+        book._model_score = lambda candidate, spec, regime: _whale_score(candidate, weights)
     if variant in LIQUIDITY:
         minimum = LIQUIDITY[variant]
         identity["liquidity_usd"] = minimum
@@ -254,6 +290,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(EARLY_STOP4_ID)
     if os.getenv("PAPER_EARLY_HOLD30_ENABLED") == "1":
         variants.append(EARLY_HOLD30_ID)
+    if os.getenv("PAPER_WHALE_WEIGHTS1_ENABLED") == "1":
+        variants.append(WHALE1_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
