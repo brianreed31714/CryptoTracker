@@ -14,7 +14,8 @@ import paper_research_lab_v11_10 as main
 
 ID = "dec13.regime_filtered.score_floor.1"
 FLOOR60_ID = "dec13.regime_filtered.score_floor.2"
-FLOORS = {ID: 55, FLOOR60_ID: 60}
+FLOOR65_ID = "dec13.regime_filtered.score_floor.3"
+FLOORS = {ID: 55, FLOOR60_ID: 60, FLOOR65_ID: 65}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -74,9 +75,8 @@ def run_with_floor55(candidates, settings, **kwargs):
     if settings.get("LIVE_TRADING") is not False or os.getenv("PAPER_REGIME_FLOOR55_ENABLED") != "1":
         return main.run_paper_research(candidates, settings, **kwargs)
     cache = {}
-    variants = [ID]
-    if os.getenv("PAPER_REGIME_FLOOR60_ENABLED") == "1":
-        variants.append(FLOOR60_ID)
+    variants = [variant for variant, floor in FLOORS.items()
+                if os.getenv(f"PAPER_REGIME_FLOOR{floor}_ENABLED") == "1"]
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),

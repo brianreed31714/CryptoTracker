@@ -271,6 +271,50 @@ class RegimeFloor55Test(unittest.TestCase):
                 self.cycle(enabled=False)
         self.assertEqual(self.calls, enabled_calls)
 
+    def test_floor65_isolated_threshold_and_rollback(self):
+        second = "dec13.regime_filtered.score_floor.2"
+        third = "dec13.regime_filtered.score_floor.3"
+        other = self.root / third
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1",
+                                       "PAPER_REGIME_FLOOR65_ENABLED": "1"}):
+            self.cycle(live=True, passed=False)
+            self.assertFalse(other.exists())
+            result = self.cycle(volume_acceleration=1, buy_sell_ratio_5m=1, score_delta=27)
+            self.assertNotIn(third, result["models"])
+            self.assertEqual(result[third]["status"], "EVALUATED")
+        b, = self.rows(self.root / second / lab.DECISION_FILE.name)
+        c, = self.rows(other / lab.DECISION_FILE.name)
+        self.assertTrue(60 <= float(c["score"]) < 65)
+        self.assertEqual(b["score"], c["score"])
+        self.assertEqual((b["action"], c["action"]), ("ENTER", "REJECT"))
+        existing = json.loads((self.book / lab.STATE_FILE.name).read_bytes())
+        new = json.loads((other / lab.STATE_FILE.name).read_bytes())
+        self.assertEqual(new["spec"], dict(existing["spec"], threshold=65))
+        self.assertEqual(set(new["models"]), {third})
+        before = {p.name: p.read_bytes() for p in other.iterdir()}
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1"}):
+            result = self.cycle(price=.9)
+        self.assertNotIn(third, result)
+        self.assertEqual(result[second]["status"], "EVALUATED")
+        self.assertEqual(before, {p.name: p.read_bytes() for p in other.iterdir()})
+
+    def test_three_floors_share_quotes_and_persist_separate_stops(self):
+        with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1",
+                                       "PAPER_REGIME_FLOOR65_ENABLED": "1"}):
+            self.cycle()
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            regime_floor55._book.cache_clear()
+            result = self.cycle(price=.9)
+        self.assertEqual(sum(e["action"] == "SELL" for e in result["trade_events"]),
+                         sum(c[0] == "exit" for c in self.calls))
+        for i in (1, 2, 3):
+            variant = f"dec13.regime_filtered.score_floor.{i}"
+            directory = self.root / variant
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(self.rows(directory / lab.EQUITY_FILE.name)[-1]["equity"], "14.82")
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
             with self.assertRaisesRegex(OSError, "control save failed"):
