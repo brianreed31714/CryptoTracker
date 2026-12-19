@@ -1112,6 +1112,41 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
+    def test_whale_omit_whale_exact_floor_independent_entry_restart_stop_disable(self):
+        self._check_whale_entry(2, [6000 / 82, 0, 1400 / 82, 800 / 82], 47.56, omitted="whale",
+                                quant_score_raw=120, score_delta=0, token_social_bonus=4.45,
+                                ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100))
+
+    def test_whale_omit_whale_ignores_both_bonuses_independently(self):
+        variant = regime_floor55.WHALE_OMIT_WHALE_ID
+        folder = self.root / variant
+        flags = {"PAPER_WHALE_OMIT_QUANT_ENABLED": "1", "PAPER_WHALE_OMIT_WHALE_ENABLED": "1"}
+        with patch.dict("os.environ", flags):
+            for whale, smart in ((0, 0), (10, 0), (0, 15)):
+                self.cycle(quant_score_raw=120, score_delta=0, volume_acceleration=1,
+                           buy_sell_ratio_5m=1, volume_5m=100000, token_social_bonus=3.5,
+                           ai_confirmation_detail=dict(assessment="POSITIVE", confidence=50),
+                           whale_score_bonus=whale, birdeye_smart_bonus=smart, passed=False)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in rows], [round(39.8 / .82, 6)] * 3)
+        self.assertTrue(all(r["reason"] == "no_eligible_candidate" for r in rows))
+        other = self.rows(self.root / regime_floor55.WHALE_OMIT_QUANT_ID / lab.DECISION_FILE.name)
+        self.assertEqual([float(r["score"]) for r in other], [24.5, 42.5, 51.5])
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
+    def test_whale_omit_whale_live_exclusion_liquidity_and_failed_quote(self):
+        variant = regime_floor55.WHALE_OMIT_WHALE_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_OMIT_WHALE_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(liquidity=19999)
+            self.cycle(passed=False)
+        rows = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertTrue(all(float(r["score"]) > 58 and r["action"] == "REJECT" for r in rows))
+        self.assertEqual([r["reason"] for r in rows], ["no_eligible_candidate", "no_executable_quote"])
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
     def _check_whale_entry(self, index, weights, parent_score, omitted=None, **signals):
         family = "omit_and_renormalize" if omitted else "weights_pct"
         variant = f"dec13.whale_luna.{family}.{index}"
