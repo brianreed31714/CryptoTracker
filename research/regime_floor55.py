@@ -17,22 +17,30 @@ FLOOR60_ID = "dec13.regime_filtered.score_floor.2"
 FLOOR65_ID = "dec13.regime_filtered.score_floor.3"
 FLOOR70_ID = "dec13.regime_filtered.score_floor.4"
 FLOORS = {ID: 55, FLOOR60_ID: 60, FLOOR65_ID: 65, FLOOR70_ID: 70}
+LIQ20_ID = "dec13.regime_filtered.liquidity_usd.1"
+LIQUIDITY = {LIQ20_ID: 20_000}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-@lru_cache(maxsize=len(FLOORS))
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY))
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
     variant = directory.name
-    threshold = FLOORS[variant]
-    spec = spec_from_file_location(f"{__name__}._book{threshold}", main.__file__)
+    parent = main.MODEL_SPECS["regime_filtered"]
+    if variant in LIQUIDITY:
+        model = parent
+        suffix = f"liquidity{LIQUIDITY[variant]}"
+    else:
+        model = replace(parent, threshold=FLOORS[variant])
+        suffix = str(FLOORS[variant])
+    spec = spec_from_file_location(f"{__name__}._book{suffix}", main.__file__)
     book = module_from_spec(spec)
     sys.modules[spec.name] = book
     spec.loader.exec_module(book)
     if book._STRATEGY16_LAB_SOURCE_SHA256 != main._STRATEGY16_LAB_SOURCE_SHA256:
         raise ValueError("Loaded lab changed")
-    book.MODEL_SPECS = {variant: replace(main.MODEL_SPECS["regime_filtered"], threshold=threshold)}
+    book.MODEL_SPECS = {variant: model}
     book.DATA_DIR = directory
     for name in ("STATE_FILE", "OBS_FILE", "DECISION_FILE", "TRADE_FILE",
                  "SHADOW_TRADE_FILE", "EQUITY_FILE"):
@@ -45,6 +53,21 @@ def _book(directory):
     load, save, close = book._load_state, book._save_state, book._close_position
     identity = dict(spec=asdict(book.MODEL_SPECS[variant]), lab_sha256=book._STRATEGY16_LAB_SOURCE_SHA256,
                     helper_sha256=SOURCE)
+    if variant in LIQUIDITY:
+        minimum = LIQUIDITY[variant]
+        identity["liquidity_usd"] = minimum
+        parent_gate = book._model_safety_pass
+
+        # Keep the market breadth universe and all parent safety rules intact.
+        # The 20k arm replicates the control's inclusive entry floor.
+        def liquidity_gate(name, candidate, spec, regime, score):
+            safe, reasons = parent_gate(name, candidate, spec, regime, score)
+            value = book._num(candidate.get("liquidity"))
+            if safe and (not math.isfinite(value) or value < minimum):
+                return False, ["liquidity_usd"]
+            return safe, reasons
+
+        book._model_safety_pass = liquidity_gate
 
     def load_book(seed):
         if not book.STATE_FILE.exists():
@@ -78,6 +101,8 @@ def run_with_floor55(candidates, settings, **kwargs):
     cache = {}
     variants = [variant for variant, floor in FLOORS.items()
                 if os.getenv(f"PAPER_REGIME_FLOOR{floor}_ENABLED") == "1"]
+    variants.extend(variant for variant, minimum in LIQUIDITY.items()
+                    if os.getenv(f"PAPER_REGIME_LIQUIDITY{minimum}_ENABLED") == "1")
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
