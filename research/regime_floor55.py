@@ -40,8 +40,9 @@ EARLY_STOP4_ID = "dec13.early_breakout.stop_loss_pct.1"
 EARLY_HOLD30_ID = "dec13.early_breakout.max_hold_minutes.1"
 EARLY_CONFIRM_ID = "dec13.early_breakout.confirmations.1"
 CONSENSUS2_ID = "dec13.consensus.2.gate0"
+CONSENSUS3_ID = "dec13.consensus.3.gate0"
 VOTERS = ("regime_filtered", "whale_luna", "early_breakout")
-CONSENSUS = {CONSENSUS2_ID: (2, False)}
+CONSENSUS = {CONSENSUS2_ID: (2, False), CONSENSUS3_ID: (3, False)}
 WHALE1_ID = "dec13.whale_luna.weights_pct.1"
 WHALE2_ID = "dec13.whale_luna.weights_pct.2"
 WHALE3_ID = "dec13.whale_luna.weights_pct.3"
@@ -432,6 +433,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(EARLY_CONFIRM_ID)
     if os.getenv("PAPER_CONSENSUS_2_GATE0_ENABLED") == "1":
         variants.append(CONSENSUS2_ID)
+    if os.getenv("PAPER_CONSENSUS_3_GATE0_ENABLED") == "1":
+        variants.append(CONSENSUS3_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
