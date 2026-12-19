@@ -53,10 +53,8 @@ def parent_entry(result, owner="regime_filtered"):
         return None
     if trade["roundtrip_preflight_pct"]!=position["roundtrip_pct"]:
         return None
-    entry = dict(owner=owner,position=position_id(position),entry_time=position["entry_time"])
-    if owner=="early_breakout":
-        entry["mint"] = position["token_address"]
-    return entry
+    return dict(owner=owner,position=position_id(position),entry_time=position["entry_time"],
+                mint=position["token_address"])
 
 
 def scalar(value):

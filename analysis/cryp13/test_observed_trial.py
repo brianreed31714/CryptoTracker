@@ -503,6 +503,34 @@ class ObservedTrial(unittest.TestCase):
                 self.assertEqual(sale[key],parent[key])
         self.assertFalse(report["paper_execution_eligible"])
 
+    def test_missed_parent_entry_cannot_be_adopted_from_next_shared_quote(self):
+        options = dict(scan=True,attribute_exit=True,restart=True,
+                       scan_cases=("no_pair","filtered","filtered"))
+        control,_ = self.paired_cycles(False,**options)
+        observed,reports = self.paired_cycles(True,**options)
+        self.assertEqual(control,observed)
+        self.assertEqual(len(reports),3)
+        key = "dec13.regime_filtered.score_floor.1"
+        second = reports[1]
+        self.assertEqual(second["decisions"][key]["status"],"matched")
+        self.assertEqual(second["fixture_trial"]["entry_coverage"][key],"no_parent_buy")
+        for report in reports:
+            trial = report["fixture_trial"]
+            self.assertEqual(trial["entry_receipts"],{})
+            self.assertEqual(set(trial["states"].values()),{"flat"})
+            self.assertFalse(any(t.get("action") in ("BUY","SELL") for _,t in trial["events"]))
+
+    def test_reload_without_attributed_sale_preserves_pending_link(self):
+        _,reports = self.paired_cycles(True,scan=True,restart=True)
+        first,_,last = [r["fixture_trial"] for r in reports]
+        key = "dec13.regime_filtered.score_floor.1"
+        self.assertEqual(first["entry_coverage"][key],"parent_buy")
+        self.assertEqual(last["states"][key],"pending_exit")
+        self.assertEqual(last["models"][key]["completed"],0)
+        self.assertEqual(first["models"][key]["position"]["parent_link"],
+                         last["models"][key]["position"]["parent_link"])
+        self.assertFalse(any(t.get("action")=="SELL" for _,t in last["events"]))
+
     def test_reloaded_owner_and_different_entry_clocks(self):
         observed,reports = self.paired_cycles(True,scan=True,attribute_exit=True,restart=True)
         self.assertEqual([r["scan"]["consecutive_rosters"] for r in reports],[1,2,1])

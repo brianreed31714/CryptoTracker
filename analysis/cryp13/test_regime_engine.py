@@ -192,7 +192,7 @@ class Engine(unittest.TestCase):
             if seq==1:
                 position = next(m["position"] for m in reference["models"].values() if m["position"])
                 parent = position_id(position)
-                record["regime_entry"] = dict(owner="regime_filtered",position=parent,
+                record["regime_entry"] = dict(owner="regime_filtered",position=parent,mint="fixture",
                                                entry_time=position["entry_time"])
             elif seq==2:
                 sell = record["events"][1]
@@ -224,6 +224,16 @@ class Engine(unittest.TestCase):
             self.assertTrue(scan["complete"])
             self.assertEqual(scan["roster_fresh"],seq==1)
             before = deepcopy((record,report,previous))
+            if seq==1:
+                entry = record["regime_entry"]
+                for change in (dict(owner="early_breakout"),dict(mint="other")):
+                    other = dict(record,regime_entry=dict(entry,**change))
+                    skipped = stage_disposable(lab,other,settings,report,previous,ttl)
+                    self.assertEqual(skipped["entry_receipts"],{})
+                    self.assertEqual(set(skipped["states"].values()),{"flat"})
+                    self.assertEqual(list(skipped["entry_coverage"].values()).count("different_parent_buy"),6)
+                broken = dict(record,regime_entry=dict(entry,position="0"*64))
+                self.assertRaises(ValueError,stage_disposable,lab,broken,settings,report,previous,ttl)
             result = stage_disposable(lab,record,settings,report,previous,ttl)
             self.assertEqual((record,report,previous),before)
             self.assertEqual(lab.MODEL_SPECS,control)

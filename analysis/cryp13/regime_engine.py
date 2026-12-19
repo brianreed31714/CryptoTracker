@@ -131,6 +131,26 @@ def _trial_lab(lab):
     return trial
 
 
+def _paired_regime_entries(report, entry):
+    """A shared quote is not a Regime BUY. Never adopt an earlier position."""
+    allowed, coverage = {}, {}
+    for key,item in report["decisions"].items():
+        if item["status"] != "matched":
+            coverage[key] = item["status"]
+            continue
+        at = report["timings"][item["timing_index"]]["at_receipt"]
+        if not report["scan"]["roster_fresh"] or at["status"]!="matched" or key not in at["arms"]:
+            coverage[key] = "unavailable"
+        elif entry is None:
+            coverage[key] = "no_parent_buy"
+        elif entry["owner"]!="regime_filtered" or entry["mint"]!=item["mint"]:
+            coverage[key] = "different_parent_buy"
+        else:
+            coverage[key] = "parent_buy"
+            allowed[key] = item["mint"]
+    return allowed,coverage
+
+
 def stage_disposable(lab, record, settings, report, previous, ttl):
     """Build a synthetic seven-book result only for the isolated run_trial caller."""
     binding = report["binding"]
@@ -148,24 +168,22 @@ def stage_disposable(lab, record, settings, report, previous, ttl):
         require(prior["cycle"] == previous["cycle"] and prior["source"]=="synthetic_callbacks")
         require(prior["lab_sha256"]==binding["lab_sha256"])
         require(digest(prior)==previous["fixture_sha256"])
-    allowed = {}
-    if report["scan"]["roster_fresh"]:
-        for key,item in report["decisions"].items():
-            if item["status"] != "matched":
-                continue
-            timing = report["timings"][item["timing_index"]]
-            at = timing["at_receipt"]
-            if at["status"]=="matched" and key in at["arms"]:
-                allowed[key] = item["mint"]
+    entry = record["regime_entry"]
+    allowed,coverage = _paired_regime_entries(report,entry)
 
     # Rebind the disposable lab functions to private globals. Never rerun
     # module startup or share the control writer queues with these books.
     require(lab._STRATEGY16_LAB_SOURCE_SHA256 == binding["lab_sha256"])
     trial = _trial_lab(lab)
     result = _cycle(trial,record,settings,prior,ttl,None,allowed)
-    _link_entries(lab,result,record,record["regime_entry"],"regime_filtered")
+    _link_entries(lab,result,record,entry,"regime_filtered")
+    # The mint only selects a candidate. Require the full sized position link
+    # before persisting any open book, including after a reload.
+    for model in result["models"].values():
+        if model.get("position"):
+            require(model["position"].get("parent_link"))
     result.update(source="synthetic_callbacks",lab_sha256=binding["lab_sha256"],
-                  entry_receipts=allowed,states=_states(result))
+                  entry_receipts=allowed,entry_coverage=coverage,states=_states(result))
     return result
 
 
