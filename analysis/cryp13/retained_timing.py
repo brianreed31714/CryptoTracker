@@ -4,8 +4,10 @@ The lab timestamps observation rows before writing them. The last timestamp
 therefore excludes at least the final append and all subsequent quote work.
 Matching a retained roster does not establish a complete scan or a cycle ID.
 """
+from bisect import bisect_right
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from itertools import groupby
 
 
 def _clock(value):
@@ -14,6 +16,58 @@ def _clock(value):
     if type(value) is not datetime or value.tzinfo is not None:
         raise ValueError("Expected a source-local naive time")
     return value
+
+
+def discovery_alignment(day, discovery, decisions, models):
+    """Count timestamp coincidences only, on the recorded source-local day.
+
+    The audit suppresses repeated tokens and can also log cached discoveries.
+    No refresh status, scan start, cycle join or provider time is inferred.
+    Count a lab start once regardless of the number of token or model rows.
+    """
+    midnight = _clock(day)
+    if midnight != midnight.replace(hour=0, minute=0, second=0, microsecond=0):
+        raise ValueError("Expected midnight")
+    roster = set(models)
+    if len(roster) != 15 or any(type(m) is not str or not m.strip() for m in roster):
+        raise ValueError("Expected the 15 control models")
+    unit = timedelta(microseconds=1)
+    grid, limit = 360_000_000, 30_000_000
+
+    def times(rows, field):
+        last = -1
+        for row in rows:
+            stamp = _clock(row[field])
+            elapsed = (stamp-midnight)//unit
+            if stamp.date() != midnight.date() or elapsed < last:
+                raise ValueError("Wrong day or clock reversal")
+            last = elapsed
+            yield elapsed, row
+
+    logs = [t for t,r in times(discovery,"logged_at") if r["source"]=="GECKO_NEW_POOL"]
+    log_slots = {t//grid for t in logs if t%grid <= limit}
+    starts = 0
+    lab_slots, paired_slots = set(), set()
+    delays = []
+    for start, group in groupby(times(decisions,"timestamp"), key=lambda pair:pair[0]):
+        names = [r["model"] for _,r in group]
+        if len(names) != len(roster) or set(names) != roster:
+            raise ValueError("Incomplete or duplicated control cohort")
+        starts += 1
+        slot, offset = divmod(start,grid)
+        if offset <= limit:
+            lab_slots.add(slot)
+        # Search every retained log entry before applying the grid. A future
+        # log or one in the previous slot cannot satisfy the anchored pair.
+        i = bisect_right(logs,start)-1
+        if i >= 0:
+            delays.append(start-logs[i])
+            if offset <= limit and logs[i] >= slot*grid:
+                paired_slots.add(slot)
+    return dict(gecko_rows=len(logs), lab_starts=starts, preceding=len(delays),
+                closest_us=min(delays,default=None), within_30s=sum(t<=limit for t in delays),
+                log_slots=len(log_slots), lab_slots=len(lab_slots), paired_slots=len(paired_slots),
+                refresh_verified=False, order_allowed=False, producer_authenticated=False)
 
 
 def _roster(rows, lower, upper, *, after_start):
