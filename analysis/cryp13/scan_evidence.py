@@ -108,6 +108,19 @@ def external_policy(settings):
     return dict(whale=whale,gecko=gecko,refresh=refresh)
 
 
+def _continuity_digest(trace, proof):
+    """Compare selection rules across attempts without pinning the changing roster."""
+    import re
+    quote = trace.get("quote_policy_sha256")
+    if "quote_policy_sha256" in trace or "quote_drift" in trace:
+        require(type(quote) is str and re.fullmatch("[0-9a-f]{64}", quote))
+        require(trace.get("quote_drift") is False)
+    source = trace.get("external")
+    require(source is None or type(source) is dict)
+    return digest(dict(scanner=proof["scanner_sha256"], cap=proof["cap"],
+                       discovery=(source or {}).get("policy"), quote=quote))
+
+
 def external_status(evidence,previous):
     """A cache hit needs a chain to an observed refresh within this session."""
     import re
@@ -232,14 +245,22 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
     # Preserve counts and timing after a failed capture. Only a legacy
     # fixture without any selection instrumentation can omit the proof.
     selection_fields = ("before_discovery", "after_selection", "after_scan",
-                        "dex_feeds", "external", "selection", "discovery")
+                        "dex_feeds", "external", "selection", "discovery",
+                        "quote_policy_sha256", "quote_drift")
     legacy = legacy_fixture and not (any(key in trace for key in selection_fields) or
                                      any("expected_filter" in o for o in outcomes))
     discovery_ok = legacy
     scope = "legacy_analysis_only" if legacy else "missing_selection"
+    continuity = None
     if trace.get("selection") is not None:
+        from analysis.cryp13.coverage_binding import check_attempt
+        proof = trace["selection"]
+        check_attempt(trace,proof)
+        continuity = _continuity_digest(trace,proof)
         scope = "selection_consistency_only"
-    adjacent = adjacent and prior.get("selection_scope")==scope
+    # Break cache inheritance before validating a hit under a different policy.
+    adjacent = (adjacent and prior.get("selection_scope")==scope and
+                prior.get("continuity_sha256")==continuity)
     if "discovery" in trace:
         require(trace.get("selection") is not None)
     if trace.get("selection") is not None:
@@ -252,9 +273,6 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
         external = external_status(trace.get("external"),previous_source)
         selected_only["external"] = external
         discovery_ok = discovery_ok and external["complete"]
-        from analysis.cryp13.coverage_binding import check_attempt
-        proof = trace["selection"]
-        check_attempt(trace,proof)
         selected_only["discovery"] = dict(trace["discovery"])
         selected_only["selection"] = {k:proof[k] for k in (
             "active_sha256","scanner_sha256","attempt_sha256","cap","profile")}
@@ -286,7 +304,7 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
                           lab_to_check_ns=checked_ns-lab_start)
     else:
         require("enriched" not in trace)
-    return dict(selection_scope=scope, prospective_confirmation_allowed=False,
+    return dict(selection_scope=scope, continuity_sha256=continuity, prospective_confirmation_allowed=False,
                 timing=timing,selected_diagnostic=selected_only,session=session,attempt=attempt,started=start,source="selected_watchlist",
                 selected=len(selected),capped=capped,counts=dict(counts),complete=complete,
                 oldest_candidate_age_ns=age,checked_ns=checked_ns,roster_fresh=usable,

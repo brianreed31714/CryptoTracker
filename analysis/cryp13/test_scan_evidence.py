@@ -297,6 +297,41 @@ class Scans(unittest.TestCase):
         trace["session"] += 1
         self.assertFalse(read(first)["complete"])
 
+    def test_roster_and_cache_do_not_cross_policy_changes(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        def read(attempt, prior=None, *, cached=False, scanner="b"*64, cap=100,
+                 refresh=300, quote="e"*64, drift=False):
+            trace, rows = self.scan(["accepted"])
+            trace.update(attempt=attempt, quote_policy_sha256=quote, quote_drift=drift)
+            trace["outcomes"][0]["expected_filter"] = True
+            trace["discovery"] = discovery_roster(trace["selected"], ())
+            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
+                                                  cap, scanner, [(1,1,1)])
+            trace["dex_feeds"] = [[key, 1] for key in DEX_FEEDS]
+            trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
+                                     policy=external_policy(dict(GECKO_DISCOVERY_REFRESH_SECONDS=refresh)))
+            if cached:
+                trace["external"].update(gecko="cached", age=60)
+            return inspect_scan(trace, rows, time_ns(), 30_000_000_000, prior)
+
+        prior = read(1)
+        self.assertEqual(read(2, prior, cached=True)["consecutive_rosters"], 2)
+        previous = dict(prior)
+        del previous["continuity_sha256"]
+        self.assertFalse(read(2, previous, cached=True)["complete"])
+        self.assertRaises(ValueError, read, 2, prior, quote=None)
+        for drift in (True, 0, None):
+            self.assertRaises(ValueError, read, 2, prior, drift=drift)
+        for changes in (dict(scanner="c"*64), dict(cap=99), dict(refresh=600), dict(quote="d"*64)):
+            with self.subTest(changes=changes):
+                stale = read(2, prior, cached=True, **changes)
+                self.assertFalse(stale["complete"])
+                self.assertEqual(stale["consecutive_rosters"], 0)
+                fresh = read(2, prior, **changes)
+                self.assertEqual(fresh["consecutive_rosters"], 1)
+                self.assertEqual(read(3, fresh, cached=True, **changes)["consecutive_rosters"], 2)
+
     def test_discovery_failures_preserve_control_and_break_continuity(self):
         import market_scanner_2 as scanner
         from unittest.mock import patch
@@ -316,8 +351,11 @@ class Scans(unittest.TestCase):
         trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                               100,"b"*64,[(1,1,1)]*trace["active"])
-        prior = dict(session=1,attempt=1,started=1,consecutive_rosters=1,
-                     selection_scope="selection_consistency_only")
+        earlier = dict(trace, attempt=1, started=trace["started"]-1,
+                       dex_feeds=[[key,1] for key in DEX_FEEDS])
+        earlier["selection"] = selection_record(earlier, earlier["selected"], earlier["selected"],
+                                                100, "b"*64, [(1,1,1)]*earlier["active"])
+        prior = inspect_scan(earlier, rows, time_ns(), 30_000_000_000, None)
         def read():
             return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
         self.assertFalse(read()["roster_fresh"])

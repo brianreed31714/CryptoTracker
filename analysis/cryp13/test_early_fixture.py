@@ -95,7 +95,7 @@ class EarlyFixture(unittest.TestCase):
         self.assertEqual(len(value["models"]),10)
         return json.loads(json.dumps(value,allow_nan=False))
 
-    def bind_selection(self, trace):
+    def bind_selection(self, trace, *, cap=100, scanner="b"*64):
         from analysis.cryp13.coverage_binding import discovery_roster, selection_record
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         selected = trace["selected"]
@@ -106,7 +106,7 @@ class EarlyFixture(unittest.TestCase):
         for outcome in trace["outcomes"]:
             outcome["expected_filter"] = True
         trace["discovery"] = discovery_roster(selected, ())
-        trace["selection"] = selection_record(trace, selected, selected, 100, "b"*64,
+        trace["selection"] = selection_record(trace, selected, selected, cap, scanner,
                                                [(1,1,1)]*len(selected))
 
     def scheduled(self):
@@ -235,6 +235,40 @@ class EarlyFixture(unittest.TestCase):
                     self.assertEqual(result["states"][CONFIRM], "flat")
                     if record is stop:
                         self.assertEqual(result["models"][CONFIRM]["completed"], 1)
+
+    def test_confirmation_does_not_cross_policy_changes(self):
+        first, second, stop, _ = self.scheduled()
+        before = self.confirmed(first)
+        opened = self.confirmed(second, before)
+        self.assertEqual(opened["states"][CONFIRM], "open")
+
+        def changed(record, field):
+            row = deepcopy(record)
+            trace = row["early_scan"]
+            if field == "scanner":
+                self.bind_selection(trace, scanner="c"*64)
+            elif field == "cap":
+                self.bind_selection(trace, cap=99)
+            elif field == "refresh":
+                trace["external"]["policy"]["refresh"] += 60
+            else:
+                trace.update(quote_policy_sha256="e"*64, quote_drift=False)
+            return row
+
+        for field in ("scanner", "cap", "refresh", "quote"):
+            with self.subTest(field=field):
+                revised = changed(second, field)
+                reset = self.confirmed(revised, before)
+                self.assertEqual(reset["states"][CONFIRM], "flat")
+                self.assertIsNotNone(reset["confirmation"])
+                compatible = self.confirmed(changed(first, field))
+                self.assertEqual(self.confirmed(revised, compatible)["states"][CONFIRM], "open")
+                closed = self.confirmed(changed(stop, field), opened)
+                self.assertEqual(closed["models"][CONFIRM]["completed"], 1)
+        old = deepcopy(before)
+        old["confirmation"].pop("continuity_sha256", None)
+        old["confirmation_sha256"] = digest(old["confirmation"])
+        self.assertEqual(self.confirmed(second, old)["states"][CONFIRM], "flat")
 
     def test_delayed_start_cannot_shift_the_next_scheduled_slot(self):
         first,second,_,_ = self.scheduled()

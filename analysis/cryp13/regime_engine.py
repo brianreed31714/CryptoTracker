@@ -240,11 +240,13 @@ def _confirmation(lab,record,prior,ranked,regime,ttl):
                 qualified.append(row["token_address"])
         current = dict(cycle=record["cycle"],session=scan["session"],attempt=scan["attempt"],
                        selection_scope=scan["selection_scope"],prospective_confirmation_allowed=False,
+                       continuity_sha256=scan["continuity_sha256"],
                        started=scan["started"],scheduled_ns=due,interval_ns=interval,
                        qualified=sorted(qualified),trace_sha256=scan["trace_sha256"])
         previous = prior.get("confirmation") if prior else None
         if (not previous or previous["session"]!=current["session"] or
                 previous.get("selection_scope")!=current["selection_scope"] or
+                previous.get("continuity_sha256")!=current["continuity_sha256"] or
                 previous.get("prospective_confirmation_allowed") is not False):
             return current,None
         require(previous["cycle"]==prior["cycle"] and prior["end_utc_ns"]<=scan["started"])
