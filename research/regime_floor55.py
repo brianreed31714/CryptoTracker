@@ -29,6 +29,7 @@ BREADTH = {BREADTH8_ID: 8, BREADTH12_ID: 12, BREADTH16_ID: 16, BREADTH20_ID: 20}
 SAMPLES2_ID = "dec13.regime_filtered.consecutive_samples.1"
 SAMPLES3_ID = "dec13.regime_filtered.consecutive_samples.2"
 SAMPLES = {SAMPLES2_ID: 2, SAMPLES3_ID: 3}
+RISING_ID = "dec13.regime_filtered.strictly_rising.1"
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
@@ -70,7 +71,27 @@ def _sample(book, candidates, quality, sequence):
                 risk_on_run=(run + 1 if adjacent else 1) if qualifies else 0)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES))
+def _rising_sample(book, candidates, quality, sequence):
+    audit = _breadth_snapshot(candidates, book._regime(candidates), (quality or {}).get("flags"))
+    prior = getattr(book, "_published_breadth", {})
+    previous = prior.get("scan_sequence")
+    valid = type(sequence) is int and sequence > 0
+    adjacent = valid and previous is not None and sequence == previous + 1
+    usable = valid and (previous is None or sequence > previous) and audit["breadth_complete"]
+    comparable = adjacent and usable and prior["usable_snapshot"]
+    # Compare full-universe fractions exactly even if the denominator changed.
+    rising = None
+    if comparable:
+        rising = (audit["breadth_surging"] * prior["breadth_eligible"]
+                  > prior["breadth_surging"] * audit["breadth_eligible"])
+    return dict(audit, scan_sequence=sequence if valid else None, previous_sequence=previous,
+                consecutive_scan=adjacent, usable_snapshot=usable,
+                previous_surging=prior["breadth_surging"] if comparable else None,
+                previous_eligible=prior["breadth_eligible"] if comparable else None,
+                breadth_rising=rising)
+
+
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + 1)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -85,6 +106,9 @@ def _book(directory):
     elif variant in SAMPLES:
         model = parent
         suffix = f"samples{SAMPLES[variant]}"
+    elif variant == RISING_ID:
+        model = parent
+        suffix = "rising"
     else:
         model = replace(parent, threshold=FLOORS[variant])
         suffix = str(FLOORS[variant])
@@ -149,6 +173,18 @@ def _book(directory):
 
         book._model_safety_pass = sample_gate
 
+    if variant == RISING_ID:
+        identity["strictly_rising"] = True
+        parent_gate = book._model_safety_pass
+
+        def rising_gate(name, candidate, spec, regime, score):
+            safe, reasons = parent_gate(name, candidate, spec, regime, score)
+            if safe and book._sample_audit["breadth_rising"] is not True:
+                return False, ["strictly_rising"]
+            return safe, reasons
+
+        book._model_safety_pass = rising_gate
+
     def load_book(seed):
         if not book.STATE_FILE.exists():
             if any(directory.glob("*.csv")):
@@ -187,6 +223,8 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
                     if os.getenv(f"PAPER_REGIME_BREADTH{pct}_ENABLED") == "1")
     variants.extend(variant for variant, count in SAMPLES.items()
                     if os.getenv(f"PAPER_REGIME_SAMPLES{count}_ENABLED") == "1")
+    if os.getenv("PAPER_REGIME_RISING_ENABLED") == "1":
+        variants.append(RISING_ID)
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
@@ -256,6 +294,8 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         book = _book(main.DATA_DIR / variant)
         if variant in SAMPLES:
             book._sample_audit = _sample(book, candidates, data_quality, scan_sequence)
+        elif variant == RISING_ID:
+            book._sample_audit = _rising_sample(book, candidates, data_quality, scan_sequence)
         # Only the private module buffers writes. Each retry starts from
         # committed state, replacing the entire provisional decision.
         rows, states = [], []
@@ -278,7 +318,7 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         if variant in BREADTH:
             equity, = (row for path, row in rows if path == book.EQUITY_FILE)
             equity.update(_breadth_snapshot(candidates, state["last_regime"], equity["data_quality_flags"]))
-        if variant in SAMPLES:
+        if variant in SAMPLES or variant == RISING_ID:
             equity, = (row for path, row in rows if path == book.EQUITY_FILE)
             equity.update(book._sample_audit)
             state["sample"] = book._sample_audit
@@ -297,6 +337,8 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
             if variant in SAMPLES:
                 sample = state["sample"]
                 book._published_sample = sample["scan_sequence"], sample["risk_on_run"]
+            elif variant == RISING_ID:
+                book._published_breadth = state["sample"]
             result[variant] = {"status": "EVALUATED"}
         except Exception as exc:
             result[variant] = {"status": "FAILED", "error": type(exc).__name__}
