@@ -396,13 +396,20 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
 
     def test_liquidity50_filters_entries_without_changing_market_breadth(self):
-        low = "dec13.regime_filtered.liquidity_usd.1"
-        high = "dec13.regime_filtered.liquidity_usd.2"
+        self._check_liquidity_filter(1, 2, 49_999.99)
+
+    def test_liquidity100_filters_entries_without_changing_market_breadth(self):
+        self._check_liquidity_filter(2, 3, 99_999.99)
+
+    def _check_liquidity_filter(self, lower_id, upper_id, liquidity):
+        low = f"dec13.regime_filtered.liquidity_usd.{lower_id}"
+        high = f"dec13.regime_filtered.liquidity_usd.{upper_id}"
         with patch.dict("os.environ", {"PAPER_REGIME_LIQUIDITY20000_ENABLED": "1",
-                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1"}):
+                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1",
+                                       "PAPER_REGIME_LIQUIDITY100000_ENABLED": "1"}):
             self.cycle(live=True, passed=False)
             self.assertFalse((self.root / high).exists())
-            result = self.cycle(liquidity=49_999.99)
+            result = self.cycle(liquidity=liquidity)
         lower, = self.rows(self.root / low / lab.DECISION_FILE.name)
         upper, = self.rows(self.root / high / lab.DECISION_FILE.name)
         self.assertEqual((lower["action"], upper["action"]), ("ENTER", "REJECT"))
@@ -415,19 +422,26 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertFalse((self.root / high / lab.TRADE_FILE.name).exists())
 
     def test_liquidity50_inclusive_entry_shared_quote_restart_stop_and_disable(self):
-        variant = "dec13.regime_filtered.liquidity_usd.2"
+        self._check_liquidity_stop(2, 50_000, 35_000)
+
+    def test_liquidity100_inclusive_entry_shared_quote_restart_stop_and_disable(self):
+        self._check_liquidity_stop(3, 100_000, 75_000)
+
+    def _check_liquidity_stop(self, index, minimum, exit_liquidity):
+        variant = f"dec13.regime_filtered.liquidity_usd.{index}"
         directory = self.root / variant
         with patch.dict("os.environ", {"PAPER_REGIME_LIQUIDITY20000_ENABLED": "1",
-                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1"}):
-            self.cycle(liquidity=50_000)
+                                       "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1",
+                                       "PAPER_REGIME_LIQUIDITY100000_ENABLED": "1"}):
+            self.cycle(liquidity=minimum)
             self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
-            self.assertEqual(state["liquidity_usd"], 50_000)
+            self.assertEqual(state["liquidity_usd"], minimum)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
             self.assertEqual(set(state["models"]), {variant})
             self.assertIsNotNone(state["models"][variant]["position"])
             regime_floor55._book.cache_clear()
-            self.cycle(price=.9, liquidity=35_000)
+            self.cycle(price=.9, liquidity=exit_liquidity)
             buy, sell = self.rows(directory / lab.TRADE_FILE.name)
             self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
             self.assertEqual(self.rows(directory / lab.EQUITY_FILE.name)[-1]["equity"], "14.82")
