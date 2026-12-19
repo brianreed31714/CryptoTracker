@@ -43,23 +43,34 @@ def _trial_hold(lab, db, binding, trace, schema, entered):
     return None
 
 
-def _check_scope(db, binding, traced):
+def _check_scope(db, binding, traced, lab):
     """Keep each configured ledger in its original scope, including on restart."""
     from analysis.cryp13.quote_coverage import evidence_scope
     scope = evidence_scope(binding,traced)
+    floor = binding["caller"].get("floor55_sequence")
     # Check endpoints under the writer lock. Full trial replay belongs to stop review.
     for order in ("ASC","DESC"):
         row = db.execute("SELECT cycle,payload FROM cryp13_quote_coverage "
                          "ORDER BY rowid "+order+" LIMIT 1").fetchone()
         if row is None:
+            require(floor is None)
             return
         prior = json.loads(row[1])
         require(prior["cycle"]==row[0] and prior["evidence_scope"]==scope)
         require(("fixture_trial" in prior)==(scope=="disposable_fixture"))
+        require(("floor55" in prior)==(floor is not None))
         require(("scan" in prior)==traced)
         expected = binding
         if binding["caller"]["kind"]=="disposable_trial":
             expected = dict(binding,caller=dict(binding["caller"],sequence=prior["binding"]["caller"]["sequence"]))
+        elif floor is not None:
+            seq = 1 if order=="ASC" else floor-1
+            expected = dict(binding,caller=dict(binding["caller"],floor55_sequence=seq))
+            if order=="DESC":
+                # A missed write can leave the control ahead even when a caller
+                # reuses the expected number on the next invocation.
+                from hashlib import sha256
+                require(prior["floor55"]["control_state_sha256"]==sha256(lab.STATE_FILE.read_bytes()).hexdigest())
         require(prior["binding"]==expected)
 
 
@@ -104,6 +115,14 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         if disposable and scan_trace is not None:
             from analysis.cryp13.trial_commit import commit_trial
             commit_trial(pilot_db,lab,caller["sequence"],staged,recheck)
+        elif caller and "floor55_sequence" in caller:
+            from analysis.cryp13.quote_coverage import check_write_window
+            window,cycle,payload = staged
+            require(pilot_db.execute("SELECT payload FROM cryp13_quote_coverage WHERE cycle=?",
+                                    (cycle,)).fetchall()==[(payload,)])
+            check_write_window(window)
+            require(0 <= monotonic_ns()-entered <= freshness_ns)
+            pilot_db.commit()
         else:
             require(staged is None)
             pilot_db.commit()
@@ -129,7 +148,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             if disposable:
                 hold = _trial_hold(lab,pilot_db,binding,scan_trace,schema,entered)
             if schema and not hold:
-                _check_scope(pilot_db,binding,scan_trace is not None)
+                _check_scope(pilot_db,binding,scan_trace is not None,lab)
     except Exception:
         pilot_db.rollback()
         print("CRYP13 paper cycle unavailable")
@@ -150,7 +169,7 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
             pilot_db.rollback()
 
 
-def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
+def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None, floor55_sequence=None):
     """Opt in only with a matching release and a pre-provisioned private ledger."""
     from pathlib import Path
     import sqlite3
@@ -177,6 +196,11 @@ def configured_run(root, run, producer, lab, *, scan_trace=None, scanner=None):
         def validate():
             import market_scanner_2
             caller = caller_identity(run,lab)
+            # Explicit replay input only. A manifest cannot opt a caller into this book.
+            if floor55_sequence is not None:
+                require(type(floor55_sequence) is int and floor55_sequence>0)
+                require(caller["kind"]=="paper_lab" and scanner is None and scan_trace is None)
+                caller["floor55_sequence"] = floor55_sequence
             if caller["kind"]=="disposable_trial":
                 require(scanner is None)
                 if scan_trace is not None:

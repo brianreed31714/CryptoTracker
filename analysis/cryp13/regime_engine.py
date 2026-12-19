@@ -131,15 +131,21 @@ def _trial_lab(lab):
     return trial
 
 
-def _paired_regime_entries(report, entry):
+FLOOR55 = "dec13.regime_filtered.score_floor.1"
+
+
+def _paired_regime_entries(report, entry, *, floor_only=False):
     """A shared quote is not a Regime BUY. Never adopt an earlier position."""
     allowed, coverage = {}, {}
     for key,item in report["decisions"].items():
+        if floor_only and key!=FLOOR55:
+            continue
         if item["status"] != "matched":
             coverage[key] = item["status"]
             continue
         at = report["timings"][item["timing_index"]]["at_receipt"]
-        if not report["scan"]["roster_fresh"] or at["status"]!="matched" or key not in at["arms"]:
+        if ((not floor_only and not report["scan"]["roster_fresh"]) or
+                at["status"]!="matched" or key not in at["arms"]):
             coverage[key] = "unavailable"
         elif entry is None:
             coverage[key] = "no_parent_buy"
@@ -149,6 +155,40 @@ def _paired_regime_entries(report, entry):
             coverage[key] = "parent_buy"
             allowed[key] = item["mint"]
     return allowed,coverage
+
+
+def stage_floor55(lab, record, settings, report, previous, ttl):
+    """Replay one control-equivalent arm from direct callbacks, with no runtime credit."""
+    binding = report["binding"]
+    caller = binding["caller"]
+    seq = caller["floor55_sequence"]
+    require(caller["kind"]=="paper_lab" and binding["mode"]=="PAPER_ONLY")
+    require(report["evidence_scope"]=="paper_callback_only" and not report["cycle_stale"])
+    require(report["paper_execution_eligible"] is False and report["order_allowed"] is False)
+    require(0 < ttl <= 30_000_000_000 and report["freshness_ns"]==ttl)
+    require(lab._STRATEGY16_LAB_SOURCE_SHA256==binding["lab_sha256"])
+    require(ARMS[FLOOR55]["definition"]["change"]=={"score_floor":55})
+    base = lab.MODEL_SPECS["regime_filtered"]
+    require(base.threshold==55 and base.requires_risk_on)
+    prior = None
+    if seq==1:
+        require(previous is None)
+    else:
+        require(previous["binding"]==dict(binding,caller=dict(caller,floor55_sequence=seq-1)))
+        require(previous["evidence_scope"]==report["evidence_scope"])
+        prior = previous["floor55"]
+        require(prior["cycle"]==previous["cycle"] and digest(prior)==previous["floor55_sha256"])
+        require(prior["sequence"]==seq-1 and prior["source"]=="direct_callback_replay")
+    entry = record["regime_entry"]
+    allowed,coverage = _paired_regime_entries(report,entry,floor_only=True)
+    result = _cycle(_trial_lab(lab),record,settings,prior,ttl,None,allowed,floor_only=True)
+    _link_entries(lab,result,record,entry,"regime_filtered")
+    position = result["models"][FLOOR55].get("position")
+    if position:
+        require(position.get("parent_link"))
+    result.update(source="direct_callback_replay",sequence=seq,entry_coverage=coverage,
+                  states=_states(result),order_allowed=False,paper_execution_eligible=False)
+    return result
 
 
 def stage_disposable(lab, record, settings, report, previous, ttl):
@@ -377,13 +417,16 @@ def _variant_spec(base, change):
                    requires_risk_on=base.requires_risk_on or change.get("risk_on_only",False))
 
 
-def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=None):
+def _cycle(lab, record, settings, prior, ttl, sample, allowed=None, *, early=None, floor_only=False):
     require(type(ttl) is int and ttl > 0)
     require(time_ns()-ttl <= record["start_utc_ns"] <= record["end_utc_ns"] <= time_ns())
     regime = checked_regime(lab,record)
     rows = deepcopy(record["candidates"])
     arms = dict(ARMS)
     require(len(arms)==7 and len(BREADTH)==7)
+    if floor_only:
+        require(sample is None and early is None and allowed is not None)
+        arms = {FLOOR55:arms[FLOOR55]}
     if sample is not None:
         arms.update(BREADTH)
     owner = "regime_filtered"

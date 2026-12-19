@@ -175,7 +175,11 @@ def compare(history):
 
 
 class CycleParity(unittest.TestCase):
-    def direct_cycles(self, enabled, slope=0, fault=None):
+    def direct_cycles(self, enabled, slope=0, fault=None, *, sequences=None):
+        import sqlite3
+        from contextlib import closing
+        from analysis.cryp13.coverage_binding import coverage_manifest
+        from analysis.cryp13.paper_hook import configured_run
         from analysis.cryp13.producer_capture import observe, position_id
         calls, outputs, votes, records = [], [], [], []
         fx = base.Inputs()
@@ -202,7 +206,9 @@ class CycleParity(unittest.TestCase):
                     rows[-2],rows[-1] = rows[-1],rows[-2]
                 elif fault=="mutated":
                     t["entry_price"] *= 2
-            return None if slope is None else 0.91+slope*len(calls)*0.001
+            if slope is None or (fault=="empty" and seq==3):
+                return None
+            return 0.91+slope*len(calls)*0.001
 
         def observer(**inputs):
             votes.append(inputs)
@@ -210,19 +216,85 @@ class CycleParity(unittest.TestCase):
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            for seq,price in enumerate((1.0,1.01,0.91),1):
+            prices = (1.0,1.01,0.91,0.80) if sequences else (1.0,1.01,0.91)
+            for seq,price in enumerate(prices,1):
                 stamp = datetime(2026,1,1,12)+timedelta(minutes=seq*2)
                 with isolated(root,False) as lab:
                     self.assertEqual(lab._STRATEGY16_LAB_SOURCE_SHA256,base.lab._STRATEGY16_LAB_SOURCE_SHA256)
                     lab.datetime = Clock
                     invoke = lab.run_paper_research
-                    if enabled:
+                    if enabled and sequences:
+                        directory = root/"data/cryp13"
+                        ledger = directory/"regime.sqlite3"
+                        if seq==1:
+                            directory.mkdir(parents=True)
+                            manifest = coverage_manifest("a"*64,lab,dict(SETTINGS,LIVE_TRADING=False))
+                            (directory/"activation.json").write_text(json.dumps(manifest))
+                            with closing(sqlite3.connect(ledger)) as db:
+                                db.execute("PRAGMA application_id=0x43523133")
+                        if seq==3 and fault=="corrupt":
+                            with closing(sqlite3.connect(ledger)) as db, db:
+                                payload = db.execute("SELECT payload FROM cryp13_quote_coverage WHERE rowid=2").fetchone()
+                                item = json.loads(payload[0])
+                                item["floor55"]["models"] = {}
+                                db.execute("UPDATE cryp13_quote_coverage SET payload=? WHERE rowid=2",(json.dumps(item),))
+                        invoke = configured_run(root,invoke,"a"*64,lab,floor55_sequence=sequences[seq-1])
+                    elif enabled:
                         invoke = partial(observe,invoke,direct_lab=lab,sink=lambda b:records.append(json.loads(b)))
                     outputs.append(invoke([dict(fx.c,price_usd=price)],dict(SETTINGS,LIVE_TRADING=False),
                         integrity_lookup=integrity,exit_value_lookup=sell,strategy16_observer=observer,
                         data_quality={"helius_status":"AVAILABLE","flags":""}))
+            if enabled and sequences:
+                with closing(sqlite3.connect(ledger.as_uri()+"?mode=ro",uri=True)) as db:
+                    records = [json.loads(r[0]) for r in db.execute(
+                        "SELECT payload FROM cryp13_quote_coverage ORDER BY rowid")]
             files = {p.name:sha256(p.read_bytes()).hexdigest() for p in lab.DATA_DIR.iterdir() if p.is_file()}
         return (calls,outputs,votes,files),records
+
+    def test_floor55_direct_ledger_and_control_reentry(self):
+        from analysis.cryp13.regime_engine import FLOOR55
+        for fault in (None,"empty"):
+            options = dict(fault=fault,sequences=(1,2,3,4))
+            control,_ = self.direct_cycles(False,1,**options)
+            observed,reports = self.direct_cycles(True,1,**options)
+            self.assertEqual(observed,control)
+            self.assertEqual(len(reports),4)
+            for seq,r in enumerate(reports,1):
+                book = r["floor55"]
+                self.assertEqual(book["sequence"],seq)
+                self.assertEqual(set(book["models"]),{FLOOR55})
+                self.assertFalse(book["order_allowed"] or book["paper_execution_eligible"])
+                self.assertNotIn("scan",r)
+            first,_,third,last = reports
+            self.assertEqual(first["floor55"]["states"][FLOOR55],"open")
+            self.assertNotEqual(first["regime_entry"]["position"],third["regime_entry"]["position"])
+            self.assertTrue(any(t.get("regime_position")==third["regime_entry"]["position"]
+                                for t in last["timings"]))
+            for index,r in enumerate((third,last),2):
+                book = r["floor55"]
+                model = book["models"][FLOOR55]
+                trades = [t for _,t in book["events"] if t.get("action") in ("SELL","BUY")]
+                if fault:
+                    self.assertEqual(trades,[])
+                    self.assertEqual(book["states"][FLOOR55],"pending_exit")
+                    self.assertEqual(model["position"]["parent_link"]["cycle"],first["cycle"])
+                    self.assertEqual(model["completed"],0)
+                else:
+                    sale, = [t for t in trades if t["action"]=="SELL"]
+                    parent, = [t for t in observed[1][index]["trade_events"]
+                               if t["model"]=="regime_filtered" and t["action"]=="SELL"]
+                    for k in ("size_usdc","exit_value_usdc","realized_pnl_usd","net_return_pct"):
+                        self.assertEqual(sale[k],parent[k])
+                    self.assertEqual(model["completed"],index-1)
+                    self.assertEqual(model["position"]["parent_link"]["cycle"],r["cycle"])
+
+    def test_floor55_refuses_gap_replay_mixed_mode_or_altered_book(self):
+        baseline,_ = self.direct_cycles(False,sequences=(1,2,3,4))
+        for step,next_step in ((2,4),(4,4),(None,4),(3,4),(None,3),(2,3)):
+            observed,records = self.direct_cycles(True,fault="corrupt" if step==3 else None,
+                                                  sequences=(1,2,step,next_step))
+            self.assertEqual(observed,baseline)
+            self.assertEqual(len(records),2,step)
 
     def test_direct_regime_sale_uses_occupied_books_before_price(self):
         from analysis.cryp13.producer_capture import parent_request

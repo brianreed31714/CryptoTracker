@@ -254,6 +254,25 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
                    "cycle TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
         trace = json.loads(scan)
         report["evidence_scope"] = evidence_scope(binding,trace is not None)
+        seq = (binding or {}).get("caller",{}).get("floor55_sequence")
+        if seq is not None:
+            from hashlib import sha256
+            from analysis.cryp13.regime_engine import stage_floor55
+            require(type(seq) is int and seq>0 and report["evidence_scope"]=="paper_callback_only")
+            count,first,last = db.execute("SELECT COUNT(*),MIN(rowid),MAX(rowid) FROM cryp13_quote_coverage").fetchone()
+            require(count==seq-1 and (not count or (first,last)==(1,count)))
+            prior = None
+            if count:
+                cycle,payload = db.execute("SELECT cycle,payload FROM cryp13_quote_coverage WHERE rowid=?",
+                                           (count,)).fetchone()
+                prior = json.loads(payload)
+                require(prior["cycle"]==cycle)
+            control = sha256(lab.STATE_FILE.read_bytes()).hexdigest()
+            if prior:
+                require(control!=prior["floor55"]["control_state_sha256"])
+            report["floor55"] = stage_floor55(lab,record,json.loads(frozen),report,prior,ttl)
+            report["floor55"]["control_state_sha256"] = control
+            report["floor55_sha256"] = digest(report["floor55"])
         if trace is not None:
             from analysis.cryp13.scan_evidence import inspect_scan
             last = db.execute("SELECT payload FROM cryp13_quote_coverage ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -286,6 +305,8 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         if "fixture_trial" in report:
             timing = report["scan"]
             window = check_write_window((timing["checked_ns"],timing["started"]+ttl))
+        elif "floor55" in report:
+            window = check_write_window((report["checked_utc_ns"],record["start_utc_ns"]+ttl))
         db.execute("RELEASE coverage_insert")
         return (window,record["cycle"],payload) if window else None
     except BaseException:
