@@ -685,6 +685,87 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual([int(x["risk_on_run"]) for x in rows], [1, 2, 1, 2, 0, 1, 2, 1])
         self.assertFalse((directory / lab.TRADE_FILE.name).exists())
 
+    def _rising_cycle(self, sequence, surging, eligible, **kwargs):
+        peers = [dict(token_address=f"peer-{i}", liquidity=20_000, price_usd=1,
+                      price_5m=1, quant_score_raw=45,
+                      momentum_state="SURGING" if i < surging else "COOLING")
+                 for i in range(1, eligible)]
+        return self.cycle(sequence=sequence, peers=peers, **kwargs)
+
+    def test_rising_rejects_equal_fraction_and_larger_numerator_with_lower_ratio(self):
+        directory = self.root / regime_floor55.RISING_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_RISING_ENABLED": "1"}):
+            self._rising_cycle(1, 1, 2, passed=False)
+            self._rising_cycle(2, 2, 4, passed=False)
+            result = self._rising_cycle(3, 3, 7)
+        self.assertTrue(result["models"]["regime_filtered"]["position"])
+        self.assertFalse((directory / lab.TRADE_FILE.name).exists())
+        rows = self.rows(directory / lab.EQUITY_FILE.name)
+        self.assertEqual([r["breadth_rising"] for r in rows], ["", "False", "False"])
+        self.assertEqual([r["action"] for r in self.rows(directory / lab.DECISION_FILE.name)],
+                         ["REJECT"] * 3)
+
+    def test_rising_enters_on_smaller_numerator_higher_fraction_and_stops_after_reload(self):
+        variant = "dec13.regime_filtered.strictly_rising.1"
+        directory = self.root / variant
+        with patch.dict("os.environ", {"PAPER_REGIME_RISING_ENABLED": "1"}):
+            self.cycle(live=True, passed=False, sequence=1)
+            self.assertFalse(directory.exists())
+            self._rising_cycle(2, 2, 5, passed=False)
+            self.calls.clear()
+            result = self._rising_cycle(3, 1, 2)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
+            self.assertIs(state["strictly_rising"], True)
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertTrue(state["models"][variant]["position"])
+            audit = state["sample"]
+            self.assertEqual((audit["previous_surging"], audit["previous_eligible"],
+                              audit["breadth_surging"], audit["breadth_eligible"],
+                              audit["breadth_rising"]), (2, 5, 1, 2, True))
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.9, sequence=1)
+            buy, sell = self.rows(directory / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            rows = self.rows(directory / lab.EQUITY_FILE.name)
+            self.assertEqual([x["breadth_rising"] for x in rows], ["", "True", ""])
+            self.assertEqual(rows[-1]["equity"], "14.82")
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in directory.iterdir()}
+        self.assertNotIn(variant, self.cycle(sequence=2))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in directory.iterdir()})
+
+    def test_rising_requires_adjacent_complete_scans_and_resets_on_restart(self):
+        directory = self.root / regime_floor55.RISING_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_RISING_ENABLED": "1"}):
+            for seq, changes in [(1, {}), (3, {}), (4, {"price_5m": None}), (5, {}),
+                                 (6, {"quality": {"flags": "STALE"}}), (7, {}),
+                                 (7, {}), (8, {}), (None, {}), (10, {})]:
+                self._rising_cycle(seq, 1, 4, passed=False, **changes)
+            regime_floor55._book.cache_clear()
+            self._rising_cycle(11, 2, 4)
+        rows = self.rows(directory / lab.EQUITY_FILE.name)
+        self.assertEqual([r["breadth_rising"] for r in rows], [""] * 11)
+        self.assertFalse((directory / lab.TRADE_FILE.name).exists())
+
+    def test_rising_keeps_parent_median_gate_and_discards_failed_controls(self):
+        directory = self.root / regime_floor55.RISING_ID
+        with patch.dict("os.environ", {"PAPER_REGIME_RISING_ENABLED": "1"}):
+            self._rising_cycle(1, 1, 4, passed=False)
+            self.cycle(sequence=2, price_5m=-1)
+            with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
+                with self.assertRaises(OSError):
+                    self._rising_cycle(3, 1, 3, passed=False)
+            self._rising_cycle(4, 1, 2)
+        rows = self.rows(directory / lab.EQUITY_FILE.name)
+        self.assertEqual([r["breadth_rising"] for r in rows], ["", "True", ""])
+        self.assertEqual([r["regime"] for r in self.rows(directory / lab.DECISION_FILE.name)],
+                         ["RISK_ON", "NEUTRAL", "RISK_ON"])
+        self.assertFalse((directory / lab.TRADE_FILE.name).exists())
+
     def test_discard_provisional_fill_when_controls_fail(self):
         with patch.object(lab, "_save_state", side_effect=OSError("control save failed")):
             with self.assertRaisesRegex(OSError, "control save failed"):
