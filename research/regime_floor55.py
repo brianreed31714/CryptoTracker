@@ -18,7 +18,8 @@ FLOOR65_ID = "dec13.regime_filtered.score_floor.3"
 FLOOR70_ID = "dec13.regime_filtered.score_floor.4"
 FLOORS = {ID: 55, FLOOR60_ID: 60, FLOOR65_ID: 65, FLOOR70_ID: 70}
 LIQ20_ID = "dec13.regime_filtered.liquidity_usd.1"
-LIQUIDITY = {LIQ20_ID: 20_000}
+LIQ50_ID = "dec13.regime_filtered.liquidity_usd.2"
+LIQUIDITY = {LIQ20_ID: 20_000, LIQ50_ID: 50_000}
 SOURCE = sha256(Path(__file__).read_bytes()).hexdigest()
 
 
