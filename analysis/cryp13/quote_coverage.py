@@ -75,6 +75,8 @@ def summarize(record, settings, ttl, *, lab):
         if "regime_position" in event:
             timing.update({k:event[k] for k in ("regime_position","request_sequence","owner",
                                                  "input_unit","output_unit","request_sha256")})
+            if "cycle_row" in event:
+                timing["cycle_row"] = event["cycle_row"]
         count = sell_counts[mint,amount]
         timing["same_size_requests"] = count
         timing["sell_coverage"] = "ambiguous" if count > 1 else "unavailable"
@@ -244,6 +246,8 @@ def append_coverage(db, data, frozen, ttl, *, lab, binding, inputs, receipts, re
         require(tuple(map(digest,record["events"])) == receipts)
         report = summarize(record,json.loads(frozen),ttl,lab=lab)
         report["binding"] = binding
+        if (binding or {}).get("caller",{}).get("kind")=="paper_lab":
+            report["regime_entry"] = record.get("regime_entry")
         report["inputs_sha256"] = inputs
         report["receipt_digests"] = receipts
         db.execute("CREATE TABLE IF NOT EXISTS cryp13_quote_coverage ("

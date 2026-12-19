@@ -175,6 +175,91 @@ def compare(history):
 
 
 class CycleParity(unittest.TestCase):
+    def direct_cycles(self, enabled, slope=0, fault=None):
+        from analysis.cryp13.producer_capture import observe, position_id
+        calls, outputs, votes, records = [], [], [], []
+        fx = base.Inputs()
+        fx.setUp()
+        class Clock(datetime):
+            @classmethod
+            def now(cls,tz=None):
+                return stamp if tz is None else stamp.replace(tzinfo=timezone.utc).astimezone(tz)
+
+        def integrity(row,size):
+            calls.append((seq,"buy",row["token_address"],size))
+            return next(iter(fx.cache.values())) if size==1 else {}
+
+        def sell(position):
+            calls.append((seq,"sell",position_id(position)))
+            rows = lab._CYCLE_ROWS.get()
+            if fault and rows and rows[-1][1]["model"]=="regime_filtered":
+                path,t = rows[-1]
+                if fault=="missing":
+                    rows.pop()
+                elif fault=="duplicate":
+                    rows.append((path,dict(t)))
+                elif fault=="displaced":
+                    rows[-2],rows[-1] = rows[-1],rows[-2]
+                elif fault=="mutated":
+                    t["entry_price"] *= 2
+            return None if slope is None else 0.91+slope*len(calls)*0.001
+
+        def observer(**inputs):
+            votes.append(inputs)
+            return {"status":"FIXTURE"}
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for seq,price in enumerate((1.0,1.01,0.91),1):
+                stamp = datetime(2026,1,1,12)+timedelta(minutes=seq*2)
+                with isolated(root,False) as lab:
+                    self.assertEqual(lab._STRATEGY16_LAB_SOURCE_SHA256,base.lab._STRATEGY16_LAB_SOURCE_SHA256)
+                    lab.datetime = Clock
+                    invoke = lab.run_paper_research
+                    if enabled:
+                        invoke = partial(observe,invoke,direct_lab=lab,sink=lambda b:records.append(json.loads(b)))
+                    outputs.append(invoke([dict(fx.c,price_usd=price)],dict(SETTINGS,LIVE_TRADING=False),
+                        integrity_lookup=integrity,exit_value_lookup=sell,strategy16_observer=observer,
+                        data_quality={"helius_status":"AVAILABLE","flags":""}))
+            files = {p.name:sha256(p.read_bytes()).hexdigest() for p in lab.DATA_DIR.iterdir() if p.is_file()}
+        return (calls,outputs,votes,files),records
+
+    def test_direct_regime_sale_uses_occupied_books_before_price(self):
+        from analysis.cryp13.producer_capture import parent_request
+        from analysis.cryp13.quote_coverage import summarize
+        owner = "regime_filtered"
+        for slope in (0,1,-1,None):
+            control,_ = self.direct_cycles(False,slope)
+            observed,records = self.direct_cycles(True,slope)
+            self.assertEqual(control,observed)
+            first,_,last = records
+            pid = first["regime_entry"]["position"]
+            self.assertEqual(sum(c[1:]==("sell",pid) for c in control[0]),8)
+            event, = [e for e in last["events"] if e.get("owner")==owner]
+            self.assertEqual(event["regime_position"],pid)
+            self.assertEqual(event["request_sha256"],parent_request(event))
+            self.assertNotEqual(event["request_sha256"],parent_request(dict(event,cycle_row=99)))
+            self.assertEqual(event["cycle_row"],5)
+            self.assertIs(last["events"][event["request_sequence"]-1],event)
+            sale, = last["regime_sales"]
+            if slope is None:
+                self.assertIsNone(event["result"])
+                self.assertEqual(sale["exit_quote_status"],"EXIT_QUOTE_EMPTY")
+            else:
+                self.assertEqual(sale["exit_value_usdc"],round(event["result"],8))
+            report = summarize(last,SETTINGS,30_000_000_000,lab=base.lab)
+            timing = report["timings"][event["request_sequence"]-1]
+            self.assertEqual(timing["cycle_row"],5)
+            self.assertEqual(timing["sell_coverage"],"ambiguous")
+            self.assertFalse(report["paper_execution_eligible"] or report["order_allowed"])
+
+    def test_direct_regime_bad_sale_row_withholds_capture(self):
+        for fault in ("missing","duplicate","displaced","mutated"):
+            control,_ = self.direct_cycles(False,fault=fault)
+            observed,records = self.direct_cycles(True,fault=fault)
+            self.assertEqual(observed,control)
+            self.assertEqual(len(records),2,fault)
+
     def test_control_and_batched_cycles(self):
         report = compare(8)
         for times in report["timings"]:

@@ -37,8 +37,60 @@ def position_id(position):
 def parent_request(event):
     from analysis.cryp13.fixture_evidence import digest
     field = "early_position" if event["owner"]=="early_breakout" else "regime_position"
-    return digest([event[k] for k in ("cycle","request_sequence","owner",field,
-                   "kind","mint","token_raw","input_unit","output_unit","requested_utc_ns","offset_ns")])
+    keys = ("cycle","request_sequence","owner",field,"kind","mint","token_raw",
+            "input_unit","output_unit","requested_utc_ns","offset_ns")
+    if "cycle_row" in event:
+        keys += ("cycle_row",)
+    return digest([event[k] for k in keys])
+
+
+def _regime_slot(lab):
+    """Each occupied ordinary book before Regime writes one HOLD or SELL."""
+    try:
+        models = json.loads(lab.STATE_FILE.read_text(encoding="utf-8"))["models"]
+        before = []
+        for name in lab.MODEL_SPECS:
+            if name=="staged_runner":  # Can emit several rows or none.
+                return None
+            position = models[name]["position"]
+            if name=="regime_filtered":
+                return (before,position_id(position)) if position else None
+            if position:
+                before.append(name)
+    except (OSError,ValueError,TypeError,KeyError,ArithmeticError):
+        return None
+
+
+def _prefix(lab, rows, before):
+    if len(rows)!=len(before):
+        return False
+    for (path,t),name in zip(rows,before):
+        if t["model"]!=name:
+            return False
+        if path==lab.DECISION_FILE and t["action"] in ("HOLD","HOLD_NO_PRICE"):
+            continue
+        if path!=lab.TRADE_FILE or t["action"]!="SELL":
+            return False
+    return True
+
+
+def _check_regime_row(lab, result, slot, rows, event):
+    """Confirm the reserved row by object identity before inspecting proceeds."""
+    from analysis.cryp13.fixture_evidence import require
+    before,position = slot
+    index = event["cycle_row"]
+    require(index==len(before) and index<len(rows) and _prefix(lab,rows[:index],before))
+    require(event["regime_position"]==position and parent_request(event)==event["request_sha256"])
+    path,sale = rows[index]
+    require(path==lab.TRADE_FILE)
+    def matches(t):
+        return t["model"]=="regime_filtered" and t["action"]=="SELL"
+    require(matches(sale))
+    require(sum(matches(t) for p,t in rows if p==path)==1)
+    trades = [t for t in result["trade_events"] if matches(t)]
+    require(len(trades)==1 and trades[0] is sale)
+    require(position_id(dict(sale,entry_token_raw=event["token_raw"],
+                             roundtrip_pct=sale["roundtrip_preflight_pct"]))==position)
 
 
 def parent_entry(result, owner="regime_filtered"):
@@ -86,7 +138,8 @@ def legs(check):
                          for s in check["samples"]])
 
 
-def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, capture_parent=False, early_fixture=False, **kwargs):
+def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None, capture_parent=False,
+            early_fixture=False, direct_lab=None, **kwargs):
     if sink is None or type(candidates) not in (list, tuple):
         return run(candidates, settings, **kwargs)
     try:
@@ -114,6 +167,10 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                 for row in candidates]
 
     issued = 0
+    direct = (direct_lab is not None and run is direct_lab.run_paper_research
+              and settings.get("LIVE_TRADING") is False and not early_fixture)
+    slot = _regime_slot(direct_lab) if direct else None
+    reserved = []
 
     def wrap(callback, sell):
         def lookup(row, *args):
@@ -126,7 +183,12 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
                 if sell:
                     event["token_raw"] = int(row.get("entry_token_raw") or 0)
                     model, position = _trial_exit.get()
-                    if model==owner and position is row:
+                    if slot is not None:
+                        rows = direct_lab._CYCLE_ROWS.get()
+                        if _prefix(direct_lab,rows,slot[0]) and position_id(row)==slot[1]:
+                            event["cycle_row"] = len(rows)
+                            reserved.append((rows,event))
+                    if "cycle_row" in event or (not direct and model==owner and position is row):
                         event[field] = position_id(row)
                         event.update(owner=owner,
                                      request_sequence=issued,input_unit="token_raw",output_unit="USDC")
@@ -175,7 +237,10 @@ def observe(run, candidates, settings, *, sink=None, at_receipt=None, seal=None,
     result = run(candidates, settings, **kwargs)
     try:
         if not record.get("invalid"):
-            if capture_parent:
+            if reserved:
+                (rows,event), = reserved
+                _check_regime_row(direct_lab,result,slot,rows,event)
+            if capture_parent or direct:
                 record[prefix_name+"_entry"] = parent_entry(result,owner)
             if any(field in e for e in events):
                 record[prefix_name+"_sales"] = [select(t,("entry_time","entry_price","size_usdc",

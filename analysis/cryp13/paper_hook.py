@@ -139,7 +139,8 @@ def run_cycle(run, candidates, settings, *, lab, pilot_db=None, freshness_ns=Non
         print("CRYP13 disposable trial held: "+hold)
         return run(candidates,settings,**kwargs)
     try:
-        result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,
+        direct = lab if caller and caller["kind"]=="paper_lab" else None
+        result = observe(run,candidates,settings,sink=save,at_receipt=check,seal=seal,direct_lab=direct,
                          capture_parent=disposable and scan_trace is not None,**kwargs)
         if status["state"] != "recorded":
             print("CRYP13 paper cycle unavailable")
