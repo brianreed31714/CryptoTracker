@@ -56,7 +56,8 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.control["requests"].get.call_args_list,self.pilot["requests"].get.call_args_list)
         self.assertEqual(self.control["log_discovery_sources"].call_args_list,
                          self.pilot["log_discovery_sources"].call_args_list)
-        report = external_status(evidence,previous)
+        tick = self.now*1_000_000_000
+        report = external_status(evidence,previous,window_ns=(tick,tick))
         self.assertNotIn(self.mint,json.dumps(report))
         return report
 
@@ -82,6 +83,34 @@ class Discovery(unittest.TestCase):
         self.assertEqual(self.pilot["requests"].get.call_count,2)
         self.error = False
         self.assertTrue(self.compare(fallback)["complete"])
+
+    def test_cache_clock_evidence_is_required_and_checked_after_roundtrip(self):
+        unit = 1_000_000_000
+        start = 1_800_000_000*unit
+        data = dict(whale="empty", gecko="refreshed", cache="a"*64,
+                    policy=dict(whale=True, gecko=True, refresh=300))
+        def read(evidence, prior, window):
+            return external_status(evidence, prior, window_ns=window)
+        for window in (None, [], [True,start], [start,start-1], [start,start+300*unit]):
+            self.assertFalse(read(data, None, window)["complete"])
+        first = read(data, None, [start,start+10])
+        first = json.loads(json.dumps(first))
+        cached = dict(data, gecko="cached", age=0.1)
+        tick = start+unit//10
+        hit = read(cached, first, [tick,tick+10])
+        self.assertTrue(hit["complete"])
+        self.assertEqual(hit["refresh_window_ns"], [start,start+10])
+        for age in (False, "0.1", -1, float("inf"), float("nan")):
+            self.assertFalse(read(dict(cached,age=age), first, [tick,tick+10])["complete"])
+        for change in (dict(refresh_window_ns=None), dict(discovery_window_ns=None),
+                       dict(refresh_window_ns=[start+1,start+10]), dict(cache_age=0.01),
+                       dict(gecko="fallback")):
+            self.assertFalse(read(cached, dict(first,**change), [tick,tick+10])["complete"])
+        self.assertFalse(read(cached, first, [start+9,tick])["complete"])
+        next_hit = dict(cached, age=0.2)
+        later = [start+unit//5,start+unit//5+10]
+        self.assertTrue(read(next_hit, hit, later)["complete"])
+        self.assertFalse(read(next_hit, dict(hit,cache_age=0.15), later)["complete"])
 
     def test_future_cache_and_malformed_refresh(self):
         first = self.compare()

@@ -121,7 +121,49 @@ def _continuity_digest(trace, proof):
                        discovery=(source or {}).get("policy"), quote=quote))
 
 
-def external_status(evidence,previous):
+def _clock_window(bounds):
+    return (type(bounds) in (tuple,list) and len(bounds)==2 and
+            all(type(n) is int for n in bounds) and 0 < bounds[0] <= bounds[1])
+
+
+def _possible_fetch(window, age):
+    # Age is measured in seconds during discovery. Round the possible
+    # fetch interval outwards to integer nanoseconds without floating epochs.
+    numerator,denominator = age.as_integer_ratio()
+    floor,remainder = divmod(numerator*1_000_000_000, denominator)
+    return window[0]-floor-int(bool(remainder)), window[1]-floor
+
+
+def _refresh_window(previous, window, pin, age, refresh):
+    """Intersect every hit's possible fetch times with the original refresh."""
+    if type(previous) is not dict or previous.get("cache")!=pin:
+        return None
+    origin = previous.get("refresh_window_ns")
+    last = previous.get("discovery_window_ns")
+    prior_age = previous.get("cache_age")
+    if not (_clock_window(origin) and _clock_window(last) and
+            origin[1] <= last[1] <= window[0] and
+            type(age) in (int,float) and type(prior_age) in (int,float) and
+            0 <= prior_age <= age < refresh):
+        return None
+    if previous.get("gecko")=="refreshed":
+        if prior_age!=0 or origin!=last:
+            return None
+    elif previous.get("gecko")=="cached":
+        low,high = _possible_fetch(last,prior_age)
+        if not (low <= origin[0] <= origin[1] <= high):
+            return None
+    else:
+        return None
+    low,high = _possible_fetch(window,age)
+    first = max(origin[0], low)
+    last_possible = min(origin[1], high)
+    if first > last_possible or window[1]-first >= refresh*1_000_000_000:
+        return None
+    return [first,last_possible]
+
+
+def external_status(evidence,previous,*,window_ns=None):
     """A cache hit needs a chain to an observed refresh within this session."""
     import re
     if not evidence:
@@ -135,20 +177,23 @@ def external_status(evidence,previous):
     require(gecko in ("disabled","cached","refreshed","fallback","malformed"))
     ok = whale in ("read","empty") if policy["whale"] else whale=="disabled"
     cache = None
+    origin = None
     age = 0
     if policy["gecko"] and gecko in ("refreshed","cached"):
         pin = evidence.get("cache")
         require(type(pin) is str and re.fullmatch("[0-9a-f]{64}",pin))
-        if gecko=="refreshed":
-            cache = pin
-        else:
-            age = evidence.get("age")
-            last_age = previous.get("cache_age") if previous else None
-            if (type(age) in (int,float) and type(last_age) in (int,float)
-                    and 0 <= last_age <= age < policy["refresh"] and previous.get("cache")==pin):
+        if (_clock_window(window_ns) and
+                window_ns[1]-window_ns[0] < policy["refresh"]*1_000_000_000):
+            if gecko=="refreshed":
+                origin = list(window_ns)
+            else:
+                age = evidence.get("age")
+                origin = _refresh_window(previous, window_ns, pin, age, policy["refresh"])
+            if origin is not None:
                 cache = pin
     ok = ok and (cache is not None if policy["gecko"] else gecko=="disabled")
-    return dict(whale=whale,gecko=gecko,cache=cache,
+    return dict(whale=whale,gecko=gecko,cache=cache,refresh_window_ns=origin,
+                discovery_window_ns=list(window_ns) if cache is not None else None,
                 cache_age=age if cache is not None else None,complete=ok)
 
 
@@ -270,7 +315,11 @@ def inspect_scan(trace, rows, checked_ns, ttl, prior, lab_start=None, *, legacy_
         discovery_ok = feeds is not None and None not in feeds.values()
         selected_only.update(dex_feeds=feeds, dex_calls_complete=discovery_ok)
         previous_source = prior.get("selected_diagnostic",{}).get("external") if adjacent else None
-        external = external_status(trace.get("external"),previous_source)
+        # Discovery precedes all pair requests in the producer. Neither the
+        # lab callback nor report time is a replacement for that boundary.
+        boundary = outcomes[0]["requested"] if outcomes else trace.get("scan_returned")
+        external = external_status(trace.get("external"), previous_source,
+                                   window_ns=(start,boundary))
         selected_only["external"] = external
         discovery_ok = discovery_ok and external["complete"]
         selected_only["discovery"] = dict(trace["discovery"])

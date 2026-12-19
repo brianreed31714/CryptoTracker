@@ -270,7 +270,8 @@ class Scans(unittest.TestCase):
     def test_external_cache_rejects_missing_evidence_and_skipped_attempts(self):
         from analysis.cryp13.coverage_binding import selection_record
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
-        trace,rows = self.scan(["accepted"])
+        tick = 60_000_000_000
+        trace,rows = self.scan(["accepted"], clock=lambda:tick)
         trace["outcomes"][0]["expected_filter"] = True
         trace["discovery"] = discovery_roster(trace["selected"], ())
         trace["dex_feeds"] = [[key,0] for key in DEX_FEEDS]
@@ -279,12 +280,15 @@ class Scans(unittest.TestCase):
             # Each simulated attempt has its own selection record.
             trace["selection"] = selection_record(trace,trace["selected"],trace["selected"],
                                                   100,"b"*64,[(1,1,1)])
-            return inspect_scan(trace,rows,time_ns(),30_000_000_000,prior)
+            return inspect_scan(trace,rows,tick,30_000_000_000,prior)
 
         self.assertFalse(read()["roster_fresh"])
         trace["external"] = dict(whale="empty",gecko="refreshed",cache="a"*64,policy=external_policy({}))
         first = read()
-        first["started"] -= 1
+        tick += 60_000_000_000
+        trace["started"] = tick
+        trace["scan_returned"] = tick
+        trace["outcomes"][0].update(requested=tick, received=tick, appended=tick)
         trace["attempt"] = 2
         trace["external"].update(gecko="cached",age=60)
         self.assertEqual(read(first)["consecutive_rosters"],2)
@@ -302,7 +306,8 @@ class Scans(unittest.TestCase):
         from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
         def read(attempt, prior=None, *, cached=False, scanner="b"*64, cap=100,
                  refresh=300, quote="e"*64, drift=False):
-            trace, rows = self.scan(["accepted"])
+            tick = attempt*60_000_000_000
+            trace, rows = self.scan(["accepted"], clock=lambda:tick)
             trace.update(attempt=attempt, quote_policy_sha256=quote, quote_drift=drift)
             trace["outcomes"][0]["expected_filter"] = True
             trace["discovery"] = discovery_roster(trace["selected"], ())
@@ -313,7 +318,7 @@ class Scans(unittest.TestCase):
                                      policy=external_policy(dict(GECKO_DISCOVERY_REFRESH_SECONDS=refresh)))
             if cached:
                 trace["external"].update(gecko="cached", age=60)
-            return inspect_scan(trace, rows, time_ns(), 30_000_000_000, prior)
+            return inspect_scan(trace, rows, tick, 30_000_000_000, prior)
 
         prior = read(1)
         self.assertEqual(read(2, prior, cached=True)["consecutive_rosters"], 2)
@@ -331,6 +336,55 @@ class Scans(unittest.TestCase):
                 fresh = read(2, prior, **changes)
                 self.assertEqual(fresh["consecutive_rosters"], 1)
                 self.assertEqual(read(3, fresh, cached=True, **changes)["consecutive_rosters"], 2)
+
+    def test_cache_age_must_fit_the_original_refresh_across_all_attempts(self):
+        from analysis.cryp13.coverage_binding import selection_record
+        from analysis.cryp13.scan_evidence import DEX_FEEDS, external_policy
+        unit = 1_000_000_000
+
+        def read(slot, age=None, prior=None, *, offset=0, duration=0):
+            start = (1000 + slot*60)*unit + offset
+            end = start + duration
+            ticks = iter((start, end, end, end, end))
+            trace, rows = self.scan(["accepted"], clock=lambda:next(ticks))
+            trace.update(attempt=slot+1, discovery=discovery_roster(trace["selected"], ()),
+                         dex_feeds=[[key, 1] for key in DEX_FEEDS])
+            trace["outcomes"][0]["expected_filter"] = True
+            trace["selection"] = selection_record(trace, trace["selected"], trace["selected"],
+                                                  100, "b"*64, [(1,1,1)])
+            trace["external"] = dict(whale="empty", gecko="refreshed", cache="a"*64,
+                                     policy=external_policy({}))
+            if age is not None:
+                trace["external"].update(gecko="cached", age=age)
+            result = inspect_scan(trace, rows, end, 30*unit, prior)
+            return json.loads(json.dumps(result))
+
+        first = read(0)
+        hit = read(1, 60, first)
+        self.assertEqual(hit["consecutive_rosters"], 2)
+        for invalid in (60, 119, 121):
+            with self.subTest(age=invalid):
+                bad = read(2, invalid, hit)
+                self.assertFalse(bad["complete"])
+                self.assertIsNone(bad["selected_diagnostic"]["external"]["cache"])
+                self.assertFalse(read(3, 180, bad)["complete"])
+                self.assertEqual(read(3, prior=bad)["consecutive_rosters"], 1)
+
+        # Adjacent pairs can each overlap without a common refresh time.
+        wide = read(0, duration=2*unit)
+        narrow = read(1, 59, wide)
+        self.assertTrue(narrow["complete"])
+        self.assertFalse(read(2, 120, narrow)["complete"])
+        self.assertTrue(read(2, 119, narrow)["complete"])
+
+        # A late discovery call is bounded by the first request, not by lab time.
+        jitter = read(1, 60.25, first, duration=unit//2)
+        self.assertTrue(jitter["roster_fresh"])
+        self.assertFalse(read(2, 120.75, jitter, duration=unit//2)["complete"])
+        before = read(1, 299.5, first, offset=239*unit+unit//2)
+        self.assertTrue(before["complete"])
+        edge = read(1, 299.5, first, offset=239*unit+unit//2, duration=unit//2)
+        self.assertFalse(edge["complete"])
 
     def test_discovery_failures_preserve_control_and_break_continuity(self):
         import market_scanner_2 as scanner
