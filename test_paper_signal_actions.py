@@ -101,7 +101,7 @@ class RegimeFloor55Test(unittest.TestCase):
         self.addCleanup(env.stop)
         self.calls = []
 
-    def cycle(self, price=1, enabled=True, live=False, passed=True, **changes):
+    def cycle(self, price=1, enabled=True, live=False, passed=True, peers=(), **changes):
         candidate = dict(token_address="test-mint", symbol="TEST", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
@@ -121,7 +121,7 @@ class RegimeFloor55Test(unittest.TestCase):
         opt_in = {"PAPER_REGIME_FLOOR55_ENABLED": "1"} if enabled else {}
         with patch.dict("os.environ", opt_in):
             return regime_floor55.run_with_floor55(
-                [candidate], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell)
+                [candidate, *peers], {"LIVE_TRADING": live}, integrity_lookup=quote, exit_value_lookup=sell)
 
     def rows(self, path):
         with path.open(encoding="utf-8", newline="") as stream:
@@ -472,10 +472,48 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertFalse(snapshot([], book._regime([]), "")["breadth_complete"])
         self.assertFalse(snapshot(rows, at_floor, "STALE")["breadth_complete"])
 
+    def test_breadth12_rejects_just_below_floor_while_parent_enters(self):
+        self._check_breadth_entry(3, 26, "NEUTRAL", "REJECT")
+
+    def test_breadth12_accepts_exact_floor(self):
+        self._check_breadth_entry(3, 25, "RISK_ON", "ENTER")
+
+    def _check_breadth_entry(self, surging, eligible, regime, action):
+        # Only the first candidate can trade. Other liquid names still count.
+        peers = [dict(token_address=f"peer-{i}", liquidity=20_000, price_usd=1,
+                      price_5m=1, quant_score_raw=45,
+                      momentum_state="SURGING" if i < surging else "COOLING")
+                 for i in range(1, eligible)]
+        peers.append(dict(peers[0], token_address="thin", liquidity=19_999))
+        first = "dec13.regime_filtered.breadth_pct.1"
+        second = "dec13.regime_filtered.breadth_pct.2"
+        with patch.dict("os.environ", {"PAPER_REGIME_BREADTH8_ENABLED": "1",
+                                       "PAPER_REGIME_BREADTH12_ENABLED": "1"}):
+            self.cycle(peers=peers)
+        parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "regime_filtered"]
+        base, = self.rows(self.root / first / lab.DECISION_FILE.name)
+        other, = self.rows(self.root / second / lab.DECISION_FILE.name)
+        for row in (parent, base):
+            self.assertEqual((row["regime"], row["action"]), ("RISK_ON", "ENTER"))
+            self.assertEqual(row["token_address"], other["token_address"])
+        self.assertEqual((other["regime"], other["action"]), (regime, action))
+        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        for variant in (first, second):
+            counts, = self.rows(self.root / variant / lab.EQUITY_FILE.name)
+            self.assertEqual((counts["breadth_surging"], counts["breadth_eligible"],
+                              counts["breadth_missing"], counts["breadth_complete"]),
+                             (str(surging), str(eligible), "0", "True"))
+
     def test_breadth8_isolated_entry_audit_restart_stop_and_disable(self):
-        variant = "dec13.regime_filtered.breadth_pct.1"
+        self._check_breadth_stop(1, 8)
+
+    def test_breadth12_isolated_entry_audit_restart_stop_and_disable(self):
+        self._check_breadth_stop(2, 12)
+
+    def _check_breadth_stop(self, index, pct):
+        variant = f"dec13.regime_filtered.breadth_pct.{index}"
         directory = self.root / variant
-        with patch.dict("os.environ", {"PAPER_REGIME_BREADTH8_ENABLED": "1"}):
+        with patch.dict("os.environ", {f"PAPER_REGIME_BREADTH{pct}_ENABLED": "1"}):
             self.cycle(live=True, passed=False)
             self.assertFalse(directory.exists())
             self.calls.clear()
@@ -484,7 +522,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertNotIn(variant, result["models"])
             self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
-            self.assertEqual(state["breadth_pct"], 8)
+            self.assertEqual(state["breadth_pct"], pct)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
             self.assertEqual(set(state["models"]), {variant})
             self.assertIsNotNone(state["models"][variant]["position"])
