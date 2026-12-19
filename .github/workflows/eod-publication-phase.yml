@@ -4,12 +4,26 @@ on:
     paths:
       - publish_daily_evidence.py
       - test_daily_evidence_phase.py
+      - evidence_integrity.py
+      - proposal_registry.py
+      - review_delivery.py
+      - test_evidence_integrity.py
+      - test_publisher_tree.py
+      - test_paper_stop_forensics.py
+      - test_review_delivery.py
       - .github/workflows/eod-publication-phase.yml
   push:
     branches: [main]
     paths:
       - publish_daily_evidence.py
       - test_daily_evidence_phase.py
+      - evidence_integrity.py
+      - proposal_registry.py
+      - review_delivery.py
+      - test_evidence_integrity.py
+      - test_publisher_tree.py
+      - test_paper_stop_forensics.py
+      - test_review_delivery.py
       - .github/workflows/eod-publication-phase.yml
 permissions:
   contents: read
@@ -30,3 +44,5 @@ jobs:
         run: python -m pip install tzdata
       - name: Verify Pacific calendar-day classification
         run: python -m unittest -v test_daily_evidence_phase
+      - name: Verify synthetic publication and receipt integrity
+        run: python -B -m unittest -v test_publisher_tree test_review_delivery test_evidence_integrity test_paper_stop_forensics

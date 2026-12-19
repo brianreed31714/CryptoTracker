@@ -17,6 +17,7 @@ This module never deploys or changes trading code.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
@@ -131,7 +132,7 @@ def build_review_markdown(review_date: str, proposals: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def rebuild_current(review_date: str, published: list[dict]):
+def rebuild_current(review_date: str, published: list[dict], *, review_sha256=None):
     current = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "review_date": review_date,
@@ -148,6 +149,10 @@ def rebuild_current(review_date: str, published: list[dict]):
             for p in published
         ],
     }
+    # Only a fresh registry publication binds a private review. Status edits
+    # rebuild from the proposal files and cannot attest to a review.
+    if review_sha256 is not None:
+        current["review_sha256"] = review_sha256
     save_json(PROPOSAL_DIR / "current.json", current)
     (PROPOSAL_DIR / "REVIEW.md").write_text(
         build_review_markdown(review_date, published),
@@ -157,9 +162,10 @@ def rebuild_current(review_date: str, published: list[dict]):
 
 def publish_review(review_date: str) -> list[dict]:
     review_path = DAILY_DIR / review_date / "daily_model_review.json"
-    review = load_json(review_path)
-    if not isinstance(review, dict):
-        raise FileNotFoundError(f"Review not found or invalid: {review_path}")
+    review_bytes = review_path.read_bytes()
+    review = json.loads(review_bytes)
+    if not isinstance(review, dict) or review.get("review_date") != review_date:
+        raise ValueError("Review date mismatch")
 
     published = []
     for raw in review.get("proposals", []):
@@ -187,7 +193,7 @@ def publish_review(review_date: str) -> list[dict]:
         save_json(path, q)
         published.append(q)
 
-    rebuild_current(review_date, published)
+    rebuild_current(review_date, published, review_sha256=hashlib.sha256(review_bytes).hexdigest())
     return published
 
 

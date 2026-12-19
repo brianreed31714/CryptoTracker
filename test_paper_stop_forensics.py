@@ -1,12 +1,63 @@
 """Stop-loss overrun is not quote age or executable fill quality."""
 import csv
+import hashlib
+import os
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from publish_daily_evidence import _extract_stop_input
 from research.paper_stop_forensics import analyze, generate, duration_minutes
+
+
+class ExtractBytes(unittest.TestCase):
+    def test_conflicting_rules_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw"
+            raw.mkdir()
+            rules = raw / ".gitattributes"
+            rules.write_bytes(b"*.csv text\n")
+            source = root / "paper_trades.csv"
+            source.write_bytes(b"date,model,action,reason\n2026-12-15,diy_whale,SELL,STOP\n")
+            with self.assertRaisesRegex(ValueError, "Conflicting stop extract"):
+                _extract_stop_input(source, raw / source.name, "2026-12-15")
+            self.assertEqual(rules.read_bytes(), b"*.csv text\n")
+            self.assertFalse((raw / source.name).exists())
+
+    def test_staged_and_checked_out_receipt_bytes(self):
+        day = "2026-12-15"
+        for setting in ("true", "false", "input"):
+            with self.subTest(autocrlf=setting), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+
+                def git(*args):
+                    return subprocess.check_output(
+                        ["git", "-c", "core.autocrlf=" + setting, *args], cwd=root, env=os.environ.copy())
+
+                git("init", "-q")
+                raw = root / "published" / "daily" / day / "raw"
+                raw.mkdir(parents=True)
+                receipts = {}
+                for name, data in (
+                    ("model_equity.csv", "date,model,timestamp,equity\n"
+                     "2026-12-15,balanced_ev,2026-12-15T12:00:00,15\n"),
+                    ("paper_trades.csv", "date,model,action,reason\n"
+                     "2026-12-15,diy_whale,SELL,STOP\n"),
+                ):
+                    source = root / name
+                    source.write_bytes(data.encode())
+                    receipts[name] = _extract_stop_input(source, raw / name, day)
+                git("add", "--", "published/daily/" + day)
+                self.assertIn("published/daily/" + day + "/raw/.gitattributes",
+                              git("ls-files").decode().splitlines())
+                git("checkout-index", "--prefix=export/", "--all")
+                for name, receipt in receipts.items():
+                    path = (raw / name).relative_to(root).as_posix()
+                    for blob in (git("show", ":" + path), (root / "export" / path).read_bytes()):
+                        self.assertEqual(hashlib.sha256(blob).hexdigest(), receipt["sanitized_sha256"])
 
 
 def sell(model, raw, net, cost, *, reason="STOP", date="2026-10-23", symbol="TEST"):

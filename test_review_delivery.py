@@ -30,10 +30,105 @@ class DeliveryTests(unittest.TestCase):
         self.state.mkdir()
         delivery.write_object(self.state/(self.day+'.publication.json'), {
             'schema':'review_publication_v1','project':'CryptoTracker','review_date':self.day,
-            'review_sha256':hashlib.sha256(self.review.read_bytes()).hexdigest()})
+            'source_commit':'a'*40,'review_sha256':hashlib.sha256(self.review.read_bytes()).hexdigest()})
 
     def send(self, callback):
-        return delivery.deliver_once(self.state,'CryptoTracker',self.day,self.review,callback)
+        with patch.object(delivery, 'publication_proof', return_value='a'*40):
+            return delivery.deliver_once(self.state,'CryptoTracker',self.day,self.review,callback)
+
+    def test_two_unbound_receipts_cannot_confirm_or_repeat(self):
+        callback = Mock(return_value="API_ACCEPTED")
+        self.assertEqual(self.send(callback),"API_ACCEPTED")
+        for value in (None, "", "abc", "g"*40, "0"*40, 1):
+            for kind in ("publication", "notification"):
+                path = self.state/(self.day+"."+kind+".json")
+                receipt = delivery.read_object(path)
+                if value is None:
+                    receipt.pop("source_commit")
+                else:
+                    receipt["source_commit"] = value
+                delivery.write_object(path,receipt)
+            self.assertRaises(ValueError,self.send,callback)
+        callback.assert_called_once()
+
+    def test_cross_commit_receipt_cannot_confirm_or_repeat(self):
+        callback = Mock(return_value="API_ACCEPTED")
+        self.assertEqual(self.send(callback),"API_ACCEPTED")
+        path = self.state/(self.day+".notification.json")
+        receipt = delivery.read_object(path)
+        self.assertEqual(receipt["source_commit"],"a"*40)
+        for field in ("source_commit","schema","report_type"):
+            delivery.write_object(path,dict(receipt,**{field:"mismatch"}))
+            self.assertRaises(ValueError,self.send,callback)
+        callback.assert_called_once()
+
+    def test_ambiguous_remote_or_drift_during_verification(self):
+        ref = "a"*40+" refs/heads/main"
+        def check(refs):
+            raw = json.dumps(dict(review_date=self.day,proposals=[])).encode()
+            def read(root,*args):
+                if args[0]=="show" and args[1].endswith("current.json"):
+                    return json.dumps(dict(review_date=self.day,proposals=[],proposal_count=0,
+                                           review_sha256=hashlib.sha256(raw).hexdigest()))
+                if args[0]=="ls-remote":
+                    return next(refs)
+                return {"rev-parse":"a"*40,"branch":"main",
+                        "show":json.dumps(dict(report_date=self.day,
+                            report_day_status="ELAPSED_PACIFIC_DAY_UNVERIFIED"))}[args[0]]
+            for path in ("published/daily/"+self.day+"/manifest.json","analysis/proposals/current.json"):
+                target = self.root/path
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_text(read(None,"show",path),encoding="utf8")
+            with patch.object(delivery,"git",side_effect=read),patch("evidence_integrity.verify_tree"):
+                self.assertRaises(RuntimeError,delivery.publication_proof,self.root,PROJECT,self.day,review_bytes=raw)
+        check(iter([ref+" extra"]))
+        check(iter([ref,"b"*40+" refs/heads/main"]))
+
+    def test_registry_commitment_is_private_and_specific_to_publication(self):
+        import proposal_registry as registry
+        daily = self.root/"daily"
+        registry_path = self.root/"registry"
+        path = daily/self.day/"daily_model_review.json"
+        path.parent.mkdir(parents=True)
+        pid = "P-20261030-01"
+        proposal = dict(proposal_id=pid,title="Synthetic",confidence="LOW",recommended_mode="SHADOW")
+        with patch.object(registry,"DAILY_DIR",daily), patch.object(registry,"PROPOSAL_DIR",registry_path):
+            path.write_bytes(json.dumps(dict(review_date="2026-10-29")).encode())
+            self.assertRaises(ValueError,registry.publish_review,self.day)
+            self.assertFalse(registry_path.exists())
+            for rows in ([],[proposal]):
+                review = dict(review_date=self.day,proposals=rows,executive_summary=["Private fixture"])
+                path.write_bytes(json.dumps(review).encode()+b"\r\n")
+                registry.publish_review(self.day)
+                current = delivery.read_object(registry_path/"current.json")
+                self.assertNotIn("Private fixture",json.dumps(current))
+                self.assertEqual(current["review_sha256"],hashlib.sha256(path.read_bytes()).hexdigest())
+                delivery.check_proposals(review,current)
+            registry.set_status(pid,"PENDING")
+            self.assertNotIn("review_sha256",delivery.read_object(registry_path/"current.json"))
+            missing = dict(proposal_id=pid,title="Synthetic")
+            path.write_bytes(json.dumps(dict(review_date=self.day,proposals=[missing])).encode())
+            registry.publish_review(self.day)
+            self.assertRaises(ValueError,delivery.check_proposals,dict(proposals=[missing]),
+                              delivery.read_object(registry_path/"current.json"))
+
+    def test_projection_rejects_wrong_counts_and_order(self):
+        a = dict(proposal_id="a",title="A",confidence="LOW",recommended_mode="SHADOW")
+        b = dict(a,proposal_id="b")
+        valid = dict(proposals=[a,b])
+        delivery.check_proposals(valid,dict(valid,proposal_count=2))
+        for rows,count in (([a],True),([b,a],2),([a,b],1),([a,b],2.0)):
+            self.assertRaises(ValueError,delivery.check_proposals,valid,dict(proposals=rows,proposal_count=count))
+        self.assertRaises(ValueError,delivery.check_proposals,dict(proposals=[a,a]),
+                          dict(proposals=[a,a],proposal_count=2))
+
+    def test_remote_drift_blocks_dispatch(self):
+        callback = Mock()
+        with patch.object(delivery, 'publication_proof', return_value='b'*40):
+            with self.assertRaises(ValueError):
+                delivery.deliver_once(self.state, PROJECT, self.day, self.review, callback)
+        callback.assert_not_called()
+        self.assertFalse((self.state/(self.day+'.notification.json')).exists())
 
     def test_provider_requires_http_and_integer_status(self):
         cases=[(200,{'status':1},'API_ACCEPTED'),(200,{'status':0},'API_NOT_ACCEPTED'),
