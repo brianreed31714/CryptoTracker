@@ -848,6 +848,64 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual([r["reason"] for r in decisions], ["no_eligible_candidate"] * 2 + ["no_executable_quote"])
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
 
+    def test_consensus_risk_three_matches_unanimity_with_separate_ledger_and_switch(self):
+        variant = regime_floor55.CONSENSUS3_RISK_ID
+        control = regime_floor55.CONSENSUS3_ID
+        folder = self.root / variant
+        gate = "PAPER_CONSENSUS_3_GATE1_ENABLED"
+        # Regime Filtered already requires RISK_ON. The frozen pair should
+        # agree on complete votes but never share a position or trade history.
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_3_GATE0_ENABLED": "1", gate: "1"}):
+            self.cycle(sequence=1, quant_score_raw=100, passed=False)
+            self.cycle(sequence=2, quant_score_raw=40, whale_score_bonus=25, passed=False)
+            self.cycle(sequence=3, score_delta=0, volume_acceleration=3.4, whale_score_bonus=25, passed=False)
+            self.calls.clear()
+            result = self.cycle(sequence=4)
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            for key in (control, variant):
+                path = self.root / key
+                obs = self.rows(path / lab.OBS_FILE.name)
+                self.assertEqual(["".join(r["vote_" + k] for k in regime_floor55.VOTERS) for r in obs],
+                                 ["101", "011", "110", "111"])
+                self.assertEqual([r["reason"] for r in self.rows(path / lab.DECISION_FILE.name)],
+                                 ["no_eligible_candidate"] * 3 + ["qualified"])
+                state = json.loads((path / lab.STATE_FILE.name).read_bytes())
+                self.assertEqual(state["spec"], dict(lab.asdict(lab.MODEL_SPECS["strict_baseline"]),
+                                                     threshold=3, requires_risk_on=key == variant, score_kind="consensus"))
+                self.assertEqual((state["min_votes"], state["require_risk_on"]), (3, key == variant))
+                self.assertEqual(set(state["models"]), {key})
+                self.assertEqual(state["models"][key]["position"]["size_usdc"], 1.5)
+            regime_floor55._book.cache_clear()
+            self.cycle(sequence=5, price=.90)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(sell["exit_quote_status"], "EXECUTABLE_JUPITER")
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.18)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.82)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+            before = {p.name: p.read_bytes() for p in folder.iterdir()}
+            with patch.dict("os.environ", {gate: "0"}):
+                result = self.cycle(sequence=6)
+                self.assertNotIn(variant, result)
+                self.assertEqual(result[control]["status"], "EVALUATED")
+            self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_consensus_risk_three_live_exclusion_missing_ballot_and_quote_failure(self):
+        variant = regime_floor55.CONSENSUS3_RISK_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_CONSENSUS_3_GATE1_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(sequence=1, quality={"flags": "GAP"}, passed=False)
+            self.cycle(sequence=2, passed=False)
+        obs = self.rows(folder / lab.OBS_FILE.name)
+        self.assertEqual([r["votes_observed"] for r in obs], ["False", "True"])
+        decisions = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual([r["reason"] for r in decisions], ["no_eligible_candidate", "no_executable_quote"])
+        self.assertEqual(int(decisions[1]["score"]), 3)
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
     def test_consensus_three_rejects_each_two_vote_pair_before_unanimous_entry(self):
         variant = regime_floor55.CONSENSUS3_ID
         folder = self.root / variant
