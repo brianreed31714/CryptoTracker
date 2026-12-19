@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261217-01",
+  "title": "Continue flow_breakout validation in shadow",
+  "change_type": "RESEARCH",
+  "target": "paper_research.flow_breakout",
+  "current": "15 completed shadow outcomes; 9 wins and 6 losses; median net return +0.9491%; mean +0.4755%; profit factor 1.2396; maximum drawdown 13.1505%; no promotion candidate",
+  "proposed": "Keep the model unchanged in SHADOW; collect a larger, independently deduplicated sample with MFE/MAE and execution-cost reporting before considering any promotion or parameter change.",
+  "evidence": [
+    "The reported 15 outcomes are above the 12-observation minimum for preliminary review but remain a small sample.",
+    "The 60.0% hit rate and positive median net return are offset by 6 losses and 13.1505% maximum drawdown.",
+    "The report lists no promotion candidates, and cross-model observations may overlap."
+  ],
+  "risk": "Results may regress as the sample grows; shared candidates or regime concentration could make the apparent edge non-independent, while the observed drawdown may be unacceptable.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-17",
+  "created_at": "2026-12-18T17:06:51",
+  "updated_at": "2026-12-18T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}

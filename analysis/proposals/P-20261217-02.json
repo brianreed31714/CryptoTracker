@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261217-02",
+  "title": "Label Luna reviews before recalibrating",
+  "change_type": "RESEARCH",
+  "target": "AI confirmation outcome tracking and calibration",
+  "current": "7 Luna reviews, median confidence 76, and 0 labeled outcome rows",
+  "proposed": "Make no confidence-threshold or signal-weight change; in SHADOW, link each reviewed signal to predefined forward outcomes and report calibration by setup type before proposing a threshold change.",
+  "evidence": [
+    "The reviewed sample is 7, below the 12-observation threshold for even preliminary subgroup conclusions.",
+    "The setup mix is 2 REACCELERATION, 4 EARLY_ACCELERATION, and 1 CONFLICTING_SIGNAL.",
+    "There are 0 labeled outcome rows, so hit rate, calibration, and false-positive cost are currently unavailable."
+  ],
+  "risk": "Outcome linkage may be incomplete or biased by token coverage and signal selection; seven reviews cannot support reliable calibration even after labels are added.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-17",
+  "created_at": "2026-12-18T17:06:51",
+  "updated_at": "2026-12-18T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}

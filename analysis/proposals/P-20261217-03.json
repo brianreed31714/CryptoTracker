@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261217-03",
+  "title": "Quantify rejected-signal outcomes and costs",
+  "change_type": "RESEARCH",
+  "target": "missed_opportunity_audit",
+  "current": "46 usable rejected signals are reported, with no summarized forward hit rates, MFE/MAE, or false-positive cost",
+  "proposed": "Continue the audit in SHADOW and report deduplicated 30/60-minute outcomes, MFE/MAE, rejection reason, and estimated executable return after costs for rejected signals and comparable accepted signals.",
+  "evidence": [
+    "The audit reports 46 usable rejected signals, enough to justify analysis but not proof of a general missed-opportunity pattern.",
+    "The supplied metrics contain no outcome rates or execution-adjusted results for those rejected signals.",
+    "Follow-up horizons are reported as unavailable, so current data cannot determine whether missed moves were capturable."
+  ],
+  "risk": "Sparse or mismatched token/time observations could distort MFE and missed-opportunity estimates; headline peaks may not have been executable after spread, liquidity, and fees.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-17",
+  "created_at": "2026-12-18T17:06:51",
+  "updated_at": "2026-12-18T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}
