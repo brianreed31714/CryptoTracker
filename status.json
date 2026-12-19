@@ -4,8 +4,6 @@
   "daily_review_last_task_result": 0,
   "daily_review_task_state": "Ready",
   "daily_review_task_status": "TASK_NAME_OBSERVED",
-  "disk_code_sha256": "07b3e2062bc731a43602036d01186c628db034cd435eb740c701c571d9325610",
-  "disk_dependencies_sha256": "9755cd9398e99608619c8dd1cae1d0e7240d8e68944c3293314e374f2e55b818",
   "eod_device_delivery_verified": false,
   "git_head": "cbcb32caf6226c0b4552f4c707367c3e511891b2",
   "in_memory_trader_digest_verified": false,
@@ -13,14 +11,17 @@
   "local_eod_send_at_utc": "2026-11-16T04:01:02.539400+00:00",
   "local_eod_send_date": "2026-11-15",
   "local_eod_send_state": "HOST_LOCAL_CLAIM_ONLY",
-  "observed_at_utc": "2026-12-19T07:43:29.190490+00:00",
+  "observed_at_utc": "2026-12-19T07:44:43.620774+00:00",
   "post_sync_eod_verified": false,
-  "process_health_reason_codes": [],
-  "process_identity_observed": true,
-  "process_stability_samples": 1,
+  "process_health_reason_codes": [
+    "PROCESS_UNVERIFIED_DASHBOARD",
+    "PROCESS_UNVERIFIED_TRADER"
+  ],
+  "process_identity_observed": false,
+  "process_stability_samples": 0,
   "processes_stable": false,
   "project": "CryptoTracker",
   "schema": "cryptotracker_windows_attestation_v1",
   "source_code_synced": true,
-  "state": "CODE_SYNCED_PROCESS_OBSERVED"
+  "state": "CODE_SYNCED_RUNTIME_UNVERIFIED"
 }
