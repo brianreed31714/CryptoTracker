@@ -986,6 +986,78 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertNotIn(regime_floor55.EARLY_HOLD30_ID, self._early_cycle(live=True))
         self.assertFalse((self.root / regime_floor55.EARLY_HOLD30_ID).exists())
 
+    def test_whale_weights1_matches_parent_formula_before_reweighting(self):
+        spec = lab.MODEL_SPECS["whale_luna"]
+        base = dict(quant_score_raw=120, score_delta=60, volume_acceleration=4,
+                    buy_sell_ratio_5m=2.5, buys_5m=80, volume_5m=100000, price_5m=6)
+        cases = [
+            (base, 50),
+            (dict(base, whale_score_bonus=15, birdeye_smart_bonus=12), 85),
+            (dict(base, ai_confirmation_detail=dict(assessment="POSITIVE", confidence=80)), 58),
+            (dict(base, ai_confirmation_detail=dict(assessment="NEGATIVE", confidence=100)), 50),
+            (dict(base, token_social_bonus=10), 55),
+            # Zero balanced input minus 18 + 12 + 12 + 15 + 15 in penalties.
+            (dict(score_delta=-90, price_5m=30, price_1h=110, whale_score_bonus=25,
+                  ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100)), 9),
+            (dict(score_delta=-90, price_5m=30, price_1h=110), 0),
+        ]
+        for candidate, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertAlmostEqual(regime_floor55._whale_score(candidate, (60, 18, 14, 8)),
+                                       lab._model_score(candidate, spec, {}))
+                self.assertAlmostEqual(regime_floor55._whale_score(
+                    candidate, regime_floor55.WHALE_WEIGHTS[regime_floor55.WHALE1_ID]), expected)
+
+    def test_whale_weights1_exact_floor_independent_entry_restart_stop_disable(self):
+        variant = "dec13.whale_luna.weights_pct.1"
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS1_ENABLED": "1"}):
+            result = self.cycle(quant_score_raw=104, volume_5m=100000, score_delta=0,
+                                volume_acceleration=1, buy_sell_ratio_5m=1,
+                                research_entry_path="NORMAL", whale_score_bonus=25)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["whale_luna"]))
+            self.assertEqual(state["weights_pct"], [50, 35, 10, 5])
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertEqual(state["models"][variant]["position"]["size_usdc"], 1.5)
+            parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "whale_luna"]
+            other, = self.rows(folder / lab.DECISION_FILE.name)
+            self.assertEqual((float(parent["score"]), parent["action"]), (45.6, "REJECT"))
+            self.assertEqual((float(other["score"]), other["action"]), (58, "ENTER"))
+            regime_floor55._book.cache_clear()
+            self.cycle(price=.90)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertEqual(sell["exit_quote_status"], "EXECUTABLE_JUPITER")
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.18)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.82)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self.cycle())
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_whale_weights1_rejects_without_bonus_while_parent_enters(self):
+        variant = regime_floor55.WHALE1_ID
+        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS1_ENABLED": "1"}):
+            result = self.cycle(quant_score_raw=120, volume_5m=100000)
+        self.assertTrue(result["models"]["whale_luna"]["position"])
+        row, = self.rows(self.root / variant / lab.DECISION_FILE.name)
+        self.assertEqual((float(row["score"]), row["action"]), (50, "REJECT"))
+
+    def test_whale_weights1_no_live_book_or_failed_quote_entry(self):
+        variant = regime_floor55.WHALE1_ID
+        folder = self.root / variant
+        with patch.dict("os.environ", {"PAPER_WHALE_WEIGHTS1_ENABLED": "1"}):
+            self.assertNotIn(variant, self.cycle(live=True, passed=False))
+            self.assertFalse(folder.exists())
+            self.cycle(whale_score_bonus=25, passed=False)
+        row, = self.rows(folder / lab.DECISION_FILE.name)
+        self.assertEqual((row["action"], row["reason"]), ("REJECT", "no_executable_quote"))
+        self.assertFalse((folder / lab.TRADE_FILE.name).exists())
+
     def test_early68_rejects_below_floor_while_parent_enters(self):
         variant = regime_floor55.EARLY68_ID
         with patch.dict("os.environ", {"PAPER_EARLY_FLOOR68_ENABLED": "1"}):
