@@ -1388,12 +1388,76 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertNotIn(regime_floor55.EARLY_STOP4_ID, self._early_cycle(live=True))
         self.assertFalse((self.root / regime_floor55.EARLY_STOP4_ID).exists())
 
-    def _early_hold_cycle(self, at, price=1):
-        book = regime_floor55._book(self.root / regime_floor55.EARLY_HOLD30_ID)
+    def _early_hold_cycle(self, at, price=1, variant=regime_floor55.EARLY_HOLD30_ID):
+        book = regime_floor55._book(self.root / variant)
         with patch.object(lab, "datetime", wraps=datetime) as parent_clock, patch.object(
                 book, "datetime", wraps=datetime) as clock:
             parent_clock.now.return_value = clock.now.return_value = at
             return self._early_cycle(price=price)
+
+    def test_early_hold45_outlasts_parent_then_expires_after_reload(self):
+        variant = "dec13.early_breakout.max_hold_minutes.2"
+        folder = self.root / variant
+        start = datetime(2026, 12, 19, 10)
+        with patch.dict("os.environ", {"PAPER_EARLY_HOLD45_ENABLED": "1"}):
+            result = self._early_hold_cycle(start, variant=variant)
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            parent = lab.MODEL_SPECS["early_breakout"]
+            self.assertEqual((parent.max_hold_minutes, parent.stop_pct), (30, -4))
+            self.assertEqual(state["spec"], dict(lab.asdict(parent), max_hold_minutes=45))
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertEqual(state["models"][variant]["position"]["entry_token_raw"], 60)
+            self._early_hold_cycle(start + timedelta(minutes=30), price=1.01, variant=variant)
+            parent_sell = [r for r in self.rows(lab.TRADE_FILE) if r["model"] == "early_breakout"][-1]
+            self.assertEqual((parent_sell["reason"], parent_sell["exit_quote_status"]), ("MAX_HOLD", "EXECUTABLE_JUPITER"))
+            self.assertEqual(self.rows(folder / lab.DECISION_FILE.name)[-1]["action"], "HOLD")
+            expiry = start + timedelta(minutes=45)
+            self._early_hold_cycle(expiry - timedelta(seconds=1), variant=variant)
+            self.assertEqual(len(self.rows(folder / lab.TRADE_FILE.name)), 1)
+            regime_floor55._book.cache_clear()
+            self.calls.clear()
+            self._early_hold_cycle(expiry, price=1.02, variant=variant)
+            self.assertNotIn(("exit", "early-mint", 60), self.calls)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "MAX_HOLD"))
+            self.assertEqual(datetime.fromisoformat(sell["timestamp"]), expiry)
+            self.assertEqual((sell["exit_quote_status"], sell["exit_value_usdc"]), ("MARK_FALLBACK", ""))
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), .0096)
+            self.assertAlmostEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 15.0096)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+        before = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self.assertNotIn(variant, self._early_hold_cycle(expiry + timedelta(minutes=1), variant=variant))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_early_hold45_keeps_confirmed_decay_exit_before_expiry(self):
+        variant = regime_floor55.EARLY_HOLD45_ID
+        start = datetime(2026, 12, 19, 10)
+        with patch.dict("os.environ", {"PAPER_EARLY_HOLD45_ENABLED": "1"}):
+            self._early_hold_cycle(start, variant=variant)
+            for minute in (30, 35):
+                self._early_hold_cycle(start + timedelta(minutes=minute), price=1.01, variant=variant)
+        _, sell = self.rows(self.root / variant / lab.TRADE_FILE.name)
+        self.assertEqual(sell["reason"], "MOMENTUM_DECAY:not_surging")
+        self.assertEqual(datetime.fromisoformat(sell["timestamp"]), start + timedelta(minutes=35))
+
+    def test_early_hold45_stop_takes_priority_at_expiry(self):
+        variant = regime_floor55.EARLY_HOLD45_ID
+        start = datetime(2026, 12, 19, 10)
+        with patch.dict("os.environ", {"PAPER_EARLY_HOLD45_ENABLED": "1"}):
+            self._early_hold_cycle(start, variant=variant)
+            self._early_hold_cycle(start + timedelta(minutes=45), price=.96, variant=variant)
+        _, sell = self.rows(self.root / variant / lab.TRADE_FILE.name)
+        self.assertEqual((sell["reason"], sell["exit_quote_status"]), ("STOP", "EXECUTABLE_JUPITER"))
+        self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.024)
+
+    def test_early_hold45_skips_live_mode(self):
+        variant = regime_floor55.EARLY_HOLD45_ID
+        with patch.dict("os.environ", {"PAPER_EARLY_HOLD45_ENABLED": "1"}):
+            self.assertNotIn(variant, self._early_cycle(live=True))
+        self.assertFalse((self.root / variant).exists())
 
     def test_early_hold30_exact_boundary_after_reload_and_disable(self):
         variant = "dec13.early_breakout.max_hold_minutes.1"
