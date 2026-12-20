@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261218-03",
+  "title": "Link Luna reviews to matured outcomes before calibration",
+  "change_type": "RESEARCH",
+  "target": "Luna confirmation outcome and calibration audit",
+  "current": "9 reviews, median confidence 78, and zero linked outcome rows",
+  "proposed": "Add SHADOW-only outcome attribution for reviewed signals and report calibration only after outcomes mature; make no confidence-threshold or trading-policy changes from the current reviews.",
+  "evidence": [
+    "The 9 reviews are below 12 relevant observations",
+    "luna_outcomes reports zero rows, signals, and labeled rows",
+    "Setup counts are available, but no accuracy or false-positive cost can be calculated"
+  ],
+  "risk": "Delayed or selectively missing labels could distort confidence calibration, and the small sample may remain inadequate even after initial outcomes mature.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-18",
+  "created_at": "2026-12-19T17:06:51",
+  "updated_at": "2026-12-19T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}

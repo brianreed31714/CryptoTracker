@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261218-02",
+  "title": "Run a matched exit-only shadow comparison",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow exit-model evaluation",
+  "current": "Exit/model summaries have roughly 18\u201319 completed observations for leading variants, without confirmed common-entry matching or per-trade MFE/MAE",
+  "proposed": "Replay competing exit rules on the same matured shadow entries, varying only the exit rule; report median net return, hit rate, MFE/MAE, drawdown, and costs. Keep all variants in SHADOW and do not promote a winner from the current sample.",
+  "evidence": [
+    "fast_exit: 19 completed, 52.63% win rate, median net return 0.1027%",
+    "patient_runner: 19 completed, 47.37% win rate, median net return -0.3493%",
+    "The current summaries differ and do not establish a controlled, sufficiently large exit comparison"
+  ],
+  "risk": "Shared tokens and market episodes can make observations dependent; apparent differences may not generalize beyond the observed regime.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-18",
+  "created_at": "2026-12-19T17:06:51",
+  "updated_at": "2026-12-19T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}
