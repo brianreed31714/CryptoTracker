@@ -35,6 +35,8 @@ RISING_ID = "dec13.regime_filtered.strictly_rising.1"
 # Floor 62 replicates the parent for attribution checks.
 EARLY_VOLUME_ID = "dec13.early_breakout.volume_ratio_floor.1"
 VOLUME_FLOOR = 1.5
+EARLY_PULLBACK_ID = "dec13.early_breakout.pullback_reacceleration.1"
+BAR_VARIANTS = (EARLY_VOLUME_ID, EARLY_PULLBACK_ID)
 EARLY62_ID = "dec13.early_breakout.score_floor.1"
 EARLY68_ID = "dec13.early_breakout.score_floor.2"
 EARLY74_ID = "dec13.early_breakout.score_floor.3"
@@ -231,10 +233,39 @@ def _pool_bars(pool):
         connection.close()
 
 
-def _volume_inputs(candidates, settings, quality):
-    # Resolve the filter before any execution quote is requested. Never block
-    # a quote callback or refetch on a provisional decision retry.
-    audit = {}
+def _completed_closes(payload, mint, requested, received):
+    """Three consecutive closed USD bars, oldest first. No volume test."""
+    if requested > received or requested // 300 != received // 300:
+        raise ValueError("cutoff changed")
+    if payload["meta"]["base"]["address"] != mint:
+        raise ValueError("base mismatch")
+    cutoff = int(received // 300) * 300
+    samples = {}
+    for row in payload["data"]["attributes"]["ohlcv_list"]:
+        start, op, high, low, close, _ = row
+        if type(start) is not int or start % 300 or start > cutoff:
+            raise ValueError("invalid interval")
+        if start == cutoff or start < cutoff - 900:
+            continue
+        if start in samples:
+            raise ValueError("duplicate")
+        if any(type(v) not in (int, float) or not math.isfinite(v) for v in (op, high, low, close)):
+            raise ValueError("invalid number")
+        if not 0 < low <= min(op, close) <= max(op, close) <= high:
+            raise ValueError("invalid bar")
+        samples[start] = close
+    if len(samples) != 3:
+        raise ValueError("incomplete")
+    closes = [samples[cutoff - i * 300] for i in (3, 2, 1)]
+    return {"window_end_utc": cutoff, "closes_usd": closes}
+
+
+def _bar_inputs(candidates, settings, quality, variants):
+    # Both filters follow the same ranking and share at most two pool reads
+    # per scan. Resolve them independently before requesting execution quotes.
+    audit = {variant: {} for variant in variants}
+    pending = set(variants)
+    reads = 0
     if ((quality or {}).get("flags") or not settings.get("GECKOTERMINAL_ENABLED", 1)
             or not main._bool_env("PAPER_RESEARCH_ENABLED", True)):
         return audit
@@ -252,30 +283,47 @@ def _volume_inputs(candidates, settings, quality):
         if not all(isinstance(v, str) and re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", v)
                    for v in (mint, pool)) or sum(x.get("token_address") == mint for x in candidates) != 1:
             break
-        if len(audit) >= 2:
-            audit[mint] = {"bar_status": "lookup_limit"}
+        if reads >= 2:
+            for variant in pending:
+                audit[variant][mint] = {"bar_status": "lookup_limit"}
             break
         before = time()
         if before // 300 * 300 != boundary:
             break
         try:
+            reads += 1
             payload = _pool_bars(pool)
             received = time()
-            data = _completed_volumes(payload, mint, before, received)
         except Exception:
-            audit[mint] = {"bar_status": "unavailable", "pool": pool}
+            for variant in pending:
+                audit[variant][mint] = {"bar_status": "unavailable", "pool": pool}
             break
-        audit[mint] = dict(data, pool=pool, bar_status="complete", received_utc=received)
-        if data["ratio"] >= VOLUME_FLOOR:
+        for variant in tuple(pending):
+            parse = _completed_volumes if variant == EARLY_VOLUME_ID else _completed_closes
+            try:
+                data = parse(payload, mint, before, received)
+            except (ValueError, TypeError, KeyError, IndexError, OverflowError):
+                # Insufficient history for one arm need not invalidate the other.
+                audit[variant][mint] = {"bar_status": "unavailable", "pool": pool}
+                pending.remove(variant)
+                continue
+            item = dict(data, pool=pool, bar_status="complete", received_utc=received)
+            audit[variant][mint] = item
+            if _bar_status(item, received) == "pass":
+                pending.remove(variant)
+        if not pending:
             break
     return audit
 
 
-def _volume_status(data, now):
+def _bar_status(data, now):
     if data.get("bar_status") != "complete":
         return data.get("bar_status", "not_observed")
     if not data["received_utc"] <= now < data["window_end_utc"] + 300:
         return "stale"
+    if "closes_usd" in data:
+        a, b, c = data["closes_usd"]
+        return "pass" if a > b and c > a else "no_reacceleration"
     return "pass" if data["ratio"] >= VOLUME_FLOOR else "below_floor"
 
 
@@ -335,7 +383,7 @@ def _whale_score(candidate, weights):
                 + social * clip(f["token_social"] / 10), 0, 100)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 10)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 11)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
@@ -380,6 +428,9 @@ def _book(directory):
     elif variant == EARLY_VOLUME_ID:
         model = main.MODEL_SPECS["early_breakout"]
         suffix = "earlyVolume15"
+    elif variant == EARLY_PULLBACK_ID:
+        model = main.MODEL_SPECS["early_breakout"]
+        suffix = "earlyReaccel"
     elif variant == EARLY_HOLD30_ID:
         model = replace(main.MODEL_SPECS["early_breakout"], max_hold_minutes=30)
         suffix = "earlyHold30"
@@ -440,17 +491,22 @@ def _book(directory):
             return safe, reasons
 
         book._model_safety_pass = confirmation_gate
-    if variant == EARLY_VOLUME_ID:
-        identity["volume_ratio_floor"] = VOLUME_FLOOR
+    if variant in BAR_VARIANTS:
+        if variant == EARLY_VOLUME_ID:
+            parameter = "volume_ratio_floor"
+            identity[parameter] = VOLUME_FLOOR
+        else:
+            parameter = "pullback_reacceleration"
+            identity[parameter] = True
         parent_gate = book._model_safety_pass
 
-        def volume_gate(name, candidate, spec, regime, score):
+        def bar_gate(name, candidate, spec, regime, score):
             safe, reasons = parent_gate(name, candidate, spec, regime, score)
-            if safe and book._volume_checks.get(candidate.get("token_address")) != "pass":
-                return False, ["volume_ratio_floor"]
+            if safe and book._bar_checks.get(candidate.get("token_address")) != "pass":
+                return False, [parameter]
             return safe, reasons
 
-        book._model_safety_pass = volume_gate
+        book._model_safety_pass = bar_gate
     if variant in LIQUIDITY:
         minimum = LIQUIDITY[variant]
         identity["liquidity_usd"] = minimum
@@ -587,20 +643,25 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         variants.append(EARLY_HOLD45_ID)
     if os.getenv("PAPER_EARLY_HOLD60_ENABLED") == "1":
         variants.append(EARLY_HOLD60_ID)
-    volumes = {}
+    bar_variants = []
     if os.getenv("PAPER_EARLY_VOLUME15_ENABLED") == "1":
-        variants.append(EARLY_VOLUME_ID)
+        bar_variants.append(EARLY_VOLUME_ID)
+    if os.getenv("PAPER_EARLY_REACCEL_ENABLED") == "1":
+        bar_variants.append(EARLY_PULLBACK_ID)
+    bars = {}
+    if bar_variants:
+        variants.extend(bar_variants)
         try:
-            volumes = _volume_inputs(candidates, settings, kwargs.get("data_quality"))
+            bars = _bar_inputs(candidates, settings, kwargs.get("data_quality"), bar_variants)
         except Exception:
-            # Fail closed for the new book only. Existing controls still run.
-            volumes = {}
+            # Missing bars withhold these entries without affecting exits or controls.
+            bars = {}
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
         "exit_value_lookup": lambda p: ("exit", p.get("token_address"), p.get("entry_token_raw")),
     }
-    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache, scan_sequence, volumes)
+    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache, scan_sequence, bars.get(v))
                  for v in variants]
 
     def record(lookup, key):
@@ -629,7 +690,7 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
     return result
 
 
-def _observer(variant, candidates, settings, data_quality, keys, cache, scan_sequence, volumes=None):
+def _observer(variant, candidates, settings, data_quality, keys, cache, scan_sequence, samples=None):
     missing = set()
     staged = None
     failure = None
@@ -649,7 +710,7 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         nonlocal quote_age
         item = cache.get(key)
         age = monotonic() - item[0] if item else None
-        if variant == EARLY_VOLUME_ID and key[0] == "entry":
+        if variant in BAR_VARIANTS and key[0] == "entry":
             quote_age = age
         if item and age <= 30:
             return item[1]
@@ -670,10 +731,10 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
         quote_age = None
         missing.clear()
         book = _book(main.DATA_DIR / variant)
-        if variant == EARLY_VOLUME_ID:
+        if variant in BAR_VARIANTS:
             checked = time()
-            book._volume_checks = {mint: _volume_status(data, checked)
-                                   for mint, data in (volumes or {}).items()}
+            book._bar_checks = {mint: _bar_status(data, checked)
+                                for mint, data in (samples or {}).items()}
         if variant in SAMPLES:
             book._sample_audit = _sample(book, candidates, data_quality, scan_sequence)
         elif variant == RISING_ID:
@@ -721,17 +782,20 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
                     mint = row["token_address"]
                     row.update(scan_sequence=audit["scan_sequence"],
                                confirmations=int(mint in qualified) + int(mint in book._confirmed))
-        if variant == EARLY_VOLUME_ID:
+        if variant in BAR_VARIANTS:
             for path, row in rows:
                 if path == book.OBS_FILE or path == book.DECISION_FILE:
                     mint = row.get("token_address")
-                    data = (volumes or {}).get(mint, {})
+                    data = (samples or {}).get(mint, {})
                     row.update(scan_sequence=scan_sequence, pool_address=data.get("pool", ""),
-                               bar_status=book._volume_checks.get(mint, "not_observed"),
+                               bar_status=book._bar_checks.get(mint, "not_observed"),
                                evaluated_epoch_utc=checked, received_epoch_utc=data.get("received_utc", ""),
-                               window_end_utc=data.get("window_end_utc", ""),
-                               volumes_usd=json.dumps(data["volumes_usd"]) if "volumes_usd" in data else "",
-                               median_usd=data.get("median_usd", ""), volume_ratio=data.get("ratio", ""))
+                               window_end_utc=data.get("window_end_utc", ""))
+                    if variant == EARLY_PULLBACK_ID:
+                        row["closes_usd"] = json.dumps(data["closes_usd"]) if "closes_usd" in data else ""
+                    else:
+                        row.update(volumes_usd=json.dumps(data["volumes_usd"]) if "volumes_usd" in data else "",
+                                   median_usd=data.get("median_usd", ""), volume_ratio=data.get("ratio", ""))
                     if path == book.DECISION_FILE:
                         row["shared_entry_age_seconds"] = quote_age if quote_age is not None else ""
         if variant in CONSENSUS:

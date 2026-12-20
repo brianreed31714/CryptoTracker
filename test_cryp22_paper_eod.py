@@ -121,7 +121,7 @@ class PaperAppendix(unittest.TestCase):
 
 
 class FrozenRoster(unittest.TestCase):
-    def test_volume_release_identity(self):
+    def test_completed_bar_release_identity(self):
         helper = Path(__file__).parent / "research/regime_floor55.py"
         windows = helper.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         self.assertEqual(hashlib.sha256(windows).hexdigest(), report.HELPER)
@@ -131,7 +131,9 @@ class FrozenRoster(unittest.TestCase):
         self.assertEqual(flag, "PAPER_EARLY_VOLUME15_ENABLED")
         spec = variants.asdict(variants.main.MODEL_SPECS["early_breakout"])
         self.assertEqual(report.fingerprint(dict(spec=spec, volume_ratio_floor=1.5)), signature)
-
+        flag, signature = report.BOOKS[variants.EARLY_PULLBACK_ID]
+        self.assertEqual(flag, "PAPER_EARLY_REACCEL_ENABLED")
+        self.assertEqual(report.fingerprint(dict(spec=spec, pullback_reacceleration=True)), signature)
 
     def test_registry_and_unique_enablement(self):
         # SHA-256 of newline-joined arm IDs at 67b2f9b, kept outside main.
@@ -139,9 +141,8 @@ class FrozenRoster(unittest.TestCase):
         self.assertEqual(digest, "4ae57d867ca5e2e0e725db84a9041b0ac0a8c571f40dc898ec264b9a20b77b8d")
         self.assertEqual(len(report.BOOKS), 39)
         enabled = [spec for spec in report.BOOKS.values() if spec]
-        self.assertEqual(len({spec[0] for spec in enabled}), 38)
-        self.assertEqual([name for name, spec in report.BOOKS.items() if spec is None],
-                         ["dec13.early_breakout.pullback_reacceleration.1"])
+        self.assertEqual(len({spec[0] for spec in enabled}), 39)
+        self.assertTrue(all(report.BOOKS.values()))
         # Three baseline arms share the original Early Breakout parameters.
         by_signature = {}
         for name, spec in report.BOOKS.items():
