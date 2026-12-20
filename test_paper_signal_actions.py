@@ -801,6 +801,152 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.dict("os.environ", {"PAPER_EARLY_VOLUME15_ENABLED": "1"}):
             return self._early_cycle(token_address="A" * 32, pair_address="B" * 32, **kwargs)
 
+    @classmethod
+    def _closes(cls, closes=(1.2, 1, 1.3), volume=15, mint="A" * 32):
+        data = cls._bars(volume, mint)
+        rows = data["data"]["attributes"]["ohlcv_list"]
+        for i, close in zip((3, 2, 1), closes):
+            rows[i][4] = close
+        return data
+
+    def _pullback_cycle(self, **kwargs):
+        with patch.dict("os.environ", {"PAPER_EARLY_REACCEL_ENABLED": "1"}):
+            return self._early_cycle(token_address="A" * 32, pair_address="B" * 32, **kwargs)
+
+    def test_pullback_strict_three_closes_ignore_open_and_older_volume(self):
+        for closes, expected in [((1.2, 1, 1.3), "pass"), ((1.2, 1.2, 1.3), "no_reacceleration"),
+                                 ((1.2, 1, 1.2), "no_reacceleration"), ((1, 1.1, 1.3), "no_reacceleration"),
+                                 ((1.2, 1, 1.1), "no_reacceleration")]:
+            data = self._closes(closes, volume=0)
+            rows = data["data"]["attributes"]["ohlcv_list"]
+            rows[0][4] = 100 if expected != "pass" else 0
+            data["data"]["attributes"]["ohlcv_list"] = rows[:4][::-1]
+            bars = regime_floor55._completed_closes(data, "A" * 32, 150001, 150002)
+            self.assertEqual(bars["closes_usd"], list(closes))
+            sample = dict(bars, received_utc=150002, bar_status="complete")
+            self.assertEqual(regime_floor55._bar_status(sample, 150003), expected)
+            self.assertEqual(regime_floor55._bar_status(sample, 150001), "stale")
+            self.assertEqual(regime_floor55._bar_status(sample, 150300), "stale")
+
+    def test_pullback_gaps_duplicates_bad_price_and_mint_fail_closed(self):
+        def parse(rows, end=150002):
+            data = self._closes()
+            data["data"]["attributes"]["ohlcv_list"] = rows
+            return regime_floor55._completed_closes(data, "A" * 32, 150001, end)
+
+        rows = self._closes()["data"]["attributes"]["ohlcv_list"]
+        cases = [rows[2:], rows[:2] + rows[3:], rows[:3] + rows[4:], rows + rows[2:3],
+                 [[150300, *rows[0][1:]]] + rows]
+        for j, value in ((0, 149701), (4, 0), (4, float("nan")), (4, float("inf")),
+                         (4, 2.1), (4, True), (4, "1.3")):
+            bad = list(rows[1])
+            bad[j] = value
+            cases.append([bad, *rows[2:]])
+        for case in cases:
+            with self.assertRaises(ValueError):
+                parse(case)
+        for end in (150000, 150300):
+            with self.assertRaises(ValueError):
+                parse(rows, end)
+        with self.assertRaises(ValueError):
+            regime_floor55._completed_closes(self._closes(), "C" * 32, 150001, 150002)
+
+    def test_pullback_shared_request_no_volume_gate_restart_stop_and_disable(self):
+        variant = "dec13.early_breakout.pullback_reacceleration.1"
+        folder = self.root / variant
+        other = self.root / regime_floor55.EARLY_VOLUME_ID
+        data = self._closes()
+        del data["data"]["attributes"]["ohlcv_list"][4:]
+        with patch.dict("os.environ", {"PAPER_EARLY_VOLUME15_ENABLED": "1"}), patch.object(
+                regime_floor55, "time", return_value=150020), patch.object(
+                regime_floor55, "_pool_bars", return_value=data) as provider:
+            result = self._pullback_cycle(sequence=1, delta=28)
+            self.assertNotIn(variant, result["models"])
+            self.assertEqual(result[variant]["status"], "EVALUATED")
+            self.assertEqual(self.calls.count(("entry", "A" * 32, .60)), 1)
+            self.assertIsNotNone(result["models"]["early_breakout"]["position"])
+            state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
+            self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
+            self.assertIs(state["pullback_reacceleration"], True)
+            self.assertNotIn("volume_ratio_floor", state)
+            self.assertEqual(set(state["models"]), {variant})
+            self.assertEqual(state["models"][variant]["position"]["size_usdc"], .60)
+            decision, = self.rows(folder / lab.DECISION_FILE.name)
+            self.assertEqual((decision["action"], float(decision["score"])), ("ENTER", 62))
+            self.assertTrue(0 <= float(decision["shared_entry_age_seconds"]) <= 30)
+            self.assertEqual(json.loads(decision["closes_usd"]), [1.2, 1, 1.3])
+            self.assertEqual(decision["bar_status"], "pass")
+            self.assertNotIn("volumes_usd", decision)
+            volume, = self.rows(other / lab.DECISION_FILE.name)
+            self.assertEqual((volume["bar_status"], volume["action"]), ("unavailable", "REJECT"))
+            self.assertNotIn("closes_usd", volume)
+            regime_floor55._book.cache_clear()
+            self._pullback_cycle(price=.9, sequence=2)
+            buy, sell = self.rows(folder / lab.TRADE_FILE.name)
+            self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
+            self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
+            self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.94)
+            self.assertNotIn(variant, lab.STATE_FILE.read_text())
+            provider.assert_called_once_with("B" * 32)
+        saved = {p.name: p.read_bytes() for p in folder.iterdir()}
+        self._early_cycle()
+        self.assertEqual(saved, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_pullback_does_not_change_passing_volume_or_original(self):
+        flags = {"PAPER_EARLY_VOLUME15_ENABLED": "1"}
+        with patch.dict("os.environ", flags), patch.object(
+                regime_floor55, "time", return_value=150020), patch.object(
+                regime_floor55, "_pool_bars", return_value=self._closes((1.2, 1, 1.2))) as provider:
+            result = self._pullback_cycle()
+        provider.assert_called_once()
+        self.assertIsNotNone(result["models"]["early_breakout"]["position"])
+        for variant, action in [(regime_floor55.EARLY_VOLUME_ID, "ENTER"),
+                                (regime_floor55.EARLY_PULLBACK_ID, "REJECT")]:
+            decision, = self.rows(self.root / variant / lab.DECISION_FILE.name)
+            self.assertEqual(decision["action"], action)
+
+    def test_pullback_live_flagged_duplicate_failed_quote_no_bypass(self):
+        variant = regime_floor55.EARLY_PULLBACK_ID
+        with patch.object(regime_floor55, "time", return_value=150020), patch.object(
+                regime_floor55, "_pool_bars", side_effect=[TimeoutError(), self._closes()]) as provider:
+            self.assertNotIn(variant, self._pullback_cycle(live=True, roundtrip=90))
+            self._pullback_cycle(quality={"flags": "GAP"}, roundtrip=90)
+            self._pullback_cycle(peers=[dict(token_address="A" * 32)], roundtrip=90)
+            self._pullback_cycle(delta=10, roundtrip=90)
+            provider.assert_not_called()
+            self._pullback_cycle(roundtrip=90)
+            self._pullback_cycle(roundtrip=98)
+            self.assertEqual(provider.call_count, 2)
+        decisions = self.rows(self.root / variant / lab.DECISION_FILE.name)
+        self.assertEqual([d["bar_status"] for d in decisions][-2:], ["unavailable", "pass"])
+        self.assertTrue(all(d["action"] == "REJECT" for d in decisions))
+        self.assertFalse((self.root / variant / lab.TRADE_FILE.name).exists())
+
+    def test_pullback_independent_rank_bounded_lookups(self):
+        def candidate(mint):
+            return dict(token_address=mint * 32, pair_address=mint * 33, price_usd=1,
+                        momentum_state="SURGING", liquidity=50000, buys_5m=40, sells_5m=20,
+                        volume_5m=25000, volume_acceleration=3.4, buy_sell_ratio_5m=2,
+                        score_delta=42, price_5m=4, price_1h=5, quant_score_raw=110)
+
+        a, b = regime_floor55.BAR_VARIANTS
+        inputs = [candidate(m) for m in "ABC"]
+        first = self._closes((1, 1, 1.5))
+        second = self._closes((1.1, 1, 1.5), volume=0, mint="B" * 32)
+        with patch.object(regime_floor55, "time", return_value=150020), patch.object(
+                regime_floor55, "_pool_bars", side_effect=[first, second]) as provider:
+            data = regime_floor55._bar_inputs(inputs, {}, None, (a, b))
+            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(list(data[a]), ["A" * 32])
+            self.assertEqual(list(data[b]), ["A" * 32, "B" * 32])
+            self.assertEqual(regime_floor55._bar_status(data[b]["B" * 32], 150020), "pass")
+        with patch.object(regime_floor55, "time", return_value=150020), patch.object(
+                regime_floor55, "_pool_bars", side_effect=[
+                    first, self._closes((1, 1, 1.5), mint="B" * 32)]) as provider:
+            data = regime_floor55._bar_inputs(inputs, {}, None, (a, b))
+            self.assertEqual(provider.call_count, 2)
+            self.assertEqual(data[b]["C" * 32]["bar_status"], "lookup_limit")
+
     def test_early_volume_complete_windows_and_cutoff(self):
         def parse(rows, start=150010, end=150020):
             data = self._bars()
@@ -955,10 +1101,12 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.object(regime_floor55, "time", return_value=150020), patch.object(
                 regime_floor55, "_pool_bars", side_effect=[
                     self._bars(10), self._bars(mint="B" * 32), TimeoutError()]) as provider:
-            inputs = regime_floor55._volume_inputs(candidates, {}, None)
+            variant = regime_floor55.EARLY_VOLUME_ID
+            inputs = regime_floor55._bar_inputs(candidates, {}, None, [variant])[variant]
             self.assertEqual(list(inputs), ["A" * 32, "B" * 32])
             self.assertEqual(inputs["B" * 32]["ratio"], 1.5)
-            failed = regime_floor55._volume_inputs(candidates, {}, None)
+            variant = regime_floor55.EARLY_VOLUME_ID
+            failed = regime_floor55._bar_inputs(candidates, {}, None, [variant])[variant]
             self.assertEqual(list(failed), ["A" * 32])
             self.assertEqual(failed["A" * 32]["bar_status"], "unavailable")
             self.assertEqual(provider.call_count, 3)
