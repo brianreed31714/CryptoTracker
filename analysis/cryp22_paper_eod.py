@@ -13,9 +13,9 @@ from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
 
-# Verified on cefce0e92f00110d35bbd460ec0bece81fe9c63f. Pin the installed Windows bytes
-# and stable state fields, independently of subsequent reporting-only commits.
-HELPER = "2ade3eba55079acffd1fcf681d966c5c4953a0e2ba54ad616bab64901448d207"
+# Pin the installed Windows bytes and stable state fields for the volume
+# increment, independently of subsequent reporting-only commits.
+HELPER = "547499af28f3c7004e748a8d64f46f488d57ee3708b91b60315cf30513a0b4ad"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
 # Registry order at 67b2f9b. None means no verified activation.
@@ -152,7 +152,10 @@ BOOKS = {
         "PAPER_EARLY_RISK_ON_ENABLED",
         "50da59ac0a9562d62a6b0ecc55bde51f14f63e446a7d7252e0c2930190848aac",
     ),
-    "dec13.early_breakout.volume_ratio_floor.1": None,
+    "dec13.early_breakout.volume_ratio_floor.1": (
+        "PAPER_EARLY_VOLUME15_ENABLED",
+        "924ad6974ede9c24f248f1fe38f80c9262764b9762a207964203e6ecdeac8353",
+    ),
     "dec13.early_breakout.pullback_reacceleration.1": None,
     "dec13.consensus.2.gate0": (
         "PAPER_CONSENSUS_2_GATE0_ENABLED",
