@@ -575,6 +575,10 @@ def _book(directory):
         state = json.loads(book.STATE_FILE.read_text(encoding="utf-8"))
         if set(state["models"]) != {variant} or any(state.get(k) != v for k, v in identity.items()):
             raise ValueError("Paper book or configuration mismatch")
+        if variant == WHALE_REGIME_ID:
+            paired = state.get("paired_comparison", {})
+            if paired.get("version") != 1 or set(paired.get("models", {})) != {"whale_luna", "regime_filtered", variant}:
+                raise ValueError("Missing prospective comparison baseline")
         return state
 
     def settle(name, model, position, price, reason, now, *, exit_value_usdc, exit_quote_status):
@@ -854,7 +858,7 @@ def _whale_regime_comparison(book, state, rows, baseline, result, candidates, se
     models = {**{n: result["models"][n] for n in names[:2]}, **state["models"]}
     audit = state.get("paired_comparison")
     if audit is None:
-        audit = dict(enrolled_at=state["last_cycle_at"], models={})
+        audit = dict(version=1, enrolled_at=state["last_cycle_at"], models={})
         for name in names:
             old = baseline[name] if name in baseline else dict(
                 starting_equity=models[name]["starting_equity"], realized_pnl=0, completed=0)

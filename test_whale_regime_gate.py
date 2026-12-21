@@ -113,6 +113,16 @@ class WhaleRegimeGate(unittest.TestCase):
         self.assertEqual(result[wrapper.WHALE_REGIME_ID]["status"], "FAILED")
         self.assertEqual(result[self.variant]["status"], "EVALUATED")
 
+    def test_missing_paired_baseline_never_reenrolls_existing_book(self):
+        self.run_new()
+        path = self.root / wrapper.WHALE_REGIME_ID / "state.json"
+        state = self.new_state()
+        del state["paired_comparison"]
+        path.write_text(json.dumps(state))
+        before = {p.name: p.read_bytes() for p in path.parent.iterdir()}
+        self.assertEqual(self.run_new()[wrapper.WHALE_REGIME_ID]["status"], "FAILED")
+        self.assertEqual(before, {p.name: p.read_bytes() for p in path.parent.iterdir()})
+
     def test_paired_reporting_cutoff_daily_baseline_and_stale_evidence(self):
         book = wrapper._book(self.root / wrapper.WHALE_REGIME_ID)
         class Clock(datetime):

@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 
 # Pin the installed Windows bytes and the stable state fields for all 39 arms.
-HELPER = "4830a8a64cba7989c4f7eeb9c374fcf0589f490a66979eabf913d071d86e2913"
+HELPER = "5ea93e1486c0f3a6c92a7e33904a13ad301c4e659894a7e182598e34bb0c9871"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
 CRYP24_ID = "whale_luna_regime_gate_v1"
@@ -359,6 +359,8 @@ def _cryp24_snapshot(host, end):
     _require(set(latest) == names)
     _require({r["timestamp"] for r in latest.values()} == {own["observed"]})
     _require(len({r["enrolled_at"] for r in latest.values()}) == 1)
+    if set(opening) != names or len({r["timestamp"] for r in opening.values()}) != 1:
+        opening = {}
     parsed = {}
     for name, row in latest.items():
         _require(not row["data_quality_flags"])
@@ -404,11 +406,11 @@ def _cryp24_appendix(data, html):
     rows = [["Strategy", "Daily", "Paired return", "Net P&L", "Closes", "DD", "Costs", "Eligible/rejected", "Gate blocked", "Marked exposure", "Other exits", "Carry-in"]]
     for name in ("whale_luna", "regime_filtered", CRYP24_ID):
         r = data["books"][name]
-        rows.append([name, "â€”" if r["daily_pct"] is None else f"{r['daily_pct']:+.4f}%",
+        rows.append([name, "—" if r["daily_pct"] is None else f"{r['daily_pct']:+.4f}%",
                      f"{r['paired_return_pct']:+.4f}%", f"{r['paired_pnl_usd']:+.6f}",
                      str(int(r["paired_closes"])), f"{r['paired_drawdown_pct']:.4f}%", f"{r['costs_usd']:.6f}",
                      f"{int(r['eligible'])}/{int(r['rejected'])}", str(int(r["gate_rejected"])),
-                     "â€”" if r["marked_exposure_usd"] is None else f"{r['marked_exposure_usd']:.6f}",
+                     "—" if r["marked_exposure_usd"] is None else f"{r['marked_exposure_usd']:.6f}",
                      str(int(r["fallback_closes"])), "yes" if r["carry_in"] else "no"])
     if html:
         table = "".join("<tr>" + "".join(f"<{tag}>{escape(c)}</{tag}>" for c in row) + "</tr>"
