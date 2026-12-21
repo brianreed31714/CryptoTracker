@@ -14,11 +14,25 @@ from html import escape
 from pathlib import Path
 
 # Pin the installed Windows bytes and the stable state fields for all 39 arms.
-HELPER = "5ea93e1486c0f3a6c92a7e33904a13ad301c4e659894a7e182598e34bb0c9871"
+HELPER = "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
 CRYP24_ID = "whale_luna_regime_gate_v1"
 CRYP24_FLAG = "PAPER_WHALE_REGIME_GATE_ENABLED"
+CRYP26 = {
+    "balanced_ev_risk_on_v1": ("PAPER_BALANCED_RISK_ON_ENABLED", "balanced_ev", dict(
+        threshold=58, roundtrip_floor=98.5, stop_pct=-5, grace_minutes=5,
+        runner_activate_pct=8, trail_pct=6, max_hold_minutes=45, size_key="NORMAL",
+        requires_risk_on=True, score_kind="balanced")),
+    "flow_breakout_risk_on_v1": ("PAPER_FLOW_RISK_ON_ENABLED", "flow_breakout", dict(
+        threshold=62, roundtrip_floor=99.0, stop_pct=-4, grace_minutes=3,
+        runner_activate_pct=6, trail_pct=5, max_hold_minutes=30, size_key="NORMAL",
+        requires_risk_on=True, score_kind="flow")),
+    "fast_exit_risk_on_v1": ("PAPER_FAST_EXIT_RISK_ON_ENABLED", "fast_exit", dict(
+        threshold=58, roundtrip_floor=98.5, stop_pct=-4, grace_minutes=3,
+        runner_activate_pct=6, trail_pct=5, max_hold_minutes=30, size_key="NORMAL",
+        requires_risk_on=True, score_kind="balanced")),
+}
 # Registry order at 67b2f9b. None means no verified activation.
 BOOKS = {
     "dec13.regime_filtered.breadth_pct.1": (
@@ -269,7 +283,7 @@ def snapshot(host, day, local_time):
     end = min(cutoff, local_time)
     _require(end.date() == cutoff.date())
     config = _flags(host / ".env.config", {"LIVE_TRADING", "PAPER_RESEARCH_ENABLED"})
-    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v} | {CRYP24_FLAG})
+    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v} | {CRYP24_FLAG} | {v[0] for v in CRYP26.values()})
     _require(config == {"LIVE_TRADING": "false", "PAPER_RESEARCH_ENABLED": "1"}
              and not set(local).intersection(config))
     for path, expected in (("research/regime_floor55.py", HELPER),
@@ -293,6 +307,13 @@ def snapshot(host, day, local_time):
             data["cryp24"] = _cryp24_snapshot(host, end)
         except (OSError, ValueError, KeyError, TypeError, csv.Error, OverflowError, AttributeError):
             data["cryp24"] = dict(status="evidence pending")
+    for name, (flag, parent, spec) in CRYP26.items():
+        if local.get(flag) == "1":
+            try:
+                item = _cryp24_snapshot(host, end, variant=name, parent=parent, specification=spec)
+            except (OSError, ValueError, KeyError, TypeError, csv.Error, OverflowError, AttributeError):
+                item = dict(status="evidence pending")
+            data.setdefault("cryp26", {})[name] = item
     return data
 
 
@@ -326,18 +347,18 @@ def appendix(data, html=False):
             tag = "td" if i else "th"
             cells = "".join(f"<{tag}>{escape(v)}</{tag}>" for v in line.split("|"))
             result.append("<tr>" + cells + "</tr>")
-        return "".join(result) + "</table>" + _cryp24_appendix(data.get("cryp24"), html)
+        return "".join(result) + "</table>" + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html)
     lines.insert(1, "|".join(["---"] * 9))
-    return "\n\n".join(["### " + title, intro, "\n".join(lines)]) + _cryp24_appendix(data.get("cryp24"), html)
+    return "\n\n".join(["### " + title, intro, "\n".join(lines)]) + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html)
 
 
-def _cryp24_snapshot(host, end):
-    folder = host / "data/paper_research" / CRYP24_ID
-    spec = dict(threshold=58, roundtrip_floor=98.5, stop_pct=-5, grace_minutes=5,
+def _cryp24_snapshot(host, end, *, variant=CRYP24_ID, parent="whale_luna", specification=None):
+    folder = host / "data/paper_research" / variant
+    spec = specification or dict(threshold=58, roundtrip_floor=98.5, stop_pct=-5, grace_minutes=5,
                 runner_activate_pct=8, trail_pct=6, max_hold_minutes=60,
                 size_key="NORMAL", requires_risk_on=True, score_kind="whale_ai")
-    own = _book(folder, CRYP24_ID, fingerprint(dict(spec=spec)), end)
-    names = {"whale_luna", "regime_filtered", CRYP24_ID}
+    own = _book(folder, variant, fingerprint(dict(spec=spec)), end)
+    names = {parent, "regime_filtered", variant}
     opening = {}
     latest = {}
     start = end.replace(hour=16, minute=0, second=0, microsecond=0) - timedelta(days=1)
@@ -382,16 +403,36 @@ def _cryp24_snapshot(host, end):
         _require(row["open"] in {"True", "False"} and row["carry_in"] in {"True", "False"})
         parsed[name] = dict(values, daily_pct=daily, marked_exposure_usd=marked,
                             open=row["open"] == "True", carry_in=row["carry_in"] == "True")
-    _require(abs(parsed[CRYP24_ID]["equity"] - own["equity"]) < .000002)
-    _require(parsed[CRYP24_ID]["paired_closes"] == own["closed"] and
-             abs(parsed[CRYP24_ID]["paired_pnl_usd"] - own["realized"]) < .000002)
-    return dict(status="active", observed=own["observed"], enrolled_at=next(iter(latest.values()))["enrolled_at"], books=parsed)
+        if variant in CRYP26:
+            _require(float(row["common_seed"]) == 15 and abs(values["paired_return_pct"] - 100 * values["paired_pnl_usd"] / 15) < .000001)
+            extra = {k: int(row[k]) for k in ("entries", "observed_cycles", "exposed_cycles")}
+            _require(0 <= extra["exposed_cycles"] <= extra["observed_cycles"] and extra["entries"] >= 0)
+            buckets = json.loads(row["eligibility_by_regime"])
+            _require(set(buckets) <= {"RISK_ON", "RISK_OFF", "NEUTRAL", "NO_DATA"})
+            for key in ("eligible", "rejected", "buys"):
+                _require(all(type(b[key]) is int and b[key] >= 0 for b in buckets.values()))
+                target = extra["entries"] if key == "buys" else values[key]
+                _require(sum(b[key] for b in buckets.values()) == target)
+            if name == variant:
+                _require(all(b["buys"] == 0 for r, b in buckets.items() if r != "RISK_ON"))
+            parsed[name].update(extra, eligibility_by_regime=buckets, common_seed=15,
+                                actual_opening_balance=float(row["actual_opening_balance"]))
+            _require(math.isfinite(parsed[name]["actual_opening_balance"]))
+    _require(abs(parsed[variant]["equity"] - own["equity"]) < .000002)
+    _require(parsed[variant]["paired_closes"] == own["closed"] and
+             abs(parsed[variant]["paired_pnl_usd"] - own["realized"]) < .000002)
+    data = dict(status="active", observed=own["observed"], enrolled_at=next(iter(latest.values()))["enrolled_at"], books=parsed)
+    if variant in CRYP26:
+        data.update(variant=variant, parent=parent)
+    return data
 
 
 def _cryp24_appendix(data, html):
     if data is None:
         return ""
-    title = "CRYP-24 Whale Luna with original regime gate"
+    variant = data.get("variant", CRYP24_ID)
+    parent = data.get("parent", "whale_luna")
+    title = "CRYP-26 " + variant if variant in CRYP26 else "CRYP-24 Whale Luna with original regime gate"
     if data.get("status") != "active":
         text = title + " - evidence pending."
         return "<p>" + text + "</p>" if html else "\n\n" + text
@@ -403,8 +444,14 @@ def _cryp24_appendix(data, html):
              "Marked exposure is gross feed price value, not executable proceeds; dash means unpriced. "
              "Carry-in positions can close inside this window. Other exits use fallback marks. "
              "Shared signals and quote availability constrain comparisons; no superiority or cash readiness is established.")
+    if variant in CRYP26:
+        intro = intro.replace("Paired return uses each book's starting-window realized balance;",
+            "Paired return and DD use a common $15 seed-reference index of net P&L, not each parent's lifetime return;")
+        intro += " All books retain their own original $15 seed; actual parent opening-window balances and carry-in positions are recorded separately. Exposure cycles count positions open at observation. No counterfactual missed-profit claim is made without valid time-stamped replay."
     rows = [["Strategy", "Daily", "Paired return", "Net P&L", "Closes", "DD", "Costs", "Eligible/rejected", "Gate blocked", "Marked exposure", "Other exits", "Carry-in"]]
-    for name in ("whale_luna", "regime_filtered", CRYP24_ID):
+    if variant in CRYP26:
+        rows[0] += ["Opening balance", "Entries", "Open/observed cycles", "Eligibility by regime"]
+    for name in (parent, "regime_filtered", variant):
         r = data["books"][name]
         rows.append([name, "—" if r["daily_pct"] is None else f"{r['daily_pct']:+.4f}%",
                      f"{r['paired_return_pct']:+.4f}%", f"{r['paired_pnl_usd']:+.6f}",
@@ -412,9 +459,19 @@ def _cryp24_appendix(data, html):
                      f"{int(r['eligible'])}/{int(r['rejected'])}", str(int(r["gate_rejected"])),
                      "—" if r["marked_exposure_usd"] is None else f"{r['marked_exposure_usd']:.6f}",
                      str(int(r["fallback_closes"])), "yes" if r["carry_in"] else "no"])
+        if variant in CRYP26:
+            buckets = "; ".join(f"{key}: {b['eligible']}/{b['rejected']}, {b['buys']} buys"
+                                for key, b in sorted(r["eligibility_by_regime"].items()))
+            rows[-1] += [f"{r['actual_opening_balance']:.6f}", str(r["entries"]),
+                         f"{r['exposed_cycles']}/{r['observed_cycles']}", buckets]
     if html:
         table = "".join("<tr>" + "".join(f"<{tag}>{escape(c)}</{tag}>" for c in row) + "</tr>"
                         for i, row in enumerate(rows) for tag in ["td" if i else "th"])
         return f"<h2>{title}</h2><p>{escape(intro)}</p><table>{table}</table>"
     rows.insert(1, ["---"] * len(rows[0]))
     return "\n\n" + "\n\n".join(["### " + title, intro, "\n".join("|".join(row) for row in rows)])
+
+
+def _cryp26_appendix(data, html):
+    return "".join(_cryp24_appendix(item if item.get("status") == "active" else dict(item, variant=name), html)
+                   for name, item in (data or {}).items())
