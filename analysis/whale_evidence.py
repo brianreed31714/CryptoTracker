@@ -195,6 +195,41 @@ def load_inputs(directory):
     return manifest, data
 
 
+def near_target(row, targets, tolerance=30):
+    points=targets.get(row.get("token_address"), [])
+    if not points:
+        return False
+    point=stamp(row["timestamp"])
+    index=bisect.bisect_left(points,point)
+    return any(abs((point-p).total_seconds())<=tolerance for p in points[max(0,index-1):index+1])
+
+
+def capture_history(root, directory):
+    root,directory=Path(root).resolve(),Path(directory).resolve()
+    require(not directory.is_relative_to(root), "private outputs cannot be in production")
+    original=read(directory/"manifest.json")
+    output=directory/"historical"
+    require(not output.exists(), "historical supplement is immutable; use a new capture")
+    output.mkdir()
+    inputs=output/"inputs"
+    inputs.mkdir()
+    cutoff=stamp(original["cutoff"])
+    manifest=dict(schema="cryp25-historical-supplement-v1",cutoff=original["cutoff"],
+        captured_at_utc=datetime.now(timezone.utc).isoformat(),inputs={},arms={},
+        parent_manifest_sha256=sha((directory/"manifest.json").read_bytes()),
+        method="All retained original Whale Luna ENTER/REJECT decisions; same-mint candidate logging within fixed 30s neighborhoods. Later/ambiguous joins remain unsuitable for replay.")
+    manifest["inputs"]["main_decisions"]=capture_csv(root/"data/paper_research/model_decisions.csv",inputs/"decisions.csv",
+        lambda r:r["model"]=="whale_luna" and r["action"] in ("ENTER","REJECT") and stamp(r["timestamp"])<=cutoff)
+    targets=defaultdict(list)
+    for r in rows(inputs/"decisions.csv"):
+        targets[r["token_address"]].append(stamp(r["timestamp"]))
+    targets={k:sorted(v) for k,v in targets.items()}
+    manifest["inputs"]["main_observations"]=capture_csv(root/"data/paper_research/candidate_observations.csv",inputs/"observations.csv",
+        lambda r:stamp(r["timestamp"])<=cutoff and near_target(r,targets))
+    write(output/"manifest.json",manifest)
+    return manifest
+
+
 def close_rows(trades):
     result = []
     for row in trades:
@@ -460,6 +495,16 @@ def cohort_ids(all_closes, seconds=300):
     return keys
 
 
+def observation_matches(index, clocks, mint, when, score):
+    if when is None or score is None:
+        return []
+    values=index.get(mint,[])
+    times=clocks.get(mint,[])
+    left=bisect.bisect_left(times,when-timedelta(seconds=30))
+    right=bisect.bisect_right(times,when+timedelta(seconds=30))
+    return [item for item in values[left:right] if item[3] and abs(item[2]["score"]-score)<1e-5]
+
+
 def attribution_report(manifest, data):
     start,end = stamp(manifest["attribution_common_start"]),stamp(manifest["cutoff"])
     datasets = {"whale_luna":dict(trades=[r for r in data["main_trades"] if r["model"]=="whale_luna"],
@@ -529,13 +574,15 @@ def attribution_report(manifest, data):
                     if rec["mechanical_prequote_eligible"]:
                         eligible_contributions[component].append(calculated[component+"_contribution"])
             by_mint[row["token_address"]].append((stamp(row["timestamp"]),row,calculated,good))
+        for mint in by_mint:
+            by_mint[mint].sort(key=lambda item:item[0])
+        clocks={mint:[item[0] for item in values] for mint,values in by_mint.items()}
         join_counts=Counter()
         for decision in d["decisions"]:
             if not start<=stamp(decision["timestamp"])<=end or decision["action"] not in ("ENTER","REJECT"):
                 continue
             score=number(decision.get("score"))
-            candidates=[item for item in by_mint.get(decision.get("token_address"),[]) if item[3] and score is not None
-                and abs(item[2]["score"]-score)<1e-5 and abs((item[0]-stamp(decision["timestamp"])).total_seconds())<=30]
+            candidates=observation_matches(by_mint,clocks,decision.get("token_address"),stamp(decision["timestamp"]),score)
             ambiguous=len({tuple(number(item[1].get(k)) for k in FEATURES) for item in candidates})>1
             match=min(candidates,key=lambda x:abs((x[0]-stamp(decision["timestamp"])).total_seconds())) if candidates and not ambiguous else None
             status="AMBIGUOUS_SAME_SCORE_FEATURES" if ambiguous else "NO_RECONCILED_30S_FEATURE_MATCH"
@@ -554,8 +601,7 @@ def attribution_report(manifest, data):
             entry=entry_decisions.get((trade.get("token_address"),trade.get("entry_time")))
             target=stamp(trade["entry_time"]) if trade.get("entry_time") else None
             score=number(entry.get("score")) if entry else None
-            matches=[item for item in by_mint.get(trade.get("token_address"),[]) if item[3] and target is not None and score is not None
-                and abs(item[2]["score"]-score)<1e-5 and abs((item[0]-target).total_seconds())<=30]
+            matches=observation_matches(by_mint,clocks,trade.get("token_address"),target,score)
             ambiguous=len({tuple(number(item[1].get(k)) for k in FEATURES) for item in matches})>1
             match=min(matches,key=lambda x:abs((x[0]-target).total_seconds())) if matches and not ambiguous else None
             status=("TIME_AVAILABLE_LOGGED_MATCH" if match[0]<=target else "LOGGED_AFTER_ENTRY_CLOCK_NOT_REPLAY_VALID") if match else "AMBIGUOUS_SAME_SCORE_FEATURES" if ambiguous else "NO_RECONCILED_ENTRY_FEATURE_MATCH"
@@ -566,12 +612,25 @@ def attribution_report(manifest, data):
                 realized_pnl_usd=trade.get("realized_pnl_usd"),net_return_pct=trade.get("net_return_pct"),
                 **(match[2] if match else {})))
         sampled=[float(opening["equity"])]+[float(r["equity"]) for r in equity if start<stamp(r["timestamp"])<=end]
+        known_open={}
+        for r in d["trades"]:
+            key=(r.get("token_address"),r.get("entry_time"))
+            if r["action"]=="BUY":
+                known_open[key]=r
+            elif r["action"]=="SELL":
+                known_open.pop(key,None)
+        exposure=union_duration([(stamp(r["entry_time"]),stamp(r["timestamp"])) for r in closed if r.get("entry_time")]+
+            [(stamp(r["entry_time"]),end) for r in known_open.values() if r.get("entry_time")],start,end)
         parent_matches={groups.get(r["cohort"]) for r in closed if stamp(r["entry_time"])>=start}&parent_groups
         m.update(opening_realized_balance=float(opening["equity"]),ending_realized_balance=float(ending["equity"]),
             window_balance_delta=balance_delta,paired_seed_reference_pct=100*balance_delta/SEED,
             closed_pnl_difference_vs_balance_delta=balance_delta-m["net_pnl"],full_ledger_reconciliation_difference=diff,
             weights=list(d["weights"]),fresh_cutoff_observation=ending["timestamp"],
             drawdown_realized_window_pct=drawdown(sampled),carry_in_closes=sum(stamp(r["entry_time"])<start for r in closed),
+            known_position_exposure_hours=exposure/3600,
+            known_position_exposure_pct=100*exposure/(end-start).total_seconds() if end>start else None,
+            observed_entries=sum(r["action"]=="BUY" and start<=stamp(r["timestamp"])<=end for r in d["trades"]),
+            entry_notional_usd=sum(number(r["size_usdc"]) for r in d["trades"] if r["action"]=="BUY" and start<=stamp(r["timestamp"])<=end),
             marked_exposure=None if ending.get("open_symbol") else 0.0,open_symbol=ending.get("open_symbol"),
             evaluation_audit=dict(audit),component_availability={k:dict(v) for k,v in coverage.items()},
             component_summary={k:dict(mean_weighted_score_points=mean(v),
@@ -630,7 +689,7 @@ def render_concentration(report):
         top=c["removals"][0]["remaining_pnl"]
         lines.append("Removing its largest profitable cohort leaves " + ("positive" if top is not None and top>0 else "nonpositive" if top is not None else "unresolved") + " modeled net P&L. Broader durability remains inconclusive without prospective independent cohorts and verified execution/marks. Stress removals use exact mint/entry groups; winner shares use individual positive closes. Fixed five-minute cohort sensitivity and full contributors are included in JSON.")
     lines += ["## December19 reconciliation example",json.dumps(report['dec19_whale_reconciliation_example'],indent=2),
-        "The example is one close of token symbol `three`, not three closed positions. Its source timestamp falls on December18 and it belongs to the December19 16:00 EOD window. Source calendar-day and EOD windows are distinct.",
+        "Token symbols in this example are labels, not trade counts. Source calendar-day and previous16:00-to-current16:00 EOD windows are distinct; the computed dates and counts above control the reconciliation.",
         "## Weekly completed Sunday 16:00 windows",table(["Strategy","Start","End","Return %","Observed closes","Observed P&L","Reconciliation difference"],
         [[r['model'],r['start'],r['end'],r['return_pct'],r['observed_closes'],r['observed_pnl'],r['reconciliation_difference']] for r in report['weekly']]),
         "Returns require fresh observed endpoints. Observed close counts do not establish no activity during gaps. Exact common-interval balances/returns and entry-regime splits are retained in JSON. The unchanged Balanced EV reference is included; no optimization or promotion is performed."]
@@ -651,6 +710,7 @@ def render_attribution(report):
             f"Component coverage: {m['component_availability']}. No upstream age or presence is inferred from zero; nonpositive/missing AI assessments cannot be separated by the logged positive-confidence field.",
             "Weighted score-point summaries (not profit attribution): "+str(m['component_summary']),
             f"Quote labels {m['quote_labels']}; payoff {fmt(m['payoff_ratio'])}; win rate {fmt(m['win_rate_pct'])}%; window realized DD {fmt(m['drawdown_realized_window_pct'])}%; open symbol {m['open_symbol'] or 'none'}; gross marked exposure {fmt(m['marked_exposure'])}. Position size/holding time and detailed original-seed metrics are in JSON.",
+            f"Observed entries {m['observed_entries']}; entry notional {fmt(m['entry_notional_usd'])}; known position exposure {fmt(m['known_position_exposure_hours'])} hours / {fmt(m['known_position_exposure_pct'])}% of the common window. Existing modeled close costs {fmt(m['modeled_cost_usd'],8)} are included once in net P&L.",
             f"Observed outcome difference vs parent {fmt(m['observed_delta_vs_parent'],8)}. {m['attribution_verdict']}. Checkpoint progress: {m['checkpoint_progress']}."]
     lines += ["## Interpretation and next evidence",report['leading_hypothesis'],"Falsification: "+report['falsification'],
         "Minimum collection proposal: "+report['minimum_collection_path'],"\n".join("- "+c for c in report['caveats'])]
@@ -662,10 +722,30 @@ def analyze(directory):
     manifest,data=load_inputs(directory)
     concentration_data=concentration_report(manifest,data)
     attribution_data,components_data,decisions,trades=attribution_report(manifest,data)
+    history=directory/"historical"
+    history_markdown=""
+    if (history/"manifest.json").exists():
+        hm,hd=load_inputs(history)
+        require(hm["parent_manifest_sha256"]==sha((directory/"manifest.json").read_bytes()),"historical parent identity mismatch")
+        first=min(r["timestamp"] for r in data["main_equity"] if r["model"]=="whale_luna")
+        older,oc,od,ot=attribution_report(dict(manifest,arms={},attribution_common_start=first),dict(data,**hd))
+        older["capture_method"]=hm["method"]
+        attribution_data["historical_original_whale"]=older
+        write(directory/"historical-whale.json",older)
+        export(directory/"historical-components.csv",oc)
+        export(directory/"historical-decision-components.csv",od)
+        export(directory/"historical-trade-components.csv",ot)
+        m=older["arms"]["whale_luna"]
+        history_markdown=("\n## Original Whale Luna historical decision/trade attribution\n\n"+
+            f"{older['start']} through {older['end']}. {hm['method']} These are decision-neighborhood observations, not every scanned candidate. "
+            f"The full retained ledger has {m['closes']} closes; net P&L {fmt(m['net_pnl'],8)}; full-ledger residual {fmt(m['full_ledger_reconciliation_difference'],10)}. "
+            f"Score/eligibility audit: {m['evaluation_audit']}. Decision feature joins: {m['decision_feature_joins']}. "
+            f"Availability: {m['component_availability']}. Weighted score-point summaries: {m['component_summary']}. "
+            "Historical decision/trade/component CSVs retain every linkage and gap. Logged score reconciliation does not authenticate historical loaded code, upstream freshness or actual execution.\n")
     write(directory/"CRYP-27.json",concentration_data)
     write(directory/"CRYP-25.json",attribution_data)
     (directory/"CRYP-27.md").write_text(render_concentration(concentration_data),encoding="utf-8")
-    (directory/"CRYP-25.md").write_text(render_attribution(attribution_data),encoding="utf-8")
+    (directory/"CRYP-25.md").write_text(render_attribution(attribution_data)+history_markdown,encoding="utf-8")
     export(directory/"components.csv",components_data)
     export(directory/"decision-components.csv",decisions)
     export(directory/"trade-components.csv",trades)
@@ -681,10 +761,16 @@ def main():
         c.add_argument("--"+key,type=Path,required=True)
     a=sub.add_parser("analyze")
     a.add_argument("--directory",type=Path,required=True)
+    h=sub.add_parser("capture-history")
+    h.add_argument("--root",type=Path,required=True)
+    h.add_argument("--directory",type=Path,required=True)
     args=p.parse_args()
     if args.command=="capture":
         m=capture(args.root,args.eod,args.archives,args.output)
         print(json.dumps(dict(status="FROZEN_PRIVATE_EVIDENCE_CAPTURED",cutoff=m["cutoff"],inputs=len(m["inputs"]))))
+    elif args.command=="capture-history":
+        m=capture_history(args.root,args.directory)
+        print(json.dumps(dict(status="FROZEN_HISTORICAL_SUPPLEMENT_CAPTURED",inputs=len(m["inputs"]))))
     else:
         result=analyze(args.directory)
         print(json.dumps(dict(status="PRIVATE_REPORTS_WRITTEN",strategies=len(result["concentration"]["strategies"]),weight_arms=len(result["attribution"]["arms"])-1)))

@@ -16,6 +16,7 @@ content-addressed equity/trade archives, plus the enrolled arms' existing logs:
 
 ```powershell
 python -B -m analysis.whale_evidence capture --root <production-checkout> --eod <accepted-private-report.json> --archives <private-source-archives> --output <new-private-directory>
+python -B -m analysis.whale_evidence capture-history --root <production-checkout> --directory <same-private-directory>
 python -B -m analysis.whale_evidence analyze --directory <same-private-directory>
 python -B -m unittest -v test_whale_evidence
 ```
@@ -28,6 +29,12 @@ and Markdown, component/decision/trade links and weekly CSV. Preserve source pat
 dates, source/version metadata and exact reproduction arguments in private Jira evidence.
 Source clocks remain naive unless separately authenticated; capture UTC is not proof
 of upstream feature freshness or loaded historical code.
+The optional historical supplement retains all original Whale Luna ENTER/REJECT
+decisions and same-mint candidate neighborhoods within a fixed 30-second clock
+window. It adds complete older trade/decision linkage coverage without loading an
+entire multi-month candidate history into memory. It never creates missing features,
+turns a later observation into time-available evidence, or changes the frozen common
+forward-window comparison. Supplement hashes bind it to the original capture.
 
 For CRYP-25, the common window begins at the latest first equity sample among the
 eight arms. Exact original score contributions are reconstructed from logged inputs,

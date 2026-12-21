@@ -132,6 +132,12 @@ class ComponentAudit(unittest.TestCase):
 
 
 class ReadOnlyCapture(unittest.TestCase):
+    def test_historical_neighborhood_is_mint_specific_and_bounded(self):
+        targets={"A":[datetime(2026,12,19,10),datetime(2026,12,19,11)]}
+        self.assertTrue(evidence.near_target(dict(token_address="A",timestamp="2026-12-19T09:59:30"),targets))
+        self.assertFalse(evidence.near_target(dict(token_address="A",timestamp="2026-12-19T10:00:31"),targets))
+        self.assertFalse(evidence.near_target(dict(token_address="B",timestamp="2026-12-19T10:00:00"),targets))
+
     def test_fixed_prefix_capture_filters_and_never_modifies_source(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
