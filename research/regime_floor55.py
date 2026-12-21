@@ -14,6 +14,9 @@ from time import monotonic, time
 
 import paper_research_lab_v11_10 as main
 
+WHALE_REGIME_ID = "whale_luna_regime_gate_v1"
+WHALE_REGIME_FLAG = "PAPER_WHALE_REGIME_GATE_ENABLED"
+
 ID = "dec13.regime_filtered.score_floor.1"
 FLOOR60_ID = "dec13.regime_filtered.score_floor.2"
 FLOOR65_ID = "dec13.regime_filtered.score_floor.3"
@@ -383,13 +386,16 @@ def _whale_score(candidate, weights):
                 + social * clip(f["token_social"] / 10), 0, 100)
 
 
-@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 11)
+@lru_cache(maxsize=len(FLOORS) + len(LIQUIDITY) + len(BREADTH) + len(SAMPLES) + len(EARLY_FLOORS) + len(WHALE_WEIGHTS) + len(CONSENSUS) + 12)
 def _book(directory):
     # The lab uses module-level paths and models. Give the same source a private
     # namespace so the original globals, study observer and alert stream never change.
     variant = directory.name
     parent = main.MODEL_SPECS["regime_filtered"]
-    if variant in LIQUIDITY:
+    if variant == WHALE_REGIME_ID:
+        model = replace(main.MODEL_SPECS["whale_luna"], requires_risk_on=True)
+        suffix = "whaleRegimeGateV1"
+    elif variant in LIQUIDITY:
         model = parent
         suffix = f"liquidity{LIQUIDITY[variant]}"
     elif variant in BREADTH:
@@ -569,6 +575,10 @@ def _book(directory):
         state = json.loads(book.STATE_FILE.read_text(encoding="utf-8"))
         if set(state["models"]) != {variant} or any(state.get(k) != v for k, v in identity.items()):
             raise ValueError("Paper book or configuration mismatch")
+        if variant == WHALE_REGIME_ID:
+            paired = state.get("paired_comparison", {})
+            if paired.get("version") != 1 or set(paired.get("models", {})) != {"whale_luna", "regime_filtered", variant}:
+                raise ValueError("Missing prospective comparison baseline")
         return state
 
     def settle(name, model, position, price, reason, now, *, exit_value_usdc, exit_quote_status):
@@ -656,12 +666,18 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
         except Exception:
             # Missing bars withhold these entries without affecting exits or controls.
             bars = {}
+    control_baseline = None
+    if os.getenv(WHALE_REGIME_FLAG) == "1":
+        variants.append(WHALE_REGIME_ID)
+        # Snapshot before the controls run; never reset or rewrite their books.
+        seed = main._num(os.getenv("PAPER_STARTING_EQUITY_USDC", "15"), 15)
+        control_baseline = main._load_state(seed)["models"]
     keys = {
         "price_lookup": lambda token: ("price", token),
         "integrity_lookup": lambda c, size: ("entry", c.get("token_address"), size),
         "exit_value_lookup": lambda p: ("exit", p.get("token_address"), p.get("entry_token_raw")),
     }
-    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache, scan_sequence, bars.get(v))
+    observers = [_observer(v, candidates, settings, kwargs.get("data_quality"), keys, cache, scan_sequence, bars.get(v), control_baseline)
                  for v in variants]
 
     def record(lookup, key):
@@ -690,7 +706,7 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
     return result
 
 
-def _observer(variant, candidates, settings, data_quality, keys, cache, scan_sequence, samples=None):
+def _observer(variant, candidates, settings, data_quality, keys, cache, scan_sequence, samples=None, control_baseline=None):
     missing = set()
     staged = None
     failure = None
@@ -814,6 +830,9 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
             if staged is None:
                 evaluate()
             book, rows, state = staged
+            if variant == WHALE_REGIME_ID:
+                rows.extend(_whale_regime_comparison(book, state, rows, control_baseline,
+                                                     result, candidates, scan_sequence, data_quality))
             for path, row in rows:
                 book._append_csv(path, row)
             book._save_state(state)
@@ -831,3 +850,67 @@ def _observer(variant, candidates, settings, data_quality, keys, cache, scan_seq
             print(f"  PAPER {variant} FAILED: {type(exc).__name__}")
 
     return receive, publish
+
+
+def _whale_regime_comparison(book, state, rows, baseline, result, candidates, sequence, quality):
+    """Prospective same-scan observations; no extra providers or control writes."""
+    names = ("whale_luna", "regime_filtered", WHALE_REGIME_ID)
+    models = {**{n: result["models"][n] for n in names[:2]}, **state["models"]}
+    audit = state.get("paired_comparison")
+    if audit is None:
+        audit = dict(version=1, enrolled_at=state["last_cycle_at"], models={})
+        for name in names:
+            old = baseline[name] if name in baseline else dict(
+                starting_equity=models[name]["starting_equity"], realized_pnl=0, completed=0)
+            balance = old["starting_equity"] + old["realized_pnl"]
+            audit["models"][name] = dict(baseline_pnl=old["realized_pnl"],
+                baseline_balance=balance, baseline_closes=old["completed"],
+                carry_in=bool(old.get("position")), peak=balance, drawdown_pct=0,
+                eligible=0, rejected=0, gate_rejected=0, costs_usd=0, fallback_closes=0)
+    regime = state["last_regime"]
+    current = {str(c.get("token_address")): c for c in candidates}
+    trades = list(result.get("trade_events", [])) + [r for p, r in rows if p == book.TRADE_FILE]
+    output = []
+    for name in names:
+        model, item = models[name], audit["models"][name]
+        spec = book.MODEL_SPECS[name] if name == WHALE_REGIME_ID else main.MODEL_SPECS[name]
+        eligible = gate_rejected = 0
+        for candidate in candidates:
+            score = main._model_score(candidate, spec, regime)
+            safe, _ = main._model_safety_pass(name, candidate, spec, regime, score)
+            eligible += safe
+            if name == WHALE_REGIME_ID:
+                parent = main.MODEL_SPECS["whale_luna"]
+                parent_safe, _ = main._model_safety_pass("whale_luna", candidate, parent, regime, score)
+                gate_rejected += parent_safe and not safe
+        item["eligible"] += eligible
+        item["rejected"] += len(candidates) - eligible
+        item["gate_rejected"] += gate_rejected
+        for trade in trades:
+            if trade.get("model") == name and trade.get("action") == "SELL":
+                item["costs_usd"] += main._num(trade["size_usdc"]) * main._num(trade["estimated_cost_pct"]) / 100
+                item["fallback_closes"] += trade.get("exit_quote_status") != "EXECUTABLE_JUPITER"
+        balance = model["starting_equity"] + model["realized_pnl"]
+        item["peak"] = max(item["peak"], balance)
+        dd = 100 * (1 - balance / item["peak"]) if item["peak"] > 0 else 0
+        item["drawdown_pct"] = max(item["drawdown_pct"], dd)
+        position = model.get("position")
+        exposure = 0 if not position else ""
+        if position:
+            price = main._num(current.get(position["token_address"], {}).get("price_usd"))
+            entry = main._num(position.get("entry_price"))
+            if math.isfinite(price) and price > 0 and entry > 0:
+                exposure = position["size_usdc"] * price / entry
+        pnl = model["realized_pnl"] - item["baseline_pnl"]
+        output.append((book.DATA_DIR / "paired_cycles.csv", dict(
+            timestamp=state["last_cycle_at"], enrolled_at=audit["enrolled_at"], model=name,
+            scan_sequence=sequence, regime=regime["name"], equity=balance,
+            paired_pnl_usd=pnl, paired_return_pct=100 * pnl / item["baseline_balance"] if item["baseline_balance"] > 0 else "",
+            paired_closes=model["completed"] - item["baseline_closes"],
+            paired_drawdown_pct=item["drawdown_pct"], costs_usd=item["costs_usd"],
+            fallback_closes=item["fallback_closes"], carry_in=item["carry_in"],
+            eligible=item["eligible"], rejected=item["rejected"], gate_rejected=item["gate_rejected"],
+            open=bool(position), marked_exposure_usd=exposure,
+            data_quality_flags=(quality or {}).get("flags", ""))))
+    state["paired_comparison"] = audit
+    return output

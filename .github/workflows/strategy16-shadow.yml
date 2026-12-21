@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m unittest -v test_strategy16_shadow test_strategy16_paper test_strategy16_runtime test_paper_signal_actions
+      - run: python -m unittest -v test_strategy16_shadow test_strategy16_paper test_strategy16_runtime test_paper_signal_actions test_whale_regime_gate test_cryp22_paper_eod

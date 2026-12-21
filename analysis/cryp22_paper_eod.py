@@ -14,9 +14,11 @@ from html import escape
 from pathlib import Path
 
 # Pin the installed Windows bytes and the stable state fields for all 39 arms.
-HELPER = "bb4aaea9d01edb0c2c69e16c62b2dbe654a60ffa029801142ae2054b6e535b58"
+HELPER = "5ea93e1486c0f3a6c92a7e33904a13ad301c4e659894a7e182598e34bb0c9871"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
+CRYP24_ID = "whale_luna_regime_gate_v1"
+CRYP24_FLAG = "PAPER_WHALE_REGIME_GATE_ENABLED"
 # Registry order at 67b2f9b. None means no verified activation.
 BOOKS = {
     "dec13.regime_filtered.breadth_pct.1": (
@@ -180,7 +182,7 @@ BOOKS = {
 
 def fingerprint(state):
     dynamic = {"created_at", "last_cycle_at", "last_regime", "models", "sample",
-               "confirmation_scan", "helper_sha256", "lab_sha256"}
+               "confirmation_scan", "helper_sha256", "lab_sha256", "paired_comparison"}
     stable = {k: v for k, v in state.items() if k not in dynamic}
     return hashlib.sha256(json.dumps(stable, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -267,7 +269,7 @@ def snapshot(host, day, local_time):
     end = min(cutoff, local_time)
     _require(end.date() == cutoff.date())
     config = _flags(host / ".env.config", {"LIVE_TRADING", "PAPER_RESEARCH_ENABLED"})
-    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v})
+    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v} | {CRYP24_FLAG})
     _require(config == {"LIVE_TRADING": "false", "PAPER_RESEARCH_ENABLED": "1"}
              and not set(local).intersection(config))
     for path, expected in (("research/regime_floor55.py", HELPER),
@@ -284,8 +286,14 @@ def snapshot(host, day, local_time):
                 rows[name] = _book(host / "data/paper_research" / name, name, spec[1], end)
             except (OSError, ValueError, KeyError, TypeError, csv.Error, OverflowError, AttributeError):
                 rows[name] = dict(status="evidence pending")
-    return dict(as_of=end.isoformat(), books=rows, helper_sha256=HELPER, lab_sha256=LAB,
+    data = dict(as_of=end.isoformat(), books=rows, helper_sha256=HELPER, lab_sha256=LAB,
                 active=sum(x["status"] == "active" for x in rows.values()))
+    if local.get(CRYP24_FLAG) == "1":
+        try:
+            data["cryp24"] = _cryp24_snapshot(host, end)
+        except (OSError, ValueError, KeyError, TypeError, csv.Error, OverflowError, AttributeError):
+            data["cryp24"] = dict(status="evidence pending")
+    return data
 
 
 def appendix(data, html=False):
@@ -318,6 +326,95 @@ def appendix(data, html=False):
             tag = "td" if i else "th"
             cells = "".join(f"<{tag}>{escape(v)}</{tag}>" for v in line.split("|"))
             result.append("<tr>" + cells + "</tr>")
-        return "".join(result) + "</table>"
+        return "".join(result) + "</table>" + _cryp24_appendix(data.get("cryp24"), html)
     lines.insert(1, "|".join(["---"] * 9))
-    return "\n\n".join(["### " + title, intro, "\n".join(lines)])
+    return "\n\n".join(["### " + title, intro, "\n".join(lines)]) + _cryp24_appendix(data.get("cryp24"), html)
+
+
+def _cryp24_snapshot(host, end):
+    folder = host / "data/paper_research" / CRYP24_ID
+    spec = dict(threshold=58, roundtrip_floor=98.5, stop_pct=-5, grace_minutes=5,
+                runner_activate_pct=8, trail_pct=6, max_hold_minutes=60,
+                size_key="NORMAL", requires_risk_on=True, score_kind="whale_ai")
+    own = _book(folder, CRYP24_ID, fingerprint(dict(spec=spec)), end)
+    names = {"whale_luna", "regime_filtered", CRYP24_ID}
+    opening = {}
+    latest = {}
+    start = end.replace(hour=16, minute=0, second=0, microsecond=0) - timedelta(days=1)
+    previous = datetime.min
+    with (folder / "paired_cycles.csv").open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream, strict=True):
+            stamp = datetime.fromisoformat(row["timestamp"])
+            name = row["model"]
+            _require(stamp >= previous and name in names)
+            previous = stamp
+            if stamp > end:
+                continue
+            if latest and stamp > datetime.fromisoformat(next(iter(latest.values()))["timestamp"]):
+                latest = {}
+            _require(name not in latest)
+            latest[name] = row
+            if start - FRESH <= stamp <= start:
+                opening[name] = row
+    _require(set(latest) == names)
+    _require({r["timestamp"] for r in latest.values()} == {own["observed"]})
+    _require(len({r["enrolled_at"] for r in latest.values()}) == 1)
+    if set(opening) != names or len({r["timestamp"] for r in opening.values()}) != 1:
+        opening = {}
+    parsed = {}
+    for name, row in latest.items():
+        _require(not row["data_quality_flags"])
+        numeric = ("equity", "paired_pnl_usd", "paired_return_pct", "paired_closes",
+                   "paired_drawdown_pct", "costs_usd", "fallback_closes", "eligible", "rejected", "gate_rejected")
+        values = {key: float(row[key]) for key in numeric}
+        _require(all(math.isfinite(v) for v in values.values()))
+        _require(all(values[k] >= 0 and values[k].is_integer() for k in (
+            "paired_closes", "fallback_closes", "eligible", "rejected", "gate_rejected")))
+        _require(values["fallback_closes"] <= values["paired_closes"])
+        base = opening.get(name)
+        if base:
+            _require(not base["data_quality_flags"] and base["enrolled_at"] == row["enrolled_at"])
+        base_value = float(base["equity"]) if base else None
+        _require(base_value is None or math.isfinite(base_value) and base_value > 0)
+        daily = 100 * (values["equity"] / base_value - 1) if base_value is not None else None
+        marked = float(row["marked_exposure_usd"]) if row["marked_exposure_usd"] else None
+        _require(marked is None or math.isfinite(marked) and marked >= 0)
+        _require(row["open"] in {"True", "False"} and row["carry_in"] in {"True", "False"})
+        parsed[name] = dict(values, daily_pct=daily, marked_exposure_usd=marked,
+                            open=row["open"] == "True", carry_in=row["carry_in"] == "True")
+    _require(abs(parsed[CRYP24_ID]["equity"] - own["equity"]) < .000002)
+    _require(parsed[CRYP24_ID]["paired_closes"] == own["closed"] and
+             abs(parsed[CRYP24_ID]["paired_pnl_usd"] - own["realized"]) < .000002)
+    return dict(status="active", observed=own["observed"], enrolled_at=next(iter(latest.values()))["enrolled_at"], books=parsed)
+
+
+def _cryp24_appendix(data, html):
+    if data is None:
+        return ""
+    title = "CRYP-24 Whale Luna with original regime gate"
+    if data.get("status") != "active":
+        text = title + " - evidence pending."
+        return "<p>" + text + "</p>" if html else "\n\n" + text
+    intro = (f"Paper evaluation through {data['observed']} local lab time. Same prospective window from "
+             f"{data['enrolled_at']}; parent balances are untouched. Paired return uses each book's starting-window "
+             "realized balance; daily uses the previous fresh 16:00 sample (dash if unsupported). "
+             "Eligible/rejected counts are pre-quote candidate evaluations, not orders or unique opportunities. "
+             "DD is sampled realized drawdown; costs are settled round-trip estimates already included in net P&L. "
+             "Marked exposure is gross feed price value, not executable proceeds; dash means unpriced. "
+             "Carry-in positions can close inside this window. Other exits use fallback marks. "
+             "Shared signals and quote availability constrain comparisons; no superiority or cash readiness is established.")
+    rows = [["Strategy", "Daily", "Paired return", "Net P&L", "Closes", "DD", "Costs", "Eligible/rejected", "Gate blocked", "Marked exposure", "Other exits", "Carry-in"]]
+    for name in ("whale_luna", "regime_filtered", CRYP24_ID):
+        r = data["books"][name]
+        rows.append([name, "—" if r["daily_pct"] is None else f"{r['daily_pct']:+.4f}%",
+                     f"{r['paired_return_pct']:+.4f}%", f"{r['paired_pnl_usd']:+.6f}",
+                     str(int(r["paired_closes"])), f"{r['paired_drawdown_pct']:.4f}%", f"{r['costs_usd']:.6f}",
+                     f"{int(r['eligible'])}/{int(r['rejected'])}", str(int(r["gate_rejected"])),
+                     "—" if r["marked_exposure_usd"] is None else f"{r['marked_exposure_usd']:.6f}",
+                     str(int(r["fallback_closes"])), "yes" if r["carry_in"] else "no"])
+    if html:
+        table = "".join("<tr>" + "".join(f"<{tag}>{escape(c)}</{tag}>" for c in row) + "</tr>"
+                        for i, row in enumerate(rows) for tag in ["td" if i else "th"])
+        return f"<h2>{title}</h2><p>{escape(intro)}</p><table>{table}</table>"
+    rows.insert(1, ["---"] * len(rows[0]))
+    return "\n\n" + "\n\n".join(["### " + title, intro, "\n".join("|".join(row) for row in rows)])
