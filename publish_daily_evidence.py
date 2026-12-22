@@ -184,6 +184,16 @@ def _extract_stop_input(source, destination, report_date):
         "rows": len(rows),
         "focus_rows": {m: sum(r["model"] == m for r in rows) for m in STOP_PCT},
     }
+    # Preserve the receipt bytes on both Git add and checkout. Scope these
+    # rules to this day's raw directory, leaving older evidence untouched.
+    attributes = destination.parent / ".gitattributes"
+    rules = b"/model_equity.csv -text\n/paper_trades.csv -text\n"
+    try:
+        with attributes.open("xb") as stream:
+            stream.write(rules)
+    except FileExistsError:
+        if attributes.read_bytes().replace(b"\r\n", b"\n") != rules:
+            raise ValueError("Conflicting stop extract Git attributes")
     destination.write_bytes(payload)
     return receipt
 
@@ -282,16 +292,15 @@ def publish_daily_evidence(report_date=None):
             counts[dated_name] = "copied"
 
     paper_daily = PAPER_DIR / "daily"
+    # Include only summaries copied during this run. A previously committed
+    # summary with a missing input must remain intact and block publication.
+    summaries = set()
     for suffix in ("json", "md"):
-        _copy_if_exists(
-            paper_daily / f"{report_date}.{suffix}",
-            destination / f"paper_summary.{suffix}",
-        )
-
-    _copy_if_exists(
-        PAPER_DIR / "campaign_summary.json",
-        destination / "campaign_summary.json",
-    )
+        name = f"paper_summary.{suffix}"
+        if _copy_if_exists(paper_daily / f"{report_date}.{suffix}", destination / name):
+            summaries.add(name)
+    if _copy_if_exists(PAPER_DIR / "campaign_summary.json", destination / "campaign_summary.json"):
+        summaries.add("campaign_summary.json")
 
     # Audits describe simulated execution and history reconciliation; they
     # never modify the trader, its positions, or its decision thresholds.
@@ -361,7 +370,16 @@ def publish_daily_evidence(report_date=None):
         json.dumps(main_books, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8",
     )
     counts["main_book_equity.json"] = "generated"
+    from evidence_integrity import local_names, check, verify_tree, tree_bytes, validate
+    local_counts = {}
+    for name in list(counts):
+        if counts[name] == "copied":
+            with (raw / name).open(encoding="utf-8-sig", newline="") as stream:
+                counts[name] = sum(1 for _ in csv.DictReader(stream, strict=True))
+        if name in local_names(report_date):
+            local_counts[name] = counts.pop(name)
     manifest = {
+        "local_only_counts": local_counts,
         "report_date": report_date,
         "published_at": datetime.now().isoformat(),  # legacy, timezone-naive
         "published_at_utc": observed_utc.isoformat(),
@@ -376,18 +394,31 @@ def publish_daily_evidence(report_date=None):
         ).strip().lower() in {"0", "false", "no", "off"},
         "sanitized": True,
     }
+    rel = destination.relative_to(ROOT).as_posix()
+    paths = {("raw/" if n.endswith(".csv") else "") + n for n in counts}
+    paths.add("raw/.gitattributes")
+    paths.update(summaries)
+    # Never stage a whole directory. Refuse stale or unexpected files before Git add.
+    allowed = paths | {"manifest.json"} | {"raw/" + n for n in local_counts}
+    for path in destination.rglob("*"):
+        check(not path.is_symlink() and (path.is_dir() or
+              path.relative_to(destination).as_posix() in allowed))
+    original = {n: (destination / n).read_bytes() for n in paths}
+    manifest["published_sha256"] = {n: hashlib.sha256(b).hexdigest() for n,b in original.items()}
+    validate(report_date, manifest, original)
+    _run("git", "add", "--", *(rel + "/" + n for n in sorted(paths)))
+    staged = tree_bytes(ROOT, _run("git", "write-tree").stdout.strip(), report_date)
+    staged.pop("manifest.json", None)
+    check(set(staged) == paths)
+    for name, data in staged.items():
+        check(data == original[name] or data == original[name].replace(b"\r\n", b"\n"))
+    manifest["published_sha256"] = {n: hashlib.sha256(b).hexdigest() for n,b in staged.items()}
+    validate(report_date, manifest, staged)
     (destination / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
-
-    rel = str(destination.relative_to(ROOT)).replace("\\", "/")
-    add = _run("git", "add", "--", rel, check=False)
-    if add.returncode != 0:
-        return {
-            "status": "GIT_ADD_FAILED",
-            "error": add.stderr[-500:],
-        }
+        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    _run("git", "add", "--", rel + "/manifest.json")
+    snapshot = _run("git", "write-tree").stdout.strip()
+    verify_tree(ROOT, snapshot, report_date, manifest)
 
     changed = _run(
         "git",
@@ -398,7 +429,14 @@ def publish_daily_evidence(report_date=None):
         rel,
         check=False,
     )
+    check(changed.returncode in (0,1))
     if changed.returncode == 0:
+        check(_run("git", "branch", "--show-current").stdout.strip() == "main")
+        check(_run("git", "rev-parse", "HEAD").stdout.strip() == commit)
+        check(_run("git", "rev-parse", commit + "^{tree}").stdout.strip() == snapshot)
+        remote = _run("git", "ls-remote", "--exit-code", "origin", "refs/heads/main")
+        check(remote.stdout.split() == [commit, "refs/heads/main"])
+        verify_tree(ROOT, commit, report_date, manifest)
         return {
             "status": "NO_CHANGES",
             "date": report_date,
@@ -415,13 +453,18 @@ def publish_daily_evidence(report_date=None):
         check=False,
     )
     if commit_result.returncode != 0:
-        _run("git", "reset", "--", rel, check=False)
+        # Preserve the index for inspection, including concurrent staged edits.
         return {
             "status": "GIT_COMMIT_FAILED",
             "error": commit_result.stderr[-500:],
         }
 
-    push = _run("git", "push", check=False)
+    published = _run("git", "rev-parse", "HEAD").stdout.strip()
+    check(_run("git", "show", "-s", "--format=%P", published).stdout.strip() == commit)
+    check(_run("git", "rev-parse", published + "^{tree}").stdout.strip() == snapshot)
+    verify_tree(ROOT, published, report_date, manifest)
+    check(_run("git", "branch", "--show-current").stdout.strip() == "main")
+    push = _run("git", "push", "origin", published + ":refs/heads/main", check=False)
     if push.returncode != 0:
         return {
             "status": "GIT_PUSH_FAILED",
@@ -429,6 +472,9 @@ def publish_daily_evidence(report_date=None):
             "date": report_date,
         }
 
+    remote = _run("git", "ls-remote", "--exit-code", "origin", "refs/heads/main")
+    check(remote.stdout.split() == [published, "refs/heads/main"])
+    verify_tree(ROOT, published, report_date, manifest)
     return {
         "status": "PUBLISHED",
         "date": report_date,
