@@ -1,0 +1,22 @@
+{
+  "proposal_id": "P-20261222-02",
+  "title": "Investigate shadow return skew and exit attribution before tuning",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow trade outcome attribution",
+  "current": "Shadow runner_hunter has 13 completed trades with positive average but negative median return and 35.4469% maximum drawdown; fast_exit and early_breakout have hit rates above 59% but negative average returns and profit factors below 1.",
+  "proposed": "Perform a shadow-only, trade-level attribution of entry price, execution assumptions, exit reason, and MFE/MAE; report medians and tail contributions before considering any exit-setting change.",
+  "evidence": [
+    "Runner_hunter's +1.062% average return contrasts with its -5.1763% median across 13 observations.",
+    "Fast_exit (27 observations) and early_breakout (25 observations) show positive hit rates but negative average returns and profit factors of 0.7963 and 0.7796."
+  ],
+  "risk": "Small samples, shared underlying opportunities across models, and unmodeled execution costs could make apparent differences unstable or misleading.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-22",
+  "created_at": "2026-12-23T17:07:16",
+  "updated_at": "2026-12-23T17:07:16",
+  "implementation": {},
+  "deployment": {}
+}

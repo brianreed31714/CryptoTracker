@@ -1,79 +1,77 @@
-# CryptoTracker Proposals — 2026-12-21
+# CryptoTracker Proposals — 2026-12-22
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261221-01 — Measure rejected-signal outcomes before changing entry gates
+## P-20261222-01 — Complete forward-outcome attribution for entry paths and rejected signals
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `surge_followup_audit and missed_opportunity outcome analysis`
-- **Current:** 78,321 follow-up rows with no horizons found; 53 audited signal rows, including 46 usable rejected signals, without outcome metrics in this report
-- **Proposed:** In SHADOW research, validate signal-to-price/time linkage and report 30/60/120-minute returns, MFE, MAE, and estimated execution costs separately for accepted and rejected signals; make no entry-gate change until outcomes are validated
-- **Confidence:** MEDIUM
-- **Recommended mode:** SHADOW
-- **Risk:** Sparse or misaligned prices, token migrations, and delisted tokens may bias measured outcomes; require timestamp and token-identity validation and report missingness.
-- **Evidence:**
-  - The follow-up summary reports no available horizons or score-band results.
-  - The missed-opportunity audit identifies 46 usable rejected signals but supplies no MFE/MAE or forward-return results.
-  - Without these outcomes, false-negative benefit and false-positive cost cannot be compared.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261221-01`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261221-01`
-
----
-
-## P-20261221-02 — Collect labeled outcomes for Luna calibration
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `Luna confirmation review and outcome-labeling analysis`
-- **Current:** 11 reviews with median confidence 78; 0 outcome rows and 0 labeled rows
-- **Proposed:** Keep Luna decisions advisory in SHADOW and assemble a deduplicated, outcome-labeled cohort; assess calibration only after at least 12 relevant observations, with no confidence-threshold or prompt change in this review
-- **Confidence:** MEDIUM
-- **Recommended mode:** SHADOW
-- **Risk:** Repeated reviews of the same token or correlated market events could inflate the effective sample size; deduplicate and report both raw and independent-signal counts.
-- **Evidence:**
-  - The observed review sample is 11, below the 12-observation minimum for considering a change.
-  - No labeled outcomes are available to calculate hit rate, calibration, or false-positive cost.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261221-02`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261221-02`
-
----
-
-## P-20261221-03 — Evaluate smart-money campaigns against forward outcomes
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `SmartMoneyMonitor campaign and wallet-scorecard analysis`
-- **Current:** 22 unique campaigns, median strength 2.0, 0 multi-wallet convergence events, and an empty wallet scorecard
-- **Proposed:** In SHADOW research, validate campaign and wallet-scorecard coverage and link deduplicated campaigns to forward outcomes before considering any score, convergence, or entry-weight change
+- **Target:** `Surge follow-up and missed-opportunity reporting`
+- **Current:** Follow-up summary reports 78,777 rows with no horizons found; the missed-opportunity summary reports 46 usable rejected signals without outcome statistics.
+- **Proposed:** In shadow research, validate outcome linkage and report 30/60/120-minute hit rates, median return, MFE/MAE, and false-positive cost for accepted and usable rejected signals, segmented by entry path.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Incomplete wallet coverage or survivorship and timestamp bias could make campaign strength appear more predictive than it is.
+- **Risk:** Incomplete or mismatched token/time joins could bias comparisons; overlapping signals and market-regime differences may make accepted-versus-rejected results non-causal.
 - **Evidence:**
-  - The 135 campaign rows correspond to only 22 unique campaigns, limiting the independent campaign sample.
-  - The wallet scorecard has 0 rows and multi-wallet convergence count is 0.
-  - Feed health shows 2,519 failed wallet checks despite 100% latest and median coverage, warranting validation before predictive interpretation.
+  - The follow-up summary has no available horizons, preventing entry-quality and MFE/MAE assessment.
+  - The audit identifies 46 usable rejected signals, but supplies no outcome breakdown from which to estimate missed gains or rejection cost.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261221-03`
+`Approve P-20261222-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261221-03`
+`Decline P-20261222-01`
+
+---
+
+## P-20261222-02 — Investigate shadow return skew and exit attribution before tuning
+
+- **Status:** PENDING
+- **Type:** RESEARCH
+- **Target:** `Paper/shadow trade outcome attribution`
+- **Current:** Shadow runner_hunter has 13 completed trades with positive average but negative median return and 35.4469% maximum drawdown; fast_exit and early_breakout have hit rates above 59% but negative average returns and profit factors below 1.
+- **Proposed:** Perform a shadow-only, trade-level attribution of entry price, execution assumptions, exit reason, and MFE/MAE; report medians and tail contributions before considering any exit-setting change.
+- **Confidence:** LOW
+- **Recommended mode:** SHADOW
+- **Risk:** Small samples, shared underlying opportunities across models, and unmodeled execution costs could make apparent differences unstable or misleading.
+- **Evidence:**
+  - Runner_hunter's +1.062% average return contrasts with its -5.1763% median across 13 observations.
+  - Fast_exit (27 observations) and early_breakout (25 observations) show positive hit rates but negative average returns and profit factors of 0.7963 and 0.7796.
+
+**Approve in ChatGPT:**
+
+`Approve P-20261222-02`
+
+**Decline in ChatGPT:**
+
+`Decline P-20261222-02`
+
+---
+
+## P-20261222-03 — Build outcome labels for Luna calibration review
+
+- **Status:** PENDING
+- **Type:** RESEARCH
+- **Target:** `Luna signal outcome linkage and calibration report`
+- **Current:** 18 reviewed Luna signals have median confidence 75, but the outcome summary contains zero labeled rows.
+- **Proposed:** In shadow research, link reviewed signals to prespecified forward outcomes and report calibration and hit rates by setup only after adequate labeled samples accumulate; do not change Luna thresholds or confidence use yet.
+- **Confidence:** LOW
+- **Recommended mode:** SHADOW
+- **Risk:** Outcome-linkage errors, selective labeling, or changing market conditions could produce misleading calibration estimates.
+- **Evidence:**
+  - The signal log has 18 rows across three setup labels, while the outcome summary has zero labeled rows.
+  - The 11-observation shadow whale_luna result is below the preferred sample size and does not provide signal-level calibration.
+
+**Approve in ChatGPT:**
+
+`Approve P-20261222-03`
+
+**Decline in ChatGPT:**
+
+`Decline P-20261222-03`
 
 ---
 
