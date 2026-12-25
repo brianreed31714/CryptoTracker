@@ -1,77 +1,56 @@
-# CryptoTracker Proposals — 2026-12-22
+# CryptoTracker Proposals — 2026-12-23
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261222-01 — Complete forward-outcome attribution for entry paths and rejected signals
+## P-20261223-01 — Complete outcome linkage before calibration or missed-signal tuning
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Surge follow-up and missed-opportunity reporting`
-- **Current:** Follow-up summary reports 78,777 rows with no horizons found; the missed-opportunity summary reports 46 usable rejected signals without outcome statistics.
-- **Proposed:** In shadow research, validate outcome linkage and report 30/60/120-minute hit rates, median return, MFE/MAE, and false-positive cost for accepted and usable rejected signals, segmented by entry path.
-- **Confidence:** LOW
+- **Target:** `Daily evidence analysis for surge follow-ups, Luna signals, and missed-opportunity audit`
+- **Current:** The follow-up summary has 79,466 rows but no horizons found; Luna has 0 outcome-labeled rows; 46 usable rejected signals are reported without matched forward-outcome metrics.
+- **Proposed:** In RESEARCH/SHADOW, validate joins and produce deduplicated, horizon-specific outcomes for accepted and rejected signals, including sample sizes, hit rates, medians, MFE/MAE when available, and false-positive/false-negative cost estimates. Make no threshold changes until labels and joins are validated.
+- **Confidence:** MEDIUM
 - **Recommended mode:** SHADOW
-- **Risk:** Incomplete or mismatched token/time joins could bias comparisons; overlapping signals and market-regime differences may make accepted-versus-rejected results non-causal.
+- **Risk:** Incorrect token or timestamp joins, duplicate observations, or incomplete horizon coverage could bias outcome estimates and lead to invalid later tuning.
 - **Evidence:**
-  - The follow-up summary has no available horizons, preventing entry-quality and MFE/MAE assessment.
-  - The audit identifies 46 usable rejected signals, but supplies no outcome breakdown from which to estimate missed gains or rejection cost.
+  - Luna outcomes report 0 signals and 0 labeled rows for 7 reviewed signals.
+  - The follow-up summary reports 79,466 rows but an empty horizons_found field.
+  - The missed-opportunity audit reports 46 usable rejected signals but no matched outcome statistics.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261222-01`
+`Approve P-20261223-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261222-01`
+`Decline P-20261223-01`
 
 ---
 
-## P-20261222-02 — Investigate shadow return skew and exit attribution before tuning
+## P-20261223-02 — Run matched-entry, one-variable exit research
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Paper/shadow trade outcome attribution`
-- **Current:** Shadow runner_hunter has 13 completed trades with positive average but negative median return and 35.4469% maximum drawdown; fast_exit and early_breakout have hit rates above 59% but negative average returns and profit factors below 1.
-- **Proposed:** Perform a shadow-only, trade-level attribution of entry price, execution assumptions, exit reason, and MFE/MAE; report medians and tail contributions before considering any exit-setting change.
-- **Confidence:** LOW
+- **Target:** `Paper/shadow exit evaluation protocol`
+- **Current:** Shadow exit/model results vary substantially, but entry matching, trade-level MFE/MAE, and exit-reason attribution are not supplied; no promotion candidates are reported.
+- **Proposed:** Keep all variants in SHADOW and compare exit alternatives on matched entries, changing one exit variable at a time. Report sample size, hit rate, median and mean net return, profit factor, drawdown, MFE/MAE, and costs before considering any promotion.
+- **Confidence:** MEDIUM
 - **Recommended mode:** SHADOW
-- **Risk:** Small samples, shared underlying opportunities across models, and unmodeled execution costs could make apparent differences unstable or misleading.
+- **Risk:** Small or overlapping cohorts and changing market regimes may make apparent exit differences unstable or confounded, even in a matched-entry analysis.
 - **Evidence:**
-  - Runner_hunter's +1.062% average return contrasts with its -5.1763% median across 13 observations.
-  - Fast_exit (27 observations) and early_breakout (25 observations) show positive hit rates but negative average returns and profit factors of 0.7963 and 0.7796.
+  - fast_exit has 26 completions, 38.46% wins, -3.4753% mean net return, and 0.2548 profit factor.
+  - xp_runner_control has 13 completions, 7.69% wins, and -8.58% mean net return.
+  - patient_runner has 27 completions but a negative mean net return (-0.797%) and profit factor below 1 (0.8319), despite a positive median (+0.3556%).
+  - The summary lists no promotion candidates and does not provide matched-entry or MFE/MAE attribution.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261222-02`
+`Approve P-20261223-02`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261222-02`
-
----
-
-## P-20261222-03 — Build outcome labels for Luna calibration review
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `Luna signal outcome linkage and calibration report`
-- **Current:** 18 reviewed Luna signals have median confidence 75, but the outcome summary contains zero labeled rows.
-- **Proposed:** In shadow research, link reviewed signals to prespecified forward outcomes and report calibration and hit rates by setup only after adequate labeled samples accumulate; do not change Luna thresholds or confidence use yet.
-- **Confidence:** LOW
-- **Recommended mode:** SHADOW
-- **Risk:** Outcome-linkage errors, selective labeling, or changing market conditions could produce misleading calibration estimates.
-- **Evidence:**
-  - The signal log has 18 rows across three setup labels, while the outcome summary has zero labeled rows.
-  - The 11-observation shadow whale_luna result is below the preferred sample size and does not provide signal-level calibration.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261222-03`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261222-03`
+`Decline P-20261223-02`
 
 ---
 

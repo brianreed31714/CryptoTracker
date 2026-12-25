@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261223-01",
+  "title": "Complete outcome linkage before calibration or missed-signal tuning",
+  "change_type": "RESEARCH",
+  "target": "Daily evidence analysis for surge follow-ups, Luna signals, and missed-opportunity audit",
+  "current": "The follow-up summary has 79,466 rows but no horizons found; Luna has 0 outcome-labeled rows; 46 usable rejected signals are reported without matched forward-outcome metrics.",
+  "proposed": "In RESEARCH/SHADOW, validate joins and produce deduplicated, horizon-specific outcomes for accepted and rejected signals, including sample sizes, hit rates, medians, MFE/MAE when available, and false-positive/false-negative cost estimates. Make no threshold changes until labels and joins are validated.",
+  "evidence": [
+    "Luna outcomes report 0 signals and 0 labeled rows for 7 reviewed signals.",
+    "The follow-up summary reports 79,466 rows but an empty horizons_found field.",
+    "The missed-opportunity audit reports 46 usable rejected signals but no matched outcome statistics."
+  ],
+  "risk": "Incorrect token or timestamp joins, duplicate observations, or incomplete horizon coverage could bias outcome estimates and lead to invalid later tuning.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-23",
+  "created_at": "2026-12-24T17:06:53",
+  "updated_at": "2026-12-24T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}

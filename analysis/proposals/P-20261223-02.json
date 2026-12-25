@@ -1,0 +1,24 @@
+{
+  "proposal_id": "P-20261223-02",
+  "title": "Run matched-entry, one-variable exit research",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow exit evaluation protocol",
+  "current": "Shadow exit/model results vary substantially, but entry matching, trade-level MFE/MAE, and exit-reason attribution are not supplied; no promotion candidates are reported.",
+  "proposed": "Keep all variants in SHADOW and compare exit alternatives on matched entries, changing one exit variable at a time. Report sample size, hit rate, median and mean net return, profit factor, drawdown, MFE/MAE, and costs before considering any promotion.",
+  "evidence": [
+    "fast_exit has 26 completions, 38.46% wins, -3.4753% mean net return, and 0.2548 profit factor.",
+    "xp_runner_control has 13 completions, 7.69% wins, and -8.58% mean net return.",
+    "patient_runner has 27 completions but a negative mean net return (-0.797%) and profit factor below 1 (0.8319), despite a positive median (+0.3556%).",
+    "The summary lists no promotion candidates and does not provide matched-entry or MFE/MAE attribution."
+  ],
+  "risk": "Small or overlapping cohorts and changing market regimes may make apparent exit differences unstable or confounded, even in a matched-entry analysis.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-23",
+  "created_at": "2026-12-24T17:06:53",
+  "updated_at": "2026-12-24T17:06:53",
+  "implementation": {},
+  "deployment": {}
+}
