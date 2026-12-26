@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261224-01",
+  "title": "Continue prospective shadow validation of flow_breakout",
+  "change_type": "RESEARCH",
+  "target": "Paper research evaluation protocol",
+  "current": "flow_breakout is a preliminary shadow leader with 20 completed observations; there are no promotion candidates.",
+  "proposed": "Keep the model logic frozen and SHADOW-only while collecting at least 30 prospective, non-overlapping completed observations. Report candidate-level paired comparisons, net-return median and hit rate, profit factor, drawdown, MFE/MAE, and execution-cost assumptions before considering any promotion.",
+  "evidence": [
+    "The 20-observation shadow sample has an 11/20 hit rate, +0.3239% median net return, +0.8708% average net return, and 1.5565 profit factor.",
+    "Maximum drawdown is 8.9149%, and the system lists no promotion candidates.",
+    "Other model results and aggregate completed counts may share candidates, so they do not establish independent comparative evidence."
+  ],
+  "risk": "The apparent edge may be due to selection, overlapping candidates, regime dependence, or unmodeled live execution costs; 30 observations would still be preliminary.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-24",
+  "created_at": "2026-12-25T17:07:03",
+  "updated_at": "2026-12-25T17:07:03",
+  "implementation": {},
+  "deployment": {}
+}

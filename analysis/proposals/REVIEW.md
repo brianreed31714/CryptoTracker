@@ -1,56 +1,55 @@
-# CryptoTracker Proposals — 2026-12-23
+# CryptoTracker Proposals — 2026-12-24
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261223-01 — Complete outcome linkage before calibration or missed-signal tuning
+## P-20261224-01 — Continue prospective shadow validation of flow_breakout
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Daily evidence analysis for surge follow-ups, Luna signals, and missed-opportunity audit`
-- **Current:** The follow-up summary has 79,466 rows but no horizons found; Luna has 0 outcome-labeled rows; 46 usable rejected signals are reported without matched forward-outcome metrics.
-- **Proposed:** In RESEARCH/SHADOW, validate joins and produce deduplicated, horizon-specific outcomes for accepted and rejected signals, including sample sizes, hit rates, medians, MFE/MAE when available, and false-positive/false-negative cost estimates. Make no threshold changes until labels and joins are validated.
-- **Confidence:** MEDIUM
+- **Target:** `Paper research evaluation protocol`
+- **Current:** flow_breakout is a preliminary shadow leader with 20 completed observations; there are no promotion candidates.
+- **Proposed:** Keep the model logic frozen and SHADOW-only while collecting at least 30 prospective, non-overlapping completed observations. Report candidate-level paired comparisons, net-return median and hit rate, profit factor, drawdown, MFE/MAE, and execution-cost assumptions before considering any promotion.
+- **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Incorrect token or timestamp joins, duplicate observations, or incomplete horizon coverage could bias outcome estimates and lead to invalid later tuning.
+- **Risk:** The apparent edge may be due to selection, overlapping candidates, regime dependence, or unmodeled live execution costs; 30 observations would still be preliminary.
 - **Evidence:**
-  - Luna outcomes report 0 signals and 0 labeled rows for 7 reviewed signals.
-  - The follow-up summary reports 79,466 rows but an empty horizons_found field.
-  - The missed-opportunity audit reports 46 usable rejected signals but no matched outcome statistics.
+  - The 20-observation shadow sample has an 11/20 hit rate, +0.3239% median net return, +0.8708% average net return, and 1.5565 profit factor.
+  - Maximum drawdown is 8.9149%, and the system lists no promotion candidates.
+  - Other model results and aggregate completed counts may share candidates, so they do not establish independent comparative evidence.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261223-01`
+`Approve P-20261224-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261223-01`
+`Decline P-20261224-01`
 
 ---
 
-## P-20261223-02 — Run matched-entry, one-variable exit research
+## P-20261224-02 — Reconcile outcome and rejection-cost reporting before threshold review
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Paper/shadow exit evaluation protocol`
-- **Current:** Shadow exit/model results vary substantially, but entry matching, trade-level MFE/MAE, and exit-reason attribution are not supplied; no promotion candidates are reported.
-- **Proposed:** Keep all variants in SHADOW and compare exit alternatives on matched entries, changing one exit variable at a time. Report sample size, hit rate, median and mean net return, profit factor, drawdown, MFE/MAE, and costs before considering any promotion.
-- **Confidence:** MEDIUM
+- **Target:** `Follow-up, Luna, and missed-opportunity evidence reporting`
+- **Current:** Follow-up metrics report 80,414 rows but no horizons or score bands; Luna has 10 reviews and zero labeled outcomes; missed-opportunity reporting has 46 usable rejected signals without supplied matched outcome costs.
+- **Proposed:** Run a research-only data-quality and attribution audit that verifies timestamp/token joins and reports matched outcome coverage, horizon-level MFE/MAE, accepted-versus-rejected outcomes, and false-positive and false-negative costs. Make no trading-behavior or threshold changes until coverage is validated.
+- **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Small or overlapping cohorts and changing market regimes may make apparent exit differences unstable or confounded, even in a matched-entry analysis.
+- **Risk:** Join or labeling errors could produce misleading costs and coverage; the audit itself does not demonstrate that any strategy threshold should change.
 - **Evidence:**
-  - fast_exit has 26 completions, 38.46% wins, -3.4753% mean net return, and 0.2548 profit factor.
-  - xp_runner_control has 13 completions, 7.69% wins, and -8.58% mean net return.
-  - patient_runner has 27 completions but a negative mean net return (-0.797%) and profit factor below 1 (0.8319), despite a positive median (+0.3556%).
-  - The summary lists no promotion candidates and does not provide matched-entry or MFE/MAE attribution.
+  - The daily follow-up summary has an empty horizons_found list and empty score_bands despite 80,414 rows.
+  - Luna outcomes contain 0 rows and 0 labeled rows for 10 reviewed signals.
+  - The missed-opportunity audit identifies 46 usable rejected signals, but the supplied metrics do not include their matched outcomes or false-positive cost.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261223-02`
+`Approve P-20261224-02`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261223-02`
+`Decline P-20261224-02`
 
 ---
 
