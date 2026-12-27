@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261218-01",
+  "title": "Complete shadow outcome attribution for accepted and rejected signals",
+  "change_type": "RESEARCH",
+  "target": "SURGE_FOLLOWUP and MISSED_OPPORTUNITY audit reporting",
+  "current": "76,281 follow-up rows with no reported outcome horizons; 46 usable rejected signals without an outcome summary",
+  "proposed": "In SHADOW research, link accepted and rejected signal records to matured 30/60/120-minute outcomes; report sample counts, hit rates, median MFE/MAE, and estimated false-positive cost by path and rejection reason. Do not change entry gates based on the resulting report alone.",
+  "evidence": [
+    "followups.horizons_found is empty and score_bands is empty",
+    "The missed-opportunity audit has 46 usable rejected signals but no supplied outcome distribution",
+    "No live trades were recorded, so this attribution is needed before entry quality or rejection cost can be evaluated"
+  ],
+  "risk": "Missing or stale price observations and survivorship in token tracking could bias outcomes; report missing-label rates and executable-price assumptions alongside results.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-18",
+  "created_at": "2026-12-19T17:06:51",
+  "updated_at": "2026-12-19T17:06:51",
+  "implementation": {},
+  "deployment": {}
+}

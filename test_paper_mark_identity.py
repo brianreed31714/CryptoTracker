@@ -107,19 +107,21 @@ class Positions(unittest.TestCase):
         import ast
         from test_requested_pair import PRODUCER
         source = Path(__file__).with_name(PRODUCER).read_text(encoding="utf-8-sig")
-        node, = [n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.If)
+        cycle, = [n for n in ast.parse(source).body if isinstance(n,ast.FunctionDef) and n.name == "run_cycle"]
+        node, = [n for n in cycle.body if isinstance(n,ast.If)
                  and "PAPER_RESEARCH_ENABLED" in ast.unparse(n.test)]
         # Include the producer's actual exception handler and a sentinel at
         # the next call boundary. Do not run startup, network or alert code.
         tree = ast.parse("def handoff():\n    followup()")
         tree.body[0].body.insert(0,node)
         followup = Mock()
-        env = dict(candidates=rows,settings={"PAPER_RESEARCH_ENABLED":1,"LIVE_TRADING":live},
+        env = dict(os=os,candidates=rows,settings={"PAPER_RESEARCH_ENABLED":1,"LIVE_TRADING":live},
                    paper_lab=paper,followup=followup,print=Mock(),ROOT=None,USDC_MINT="USDC",
                    _STRATEGY16_PRODUCER_SHA256="synthetic",surge_entry_path=Mock(return_value="NORMAL"),
                    direct_token_market_snapshot=Mock(),helius_data_quality=lambda:"AVAILABLE")
         exec(compile(tree,PRODUCER,"exec"),env)
-        with patch("research.strategy16_runtime.configured_observer",return_value=None) as observer:
+        with patch.dict(os.environ, {"PAPER_REGIME_FLOOR55_ENABLED": "0"}), \
+                patch("research.strategy16_runtime.configured_observer",return_value=None) as observer:
             env["handoff"]()
             if not followup.called:
                 observer.assert_not_called()

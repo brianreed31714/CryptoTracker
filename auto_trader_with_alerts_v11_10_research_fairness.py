@@ -8236,12 +8236,47 @@ def display_candidate(candidate):
     )
 
 
+_PAPER_SCAN_SEQUENCE = 0
+
+
+# CRYP29_EARLY_DISPATCH_BEGIN
+def first_detection_paper_cycle(candidates, settings, api_key, scan_sequence):
+    """Quote-only isolated book, before optional enrichment; no signer is accepted."""
+    if (settings.get("LIVE_TRADING") is not False
+            or not bool(settings.get("PAPER_RESEARCH_ENABLED", 1))
+            or os.getenv("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") != "1"):
+        return {"status": "DISABLED"}
+    try:
+        from research.paper_mark_identity import require_indicative_roster
+        from research.first_detection_momentum import run
+        require_indicative_roster(candidates)
+        return run(
+            [dict(candidate) for candidate in candidates], dict(settings),
+            scan_sequence=scan_sequence,
+            price_lookup=direct_token_market_snapshot,
+            integrity_lookup=lambda candidate, size: execution_integrity_check(
+                candidate, api_key, size, settings),
+            exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
+                api_key, position["token_address"], int(position.get("entry_token_raw") or 0)),
+            data_quality={
+                "helius_status": helius_data_quality(),
+                "flags": "" if helius_data_quality() == "AVAILABLE" else "HELIUS_UNAVAILABLE_OPTIONAL",
+            },
+        )
+    except Exception as exc:
+        print("  PAPER first_detection_momentum_v1 FAILED:", type(exc).__name__)
+        return {"status": "FAILED", "error_type": type(exc).__name__}
+# CRYP29_EARLY_DISPATCH_END
+
 def run_cycle(
     settings,
     api_key,
     signer,
     wallet_address,
 ):
+    # Count attempts before any early return so missed scans break paper streaks.
+    global _PAPER_SCAN_SEQUENCE
+    _PAPER_SCAN_SEQUENCE += 1
     print()
     print(
         f"[{datetime.now():%Y-%m-%d %H:%M:%S}] "
@@ -8408,6 +8443,9 @@ def run_cycle(
 
     print("  Scanning market...")
     candidates = scan_candidates(settings)
+    # CRYP29_EARLY_CALL_BEGIN
+    first_detection_paper_cycle(candidates, settings, api_key, _PAPER_SCAN_SEQUENCE)
+    # CRYP29_EARLY_CALL_END
     candidates = apply_social_scores(candidates, settings)
     candidates = apply_whale_scores(candidates, settings)
     candidates = apply_birdeye_smart_money_scores(candidates, settings)
@@ -8492,7 +8530,15 @@ def run_cycle(
                 # A bad/absent optional activation never suppresses the 15
                 # existing paper books or changes their execution parameters.
                 print(f"  STRATEGY16 ACTIVATION WARNING: {type(exc).__name__}")
-            paper_result = paper_lab.run_paper_research(
+            paper_cycle = paper_lab.run_paper_research
+            paper_context = {}
+            if settings.get("LIVE_TRADING") is False and os.getenv("PAPER_REGIME_FLOOR55_ENABLED") == "1":
+                try:
+                    from research.regime_floor55 import run_with_floor55 as paper_cycle
+                    paper_context["scan_sequence"] = _PAPER_SCAN_SEQUENCE
+                except Exception as exc:
+                    print(f"  FLOOR55 IMPORT WARNING: {type(exc).__name__}")
+            paper_result = paper_cycle(
                 candidates,
                 settings,
                 price_lookup=direct_token_market_snapshot,
@@ -8512,6 +8558,7 @@ def run_cycle(
                     "flags": "" if helius_data_quality() == "AVAILABLE" else "HELIUS_UNAVAILABLE_OPTIONAL",
                 },
                 strategy16_observer=strategy16_observer,
+                **paper_context,
             )
             if paper_result.get("strategy16", {}).get("status") == "OBSERVER_FAILED":
                 print("  STRATEGY16 OBSERVER WARNING: study cycle failed; inspect its private database")

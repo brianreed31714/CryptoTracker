@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261224-02",
+  "title": "Reconcile outcome and rejection-cost reporting before threshold review",
+  "change_type": "RESEARCH",
+  "target": "Follow-up, Luna, and missed-opportunity evidence reporting",
+  "current": "Follow-up metrics report 80,414 rows but no horizons or score bands; Luna has 10 reviews and zero labeled outcomes; missed-opportunity reporting has 46 usable rejected signals without supplied matched outcome costs.",
+  "proposed": "Run a research-only data-quality and attribution audit that verifies timestamp/token joins and reports matched outcome coverage, horizon-level MFE/MAE, accepted-versus-rejected outcomes, and false-positive and false-negative costs. Make no trading-behavior or threshold changes until coverage is validated.",
+  "evidence": [
+    "The daily follow-up summary has an empty horizons_found list and empty score_bands despite 80,414 rows.",
+    "Luna outcomes contain 0 rows and 0 labeled rows for 10 reviewed signals.",
+    "The missed-opportunity audit identifies 46 usable rejected signals, but the supplied metrics do not include their matched outcomes or false-positive cost."
+  ],
+  "risk": "Join or labeling errors could produce misleading costs and coverage; the audit itself does not demonstrate that any strategy threshold should change.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-24",
+  "created_at": "2026-12-25T17:07:03",
+  "updated_at": "2026-12-25T17:07:03",
+  "implementation": {},
+  "deployment": {}
+}

@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261220-01",
+  "title": "Audit follow-up outcome completeness before tuning entries",
+  "change_type": "RESEARCH",
+  "target": "SURGE_FOLLOWUP outcome reporting and daily summary",
+  "current": "The daily summary reports 77,557 follow-up rows but horizons_found=[] and score_bands={}; outcome completeness by path and horizon is not established.",
+  "proposed": "With human approval, run a shadow-only data-quality audit that checks timestamp/price availability and 30m, 60m, and 120m outcome-label completeness by path and score band; distinguish unavailable or immature observations from true missing labels. Do not change entry thresholds or enable live trading as part of this audit.",
+  "evidence": [
+    "The follow-up summary contains 77,557 rows but reports no horizons found and no score bands.",
+    "There were 0 live buys and 0 sells, and the missed-opportunity summary supplies no aggregate MFE/MAE or false-positive cost.",
+    "Without reliable labeled outcomes, entry-path hit rates and missed-opportunity costs cannot be evaluated."
+  ],
+  "risk": "The audit may reveal a reporting/extraction issue rather than missing raw outcomes; incomplete observation windows or timestamp errors could still bias results. Keep findings shadow-only and avoid changing live gates.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-20",
+  "created_at": "2026-12-21T17:07:09",
+  "updated_at": "2026-12-21T17:07:09",
+  "implementation": {},
+  "deployment": {}
+}

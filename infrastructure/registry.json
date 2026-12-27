@@ -195,6 +195,8 @@
       "script_pattern": "cryptotracker_dashboard_*.py",
       "source_files": [
         "cryptotracker_dashboard_v11_8_2.py",
+        "strategy_chart.py",
+        "test_strategy_chart.py",
         "smart_money_dashboard_health.py"
       ],
       "health": {
@@ -296,6 +298,10 @@
       "source_files": [
         "paper_research_lab_v11_10.py",
         "research/paper_mark_identity.py",
+        "research/regime_floor55.py",
+        "research/first_detection_momentum.py",
+        "analysis/first_detection_eod.py",
+        "test_first_detection_momentum.py",
         "research/paper_goal_scorecard.py",
         "research/paper_quality_audit.py",
         "research/crypto_improvement_diagnostics.py",

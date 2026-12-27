@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261221-01",
+  "title": "Measure rejected-signal outcomes before changing entry gates",
+  "change_type": "RESEARCH",
+  "target": "surge_followup_audit and missed_opportunity outcome analysis",
+  "current": "78,321 follow-up rows with no horizons found; 53 audited signal rows, including 46 usable rejected signals, without outcome metrics in this report",
+  "proposed": "In SHADOW research, validate signal-to-price/time linkage and report 30/60/120-minute returns, MFE, MAE, and estimated execution costs separately for accepted and rejected signals; make no entry-gate change until outcomes are validated",
+  "evidence": [
+    "The follow-up summary reports no available horizons or score-band results.",
+    "The missed-opportunity audit identifies 46 usable rejected signals but supplies no MFE/MAE or forward-return results.",
+    "Without these outcomes, false-negative benefit and false-positive cost cannot be compared."
+  ],
+  "risk": "Sparse or misaligned prices, token migrations, and delisted tokens may bias measured outcomes; require timestamp and token-identity validation and report missingness.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-21",
+  "created_at": "2026-12-22T17:07:09",
+  "updated_at": "2026-12-22T17:07:09",
+  "implementation": {},
+  "deployment": {}
+}

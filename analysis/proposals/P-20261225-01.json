@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261225-01",
+  "title": "Complete shadow outcome reporting",
+  "change_type": "CODE",
+  "target": "Daily evidence aggregation/reporting",
+  "current": "The daily metrics show 81,010 follow-up rows but no horizon outcomes or score bands; rejected-signal outcomes and execution/exit MFE/MAE are not available in the summary.",
+  "proposed": "In SHADOW reporting only, add sample counts and token-event-deduplicated 30/60/120-minute MFE/MAE, hit rates, and labeled false-positive costs by entry path and score band. Report execution, exit, and Luna calibration metrics only when labeled observations exist, and mark unavailable metrics as unavailable rather than zero. Do not change entry, sizing, execution, or exit decisions.",
+  "evidence": [
+    "Follow-ups contain 81,010 rows, while horizons_found and score_bands are empty.",
+    "The missed-opportunity audit has 46 usable rejected signals but supplies no outcome summary in the daily metrics.",
+    "Live trades are 0, and Luna outcome rows and labeled rows are both 0."
+  ],
+  "risk": "Incorrect token-event joins or repeated observations could inflate sample sizes and apparent hit rates; deduplication and explicit denominators are required, and the added metrics must not be interpreted as independent model trials when observations overlap.",
+  "confidence": "MEDIUM",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-25",
+  "created_at": "2026-12-26T17:07:18",
+  "updated_at": "2026-12-26T17:07:18",
+  "implementation": {},
+  "deployment": {}
+}
