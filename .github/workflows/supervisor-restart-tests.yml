@@ -3,6 +3,7 @@ on:
   pull_request:
   push:
     branches:
+      - main
       - feature/controlled-supervisor-restarts-20261017
 jobs:
   windows-process-tests:
@@ -12,6 +13,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Install existing supervisor dependencies
+        run: python -m pip install requests python-dotenv
       - name: Test process isolation
         run: python -m unittest -v test_project_process_control.py
       - name: Compile deployment scripts
