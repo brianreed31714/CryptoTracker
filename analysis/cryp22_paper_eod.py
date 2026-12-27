@@ -16,7 +16,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # Pin the installed Windows bytes and the stable state fields for all 39 arms.
-HELPER = "464821b0a5d8ea216f5ecd985804c28abeded5bc28165d66547387ae411e8a3c"
+HELPER = "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
 CRYP24_ID = "whale_luna_regime_gate_v1"
