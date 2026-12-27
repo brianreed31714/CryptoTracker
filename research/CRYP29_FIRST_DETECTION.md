@@ -7,8 +7,8 @@ risk setting, balance or history is changed.
 
 Stable ID: first_detection_momentum_v1.
 Opt-in: PAPER_FIRST_DETECTION_MOMENTUM_ENABLED=1, with LIVE_TRADING exactly false.
-The existing helper runs this independent book after the existing controls and
-variants. It uses the same existing paper quote callbacks, with at most one new
+The native producer runs this independent book immediately after scanning, before
+optional enrichment and the original books. It uses the existing paper quote callbacks, with at most one new
 entry nomination and one open-position liquidation mark per cycle. The other books' nominations and providers remain
 unchanged. No transaction signer, order submission, new feed, credential or paid
 service is introduced.
