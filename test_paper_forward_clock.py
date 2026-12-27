@@ -1,10 +1,193 @@
 import hashlib
 import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
-from research.paper_forward_clock import verify_clock_bytes
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+from research.paper_forward_clock import HEAD_SCHEMA, advance_snapshot_head, reconcile_snapshot, storage_identity
+from research.paper_forward_clock import verify_clock_bytes, verify_snapshot_bytes
 from datetime import date, timedelta
 
 from research.paper_forward_clock import MAIN_BOOKS, check_cycle, check_persisted_cycle, day_bounds, utc_stamp
+
+
+class SnapshotTests(unittest.TestCase):
+    def fixture(self, stamp="2026-12-18T07:59:30Z", local="2026-12-17T23:59:30",
+                previous=None, day=date(2026, 12, 17)):
+        runtime = "a" * 64
+        seq = previous.clock.sequence + 1 if previous else 0
+        clock = json.dumps(dict(runtime_sha256=runtime, completed_utc=stamp,
+                                previous_sha256=previous.clock.digest if previous else None,
+                                rows=[[name, seq, stamp] for name in MAIN_BOOKS])).encode()
+        state = json.dumps(dict(last_cycle_at=local, models=dict.fromkeys(MAIN_BOOKS, {}))).encode()
+        ledger = b"synthetic ledger"
+        binding = json.dumps(dict(version=1, persisted_utc=stamp,
+                                  previous_snapshot_sha256=previous.digest if previous else None,
+                                  clock_sha256=hashlib.sha256(clock).hexdigest(),
+                                  state_sha256=hashlib.sha256(state).hexdigest(),
+                                  ledger_sha256=hashlib.sha256(ledger).hexdigest())).encode()
+        return dict(binding=binding, expected_sha256=hashlib.sha256(binding).hexdigest(),
+                    clock=clock, state=state, ledger=ledger, runtime_sha256=runtime,
+                    day=day, observed_utc=stamp, previous=previous)
+
+    def anchored(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "head.db"
+        prior = verify_snapshot_bytes(**self.fixture())
+        with closing(sqlite3.connect(path)) as db, db:
+            for sql in HEAD_SCHEMA:
+                db.execute(sql)
+            db.execute("INSERT INTO snapshot_head VALUES(1,?)", (prior.digest,))
+        return path, dict(self.fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", prior),
+                          storage=storage_identity(path))
+
+    def test_missing_head_never_bootstraps(self):
+        path, args = self.anchored()
+        missing = path.with_name("missing.db")
+        with self.assertRaises(FileNotFoundError):
+            advance_snapshot_head(missing, **args)
+        self.assertFalse(missing.exists())
+        with self.assertRaisesRegex(ValueError, "previous receipt"):
+            advance_snapshot_head(path, storage=args["storage"], **self.fixture())
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("DELETE FROM snapshot_head")
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, **args)
+
+    def test_one_winner_across_connections(self):
+        path, args = self.anchored()
+        competing = self.fixture("2026-12-18T07:59:46Z", "2026-12-17T23:59:46", args["previous"])
+        competing["storage"] = args["storage"]
+        barrier = threading.Barrier(2, timeout=10)
+
+        def advance(candidate):
+            barrier.wait()
+            try:
+                return advance_snapshot_head(path, **candidate).digest
+            except ValueError as exc:
+                self.assertEqual(str(exc), "untrusted snapshot head")
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(advance, (args, competing)))
+        self.assertEqual(results.count(None), 1)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT digest FROM snapshot_head").fetchall(),
+                             [(digest,) for digest in results if digest])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, **args)
+
+    def test_storage_and_schema_drift(self):
+        path, args = self.anchored()
+        other, _ = self.anchored()
+        with self.assertRaisesRegex(ValueError, "storage changed"):
+            advance_snapshot_head(other, **args)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("DROP TRIGGER no_delete")
+        with self.assertRaisesRegex(ValueError, "schema"):
+            advance_snapshot_head(path, **args)
+
+    def test_exit_after_commit_before_acknowledgment(self):
+        path, args = self.anchored()
+        storage = args.pop("storage")
+        expected = verify_snapshot_bytes(**args)
+        code = """
+import os, sys
+from test_paper_forward_clock import SnapshotTests, verify_snapshot_bytes, advance_snapshot_head, storage_identity
+fixture = SnapshotTests().fixture
+args = fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", verify_snapshot_bytes(**fixture()))
+advance_snapshot_head(sys.argv[1], storage=storage_identity(sys.argv[1]), **args)
+os._exit(73)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", code, str(path)],
+                                cwd=Path(__file__).resolve().parent, timeout=20)
+        self.assertEqual(result.returncode, 73)
+        before = path.read_bytes()
+        for _ in range(2):
+            self.assertEqual(reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                                                expected=expected, day=args["day"]), expected)
+        self.assertEqual(before, path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                               expected=args["previous"], day=args["day"])
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            advance_snapshot_head(path, storage=storage, **args)
+        with closing(sqlite3.connect(path)) as db:
+            for sql in ("DELETE FROM retained", "UPDATE retained SET ledger=x'01'",
+                        "INSERT OR REPLACE INTO retained SELECT * FROM retained"):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "immutable"):
+                    db.execute(sql)
+            db.execute("DROP TRIGGER no_update")
+            db.execute("UPDATE retained SET ledger=x'01'")
+            db.execute(HEAD_SCHEMA[2])
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "ledger digest"):
+            reconcile_snapshot(path, storage=storage, previous=args["previous"],
+                               expected=expected, day=args["day"])
+
+    def test_process_exit_before_commit_recovers_original_head(self):
+        path, args = self.anchored()
+        code = """
+import os, sqlite3, sys
+from test_paper_forward_clock import SnapshotTests, verify_snapshot_bytes, advance_snapshot_head
+fixture = SnapshotTests().fixture
+args = fixture("2026-12-18T07:59:45Z", "2026-12-17T23:59:45", verify_snapshot_bytes(**fixture()))
+connect = sqlite3.connect
+def instrument(*a, **kw):
+    db = connect(*a, **kw)
+    def crash(sql):
+        if sql == "COMMIT":
+            os._exit(72)
+    db.set_trace_callback(crash)
+    return db
+sqlite3.connect = instrument
+from research.paper_forward_clock import storage_identity
+advance_snapshot_head(sys.argv[1], storage=storage_identity(sys.argv[1]), **args)
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", code, str(path)],
+                                cwd=Path(__file__).resolve().parent, timeout=20)
+        self.assertEqual(result.returncode, 72)
+        self.assertEqual(advance_snapshot_head(path, **args).digest, args["expected_sha256"])
+
+    def test_swaps_replay_and_quote_crossing_midnight(self):
+        args = self.fixture()
+        first = verify_snapshot_bytes(**args)
+        for key in ("clock", "state", "ledger", "binding"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_snapshot_bytes(**{**args, key: args[key] + b" "})
+        with self.assertRaisesRegex(ValueError, "snapshot chain"):
+            verify_snapshot_bytes(**dict(args, previous=first))
+        with self.assertRaisesRegex(ValueError, "outside day"):
+            verify_snapshot_bytes(**dict(args, observed_utc="2026-12-18T08:00:00Z"))
+        with self.assertRaisesRegex(ValueError, "cycle or book"):
+            verify_snapshot_bytes(**self.fixture(local="2026-12-17T23:59:29"))
+        next_day = self.fixture("2026-12-18T08:00:00Z", "2026-12-18T00:00:00", first,
+                                date(2026, 12, 18))
+        self.assertEqual(verify_snapshot_bytes(**next_day).clock.sequence, 1)
+
+    def test_distinct_folds_same_wall_time(self):
+        day = date(2026, 11, 1)
+        wall = "2026-11-01T01:30:00"
+        first = verify_snapshot_bytes(**self.fixture("2026-11-01T08:30:00Z", wall, day=day))
+        second = verify_snapshot_bytes(**self.fixture("2026-11-01T09:30:00Z", wall, first, day))
+        self.assertEqual(second.clock.started - first.clock.started, timedelta(hours=1))
+        self.assertNotEqual(first.digest, second.digest)
+
+    def test_quote_expiry_and_unsupported_version(self):
+        args = self.fixture("2026-12-17T08:00:00Z", "2026-12-17T00:00:00")
+        verify_snapshot_bytes(**dict(args, observed_utc="2026-12-17T08:02:00Z"))
+        with self.assertRaisesRegex(ValueError, "stale"):
+            verify_snapshot_bytes(**dict(args, observed_utc="2026-12-17T08:02:00.000001Z"))
+        for version in (True, 2):
+            raw = json.dumps(dict(json.loads(args["binding"]), version=version)).encode()
+            with self.assertRaisesRegex(ValueError, "snapshot format"):
+                verify_snapshot_bytes(**dict(args, binding=raw, expected_sha256=hashlib.sha256(raw).hexdigest()))
 
 
 class ForwardClockTests(unittest.TestCase):
