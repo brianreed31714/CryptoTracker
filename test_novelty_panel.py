@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-import novelty_panel as panel
+import strategy_chart as panel
 
 
 class Views(unittest.TestCase):

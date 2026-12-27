@@ -710,7 +710,7 @@ def render_dashboard():
     markup = tv_overview(hour_chart, coins, reaccel_log, refresh,
                          tv_mode, chart_snaps, confirmation_feed, now_local, activity, news, market, summary, ledger)
     try:
-        import novelty_panel
+        import strategy_chart as novelty_panel
         comparison = novelty_panel.strip(novelty_panel.snapshot(now_local))
     except Exception:
         comparison = "<div>Novelty comparison unavailable</div>"
