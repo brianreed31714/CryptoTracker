@@ -1134,6 +1134,64 @@ def _add_shadow_positions(
     model["shadow_positions"] = positions
 
 
+def manage_held_from_roster(candidates):
+    """Degraded paper cycle. Use only unambiguous marks already in hand."""
+    from research.paper_mark_identity import indicative_price
+    from research.paper_shadow_experiments import VARIANTS, effective_spec
+
+    if not _bool_env("PAPER_RESEARCH_ENABLED", True) or not STATE_FILE.exists():
+        return
+    # Never replace an unreadable book with the default empty state.
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    now = datetime.now()
+    marks = {}
+    seen = set()
+    for row in candidates:
+        token = row.get("token_address") if type(row) is dict else None
+        if type(token) is not str:
+            continue
+        if token in seen:
+            marks.pop(token, None)
+        elif indicative_price(row, token) is not None:
+            marks[token] = row
+        seen.add(token)
+
+    def available(name, position, spec, kind):
+        if _current_price(position, marks, None)[0] is not None:
+            return True
+        _append_csv(DECISION_FILE, {
+            "timestamp": now.isoformat(), "date": now.date().isoformat(), "model": name,
+            "action": "HOLD_NO_PRICE", "symbol": position.get("symbol", ""),
+            "token_address": position.get("token_address", ""), "score": "",
+            "threshold": spec.threshold, "reason": kind + "_roster_mark_unavailable",
+            "regime": "", "roundtrip_pct": position.get("roundtrip_pct", ""),
+        })
+        return False
+
+    def shadows(name, book, spec):
+        if book.get("shadow_positions"):
+            for position in book["shadow_positions"]:
+                available(name, position, spec, "shadow")
+            _manage_shadow_positions(name, book, spec, marks, None, now)
+
+    for name, spec in MODEL_SPECS.items():
+        book = state["models"].get(name, {})
+        held = book.get("position")
+        if held and available(name, held, spec, "paper"):
+            if name == "staged_runner":
+                _manage_staged_position(book, spec, marks, None, None, now)
+            else:
+                _manage_position(name, book, spec, marks, None, None, now)
+        shadows(name, book, spec)
+    if _bool_env("PAPER_SHADOW_EXPERIMENTS_ENABLED", True):
+        for variant in VARIANTS:
+            study = state.get("experiments", {}).get(variant.name)
+            if study:
+                shadows(variant.name, study, effective_spec(variant, MODEL_SPECS[variant.base]))
+    # A degraded pass is not a full observation or a fresh regime.
+    _save_state(state)
+
+
 def run_paper_research(candidates, settings, **kwargs):
     """Expose actual fills and a specific decision for every candidate/model."""
     for candidate in candidates:

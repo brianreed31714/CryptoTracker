@@ -1,4 +1,8 @@
-"""Reject unbound indicative marks before any position management."""
+"""Only manage held positions with identity-bound indicative marks."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from copy import deepcopy
 from datetime import datetime, timedelta
 import unittest
@@ -99,9 +103,8 @@ class Positions(unittest.TestCase):
             self.assertEqual(close.call_args.kwargs["exit_quote_status"],"EXIT_QUOTE_EMPTY")
             self.assertIsNone(close.call_args.kwargs["exit_value_usdc"])
 
-    def test_unavailable_roster_stops_before_followup_callbacks(self):
+    def handoff(self, rows, paper, live=False):
         import ast
-        from pathlib import Path
         from test_requested_pair import PRODUCER
         source = Path(__file__).with_name(PRODUCER).read_text(encoding="utf-8-sig")
         node, = [n for n in ast.walk(ast.parse(source)) if isinstance(n,ast.If)
@@ -110,24 +113,97 @@ class Positions(unittest.TestCase):
         # the next call boundary. Do not run startup, network or alert code.
         tree = ast.parse("def handoff():\n    followup()")
         tree.body[0].body.insert(0,node)
+        followup = Mock()
+        env = dict(candidates=rows,settings={"PAPER_RESEARCH_ENABLED":1,"LIVE_TRADING":live},
+                   paper_lab=paper,followup=followup,print=Mock(),ROOT=None,USDC_MINT="USDC",
+                   _STRATEGY16_PRODUCER_SHA256="synthetic",surge_entry_path=Mock(return_value="NORMAL"),
+                   direct_token_market_snapshot=Mock(),helius_data_quality=lambda:"AVAILABLE")
+        exec(compile(tree,PRODUCER,"exec"),env)
+        with patch("research.strategy16_runtime.configured_observer",return_value=None) as observer:
+            env["handoff"]()
+            if not followup.called:
+                observer.assert_not_called()
+                env["direct_token_market_snapshot"].assert_not_called()
+                env["surge_entry_path"].assert_not_called()
+        return followup.call_count
+
+    def test_unavailable_roster_stops_before_followup_callbacks(self):
         for valid in (False,True):
             row = dict(self.snapshot("1"),token_address=BASE)
             if not valid:
                 row["price_usd"] = 9
             paper = Mock()
             paper.run_paper_research.return_value = {}
-            followup = Mock()
-            env = dict(candidates=[row],settings={"PAPER_RESEARCH_ENABLED":1,"LIVE_TRADING":False},
-                       paper_lab=paper,followup=followup,print=Mock(),ROOT=None,USDC_MINT="USDC",
-                       _STRATEGY16_PRODUCER_SHA256="synthetic",surge_entry_path=Mock(return_value="NORMAL"),
-                       direct_token_market_snapshot=Mock(),helius_data_quality=lambda:"AVAILABLE")
-            exec(compile(tree,PRODUCER,"exec"),env)
-            with patch("research.strategy16_runtime.configured_observer",return_value=None):
-                env["handoff"]()
+            self.assertEqual(self.handoff([row],paper),int(valid))
             self.assertEqual(paper.run_paper_research.call_count,int(valid))
-            self.assertEqual(followup.call_count,int(valid))
+            self.assertEqual(paper.manage_held_from_roster.call_count,int(not valid))
             if not valid:
                 self.assertIn("unavailable",row["paper_actions"][0]["reason"])
+                paper.reset_mock()
+                self.assertEqual(self.handoff([row],paper,live=True),0)
+                paper.manage_held_from_roster.assert_not_called()
+
+    def test_all_books_record_unavailable_on_ambiguous_mint(self):
+        valid = dict(self.snapshot("0.60"),token_address=BASE)
+        state = {"models":{name:{"position":self.position} for name in lab.MODEL_SPECS}}
+        file = Mock()
+        file.read_text.return_value = json.dumps(state)
+        with patch.object(lab,"STATE_FILE",file), patch.object(lab,"_save_state") as save, \
+                patch.dict(os.environ,PAPER_RESEARCH_ENABLED="1"):
+            self.assertEqual(self.handoff([valid,dict(valid)],lab),0)
+            save.assert_called_once_with(state)
+        self.assertCountEqual([c.args[1]["model"] for c in self.log.call_args_list],lab.MODEL_SPECS.keys())
+        self.assertTrue(all(c.args[1]["action"]=="HOLD_NO_PRICE" for c in self.log.call_args_list))
+
+    def test_mixed_roster_manages_held_only_without_lookups(self):
+        from research.paper_shadow_experiments import VARIANTS
+        valid = dict(self.snapshot("0.60"), token_address=BASE)
+        invalid = dict(valid, token_address=QUOTE)
+        bad_held = dict(self.position, token_address=QUOTE)
+        xp = VARIANTS[0].name
+        state = {"last_cycle_at":"prior", "last_regime":"prior", "models":{
+            "regime_filtered":{"position":self.position},
+            "staged_runner":{"position":bad_held},
+            "whale_luna":{"position":bad_held,"shadow_positions":[bad_held,self.position]},
+        }, "experiments":{xp:{"shadow_positions":[bad_held]}}}
+        with TemporaryDirectory() as root, patch.object(lab,"DATA_DIR",Path(root)), \
+                patch.object(lab,"STATE_FILE",Path(root)/"book.json"), \
+                patch.dict(os.environ, PAPER_RESEARCH_ENABLED="1", PAPER_SHADOW_EXPERIMENTS_ENABLED="1"), \
+                patch.object(lab,"_current_price",wraps=lab._current_price) as prices:
+            lab.STATE_FILE.write_text(json.dumps(state),encoding="utf-8")
+            self.assertEqual(self.handoff([invalid,valid],lab),0)
+            saved = json.loads(lab.STATE_FILE.read_text(encoding="utf-8"))
+            self.assertTrue(all(c.args[2] is None for c in prices.call_args_list))
+        self.assertEqual(saved["last_cycle_at"],"prior")
+        self.assertEqual(saved["last_regime"],"prior")
+        self.assertEqual(saved["experiments"],state["experiments"])
+        self.assertIsNone(saved["models"]["regime_filtered"]["position"])
+        self.assertEqual(saved["models"]["staged_runner"]["position"],bad_held)
+        self.assertEqual(saved["models"]["whale_luna"],dict(position=bad_held,shadow_positions=[bad_held]))
+        rows = [c.args for c in self.log.call_args_list]
+        trade, = [r for path,r in rows if path==lab.TRADE_FILE]
+        self.assertEqual((trade["reason"],trade["exit_quote_status"],trade["exit_value_usdc"]),
+                         ("STOP","MARK_FALLBACK",""))
+        shadow, = [r for path,r in rows if path==lab.SHADOW_TRADE_FILE]
+        self.assertEqual(shadow["token_address"],BASE)
+        holds = [r for path,r in rows if path==lab.DECISION_FILE]
+        self.assertEqual(len(holds),4)
+        self.assertTrue(all(r["action"]=="HOLD_NO_PRICE" and r["token_address"]==QUOTE for r in holds))
+
+    def test_missing_or_ambiguous_mark_cannot_close_even_overdue(self):
+        valid = dict(self.snapshot("0.60"),token_address=BASE)
+        invalid = dict(valid,price_usd=9)
+        for rows in ([valid,invalid],[invalid,valid],[valid,valid],[invalid],[None],[]):
+            self.log.reset_mock()
+            state = {"models":{"regime_filtered":{"position":self.position}}}
+            file = Mock()
+            file.read_text.return_value = json.dumps(state)
+            with patch.object(lab,"STATE_FILE",file), patch.object(lab,"_save_state") as save, \
+                    patch.dict(os.environ, PAPER_RESEARCH_ENABLED="1"):
+                lab.manage_held_from_roster(rows)
+                save.assert_called_once_with(state)
+            self.log.assert_called_once()
+            self.assertEqual(self.log.call_args.args[1]["action"],"HOLD_NO_PRICE")
 
     def test_valid_candidate_drives_stage_and_shadow(self):
         high = {BASE:dict(self.snapshot("1.80"),token_address=BASE)}

@@ -8469,6 +8469,11 @@ def run_cycle(
                         "reason": "candidate mark unavailable",
                     }]
             print("  PAPER RESEARCH WARNING: candidate mark unavailable")
+            if not settings.get("LIVE_TRADING", False):
+                try:
+                    paper_lab.manage_held_from_roster(candidates)
+                except Exception as exc:
+                    print(f"  PAPER RESEARCH WARNING: held review unavailable ({type(exc).__name__})")
             return
         for candidate in candidates:
             candidate["research_entry_path"] = surge_entry_path(candidate, settings)
