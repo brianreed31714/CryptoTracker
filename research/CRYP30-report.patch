@@ -5,7 +5,7 @@
 +def novelty_eod(day):
 + try:
 +  path=ROOT / "novelty_panel.py"
-+  if sha(path.read_bytes().replace(b'\r\n',b'\n')) != "94e96d837b54c0b5c48c4db0f09f93f807f754c5c43f2406cb1ac2cd23b533a1":
++  if sha(path.read_bytes().replace(b'\r\n',b'\n')) != "ce2e2ffd88d9572b5291b95a6b3022ca21bef2ea0d3d93ece530deed673d46e8":
 +   raise ValueError("Novelty panel source mismatch")
 +  import novelty_panel as panel
 +  if Path(panel.__file__).resolve()!=path.resolve():

@@ -1361,11 +1361,11 @@ def activity_column(ai, events, health, news, now):
     if news and len(news)>2:
         checked,articles,info=news
         count=sum(pub.date()==today for pub,_ in articles)
-        headlines=(pair(("24h",len(articles),"Unique headlines in 24 hours"),
-                        ("Today",count,"Published today")) +
+        headlines=(pair(("Scanned",len(articles),"Unique headlines published in the last 24 hours"),
+                        ("Useful",info.get("useful","—"),"Unique token matches with a catalyst or directional sentiment")) +
                    pair(("Sources",info["sources"],"Responded in the last 15 minutes"),
                         ("Last OK",checked.strftime("%H:%M"),"Last successful refresh")) +
-                   "<p>Trending · "+escape(info["trends"])+"</p>")
+                   f"<p>Today · {count} &nbsp; Trending · "+escape(info["trends"])+"</p>")
     elif news:
         checked, articles = news
         dates = [stamp.date() if stamp else None for stamp, _ in articles]
@@ -1398,7 +1398,7 @@ def activity_column(ai, events, health, news, now):
     return f"""<aside class="activity">
       <h2>Market intelligence</h2>
       <h3>Luna · Today</h3>{luna}
-      <h3>News · Latest scan</h3>{headlines}
+      <h3>News · Rolling 24h</h3>{headlines}
       <h3>Whale buys · Today</h3>{whale}
     </aside>"""
 
@@ -1413,7 +1413,7 @@ NEWS_DIR = LEDGER.parent.parent / "cryp31"
 NEWS_VERSION = "7ab2d66cd31d8ade07b68d6429431ae4f60e5c7647de8d597b2e536db267701a"
 
 
-def news_cache(path=NEWS_DIR/"headlines.json", now=None):
+def news_cache(path=NEWS_DIR/"dashboard.json", now=None):
     """Read the shared collector snapshot. Never trigger provider calls on refresh."""
     now = now or datetime.now()
     try:
@@ -1421,9 +1421,11 @@ def news_cache(path=NEWS_DIR/"headlines.json", now=None):
         checked = datetime.fromtimestamp(data["last"])
         if not 0 <= (now-checked).total_seconds() < 900:
             return None
+        visible = {i for i,r in enumerate(data["rows"]) if 0 <= now.timestamp()-r[0] < 86400}
         articles = [(datetime.fromtimestamp(ts), f"{source} · {title}")
-                    for ts,title,source in data["rows"] if 0 <= now.timestamp()-ts < 86400]
-        info = dict(sources=f'{len(set(data["active"]))}/{data["total_sources"]}',
+                    for i,(ts,title,source) in enumerate(data["rows"]) if i in visible]
+        useful = "—" if data.get("useful") is None else len(visible.intersection(data["useful"]))
+        info = dict(useful=useful,sources=f'{len(set(data["active"]))}/{data["total_sources"]}',
                     trends=" · ".join(list(data["trends"])[:3]) or "None yet")
         return checked,articles,info
     except (OSError, ValueError, TypeError, KeyError, OverflowError):
