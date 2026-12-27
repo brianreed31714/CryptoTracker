@@ -114,6 +114,23 @@ class Cash(unittest.TestCase):
 
 
 class RetiredFeeds(unittest.TestCase):
+    def test_inherited_values_cannot_drift_observer_settings(self):
+        # Stop at the credential boundary, testing only the actual settings logic.
+        import ast
+        src = Path(__file__).with_name(PRODUCER).read_text(encoding="utf-8")
+        fn = next(x for x in ast.parse(src).body if getattr(x, "name", "") == "load_settings")
+        index = next(i for i, x in enumerate(fn.body) if isinstance(x, ast.Assign)
+                     and getattr(x.targets[0], "id", "") == "api_key")
+        fn.body[index:] = [ast.parse("return settings").body[0]]
+        env = dict(load_dotenv=lambda *_: None, ENV_FILE=None, env_bool=lambda _, value: value,
+                   DEFAULTS=dict(TOKEN_SOCIAL_ENABLED=1, BIRDEYE_SMART_MONEY_ENABLED=1),
+                   env_int=lambda *_: 1)
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), PRODUCER, "exec"), env)
+        cfg = env["load_settings"]()
+        self.assertEqual(cfg["TOKEN_SOCIAL_ENABLED"], 0)
+        self.assertEqual(cfg["BIRDEYE_SMART_MONEY_ENABLED"], 0)
+        self.assertIs(cfg["LIVE_TRADING"], False)
+
     def test_no_x_or_birdeye_even_with_legacy_settings(self):
         source = Path(__file__).with_name(PRODUCER).read_text(encoding="utf-8")
         for item in ("api.x.com", "api.twitter.com", "birdeye.so", "X_BEARER_TOKEN", "BIRDEYE_API_KEY"):

@@ -360,7 +360,7 @@ class NativeDispatchTests(unittest.TestCase):
         original = re.sub(r"# CRYP29_EARLY_DISPATCH_BEGIN\n.*?# CRYP29_EARLY_DISPATCH_END\n\n", "", source, flags=re.S)
         original = re.sub(r"    # CRYP29_EARLY_CALL_BEGIN\n.*?    # CRYP29_EARLY_CALL_END\n", "", original, flags=re.S)
         self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
-                         "04bf19f1a2280c917d56c197f1bbc011c8cdec4534d6e60b2a99fdbb35a8c25a")
+                         "e8622e9973166e3c8ab869d90a02499a5cdabbc9ca25e8108a0133c75c6e0c86")
         wrapper_source = Path(wrapper.__file__).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         self.assertEqual(hashlib.sha256(wrapper_source).hexdigest(),
                          "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e")
