@@ -5,6 +5,7 @@ time to match the lab's local timestamps. Never roll arms into portfolio P&L.
 """
 
 import csv
+import importlib.util
 import hashlib
 import json
 import math
@@ -12,9 +13,10 @@ import re
 from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # Pin the installed Windows bytes and the stable state fields for all 39 arms.
-HELPER = "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e"
+HELPER = "464821b0a5d8ea216f5ecd985804c28abeded5bc28165d66547387ae411e8a3c"
 LAB = "2d946b64a8e407ca17fc6e4daffca515ba3e1af53755ed5c2bdc34bf697259f1"
 FRESH = timedelta(minutes=10)
 CRYP24_ID = "whale_luna_regime_gate_v1"
@@ -283,7 +285,7 @@ def snapshot(host, day, local_time):
     end = min(cutoff, local_time)
     _require(end.date() == cutoff.date())
     config = _flags(host / ".env.config", {"LIVE_TRADING", "PAPER_RESEARCH_ENABLED"})
-    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v} | {CRYP24_FLAG} | {v[0] for v in CRYP26.values()})
+    local = _flags(host / ".env", set(config) | {v[0] for v in BOOKS.values() if v} | {CRYP24_FLAG} | {v[0] for v in CRYP26.values()} | {"PAPER_FIRST_DETECTION_MOMENTUM_ENABLED"})
     _require(config == {"LIVE_TRADING": "false", "PAPER_RESEARCH_ENABLED": "1"}
              and not set(local).intersection(config))
     for path, expected in (("research/regime_floor55.py", HELPER),
@@ -314,6 +316,18 @@ def snapshot(host, day, local_time):
             except (OSError, ValueError, KeyError, TypeError, csv.Error, OverflowError, AttributeError):
                 item = dict(status="evidence pending")
             data.setdefault("cryp26", {})[name] = item
+    if (local.get("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") == "1"
+            or (host / "data/paper_research/first_detection_momentum_v1/study.sqlite3").exists()):
+        try:
+            data["first_detection"] = _first_detection_module().collect(host, day,
+                implementation_sha256=FIRST_DETECTION_IMPLEMENTATION,
+                policy_sha256=FIRST_DETECTION_POLICY, lab_sha256=LAB,
+                as_of_utc=end.replace(tzinfo=ZoneInfo("America/Los_Angeles")))
+            if local.get("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") != "1":
+                data["first_detection"]["status"] = "DISABLED"
+        except Exception as exc:
+            data["first_detection"] = dict(strategy_id="first_detection_momentum_v1",
+                status="EVIDENCE_PENDING", error_type=type(exc).__name__)
     return data
 
 
@@ -347,9 +361,9 @@ def appendix(data, html=False):
             tag = "td" if i else "th"
             cells = "".join(f"<{tag}>{escape(v)}</{tag}>" for v in line.split("|"))
             result.append("<tr>" + cells + "</tr>")
-        return "".join(result) + "</table>" + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html)
+        return "".join(result) + "</table>" + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html) + _first_detection_appendix(data.get("first_detection"), html)
     lines.insert(1, "|".join(["---"] * 9))
-    return "\n\n".join(["### " + title, intro, "\n".join(lines)]) + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html)
+    return "\n\n".join(["### " + title, intro, "\n".join(lines)]) + _cryp24_appendix(data.get("cryp24"), html) + _cryp26_appendix(data.get("cryp26"), html) + _first_detection_appendix(data.get("first_detection"), html)
 
 
 def _cryp24_snapshot(host, end, *, variant=CRYP24_ID, parent="whale_luna", specification=None):
@@ -475,3 +489,23 @@ def _cryp24_appendix(data, html):
 def _cryp26_appendix(data, html):
     return "".join(_cryp24_appendix(item if item.get("status") == "active" else dict(item, variant=name), html)
                    for name, item in (data or {}).items())
+
+
+# Filled from the exact reviewed files; native installation preserves these pins.
+FIRST_DETECTION_IMPLEMENTATION = "e50252e1d854472ab1f2d02d5a5109fe47fa6cb11c59cc5bfc0bb8b03982c5f7"
+FIRST_DETECTION_POLICY = "459bd35d659b79ba4eee2a1df0545bf3f385ff71508c677e560001d06bb1d040"
+FIRST_DETECTION_REPORTER = "43b17c01650f15341a5f9459f9bcf77cdaa8da1de88618b39fc86e37609ee653"
+
+
+def _first_detection_module():
+    path = Path(__file__).with_name("first_detection_eod.py")
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    _require(hashlib.sha256(raw).hexdigest() == FIRST_DETECTION_REPORTER)
+    spec = importlib.util.spec_from_file_location("first_detection_eod_pinned", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _first_detection_appendix(data, html):
+    return _first_detection_module().appendix(data, html) if data is not None else ""
