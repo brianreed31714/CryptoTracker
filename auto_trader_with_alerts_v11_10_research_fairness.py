@@ -1560,6 +1560,10 @@ def load_settings():
         else:
             settings[key] = env_float(key, default)
 
+    # A long-running supervisor can inherit retired values from a prior release.
+    # They must never reach providers or affect the prospective study identity.
+    settings["TOKEN_SOCIAL_ENABLED"] = 0
+    settings["BIRDEYE_SMART_MONEY_ENABLED"] = 0
     settings["LIVE_TRADING"] = env_bool("LIVE_TRADING", False)
     settings["PAPER_RESEARCH_ENABLED"] = env_bool(
         "PAPER_RESEARCH_ENABLED",

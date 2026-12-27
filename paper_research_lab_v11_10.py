@@ -73,31 +73,22 @@ def _append_csv(path, row):
             writer.writerow(row)
         return
 
-    try:
-        with path.open("r", newline="", encoding="utf-8") as handle:
-            reader = csv.DictReader(handle)
-            old_fields = list(reader.fieldnames or [])
-            old_rows = list(reader)
-    except Exception:
-        old_fields = []
-        old_rows = []
-
-    combined_fields = list(old_fields)
-    for field in new_fields:
-        if field not in combined_fields:
-            combined_fields.append(field)
-
+    with path.open("r", newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle, strict=True)
+        old_fields = reader.fieldnames
+        if not old_fields or len(set(old_fields)) != len(old_fields) or not all(old_fields):
+            raise ValueError("Invalid CSV ledger header")
+        combined_fields = old_fields + [key for key in new_fields if key not in old_fields]
+        if combined_fields != old_fields:
+            temp = path.with_suffix(path.suffix + ".schema.tmp")
+            with temp.open("x", newline="", encoding="utf-8") as target:
+                writer = csv.DictWriter(target, fieldnames=combined_fields)
+                writer.writeheader()
+                for prior in reader:
+                    if None in prior or None in prior.values():
+                        raise ValueError("Invalid prior CSV ledger row")
+                    writer.writerow(prior)
     if combined_fields != old_fields:
-        temp = path.with_suffix(path.suffix + ".schema.tmp")
-        with temp.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(
-                handle,
-                fieldnames=combined_fields,
-                extrasaction="ignore",
-            )
-            writer.writeheader()
-            for old_row in old_rows:
-                writer.writerow(old_row)
         temp.replace(path)
 
     with path.open("a", newline="", encoding="utf-8") as handle:
