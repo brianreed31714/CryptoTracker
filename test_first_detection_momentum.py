@@ -298,6 +298,19 @@ class FirstDetectionTests(unittest.TestCase):
         self.assertEqual(data["status"], "NO_CYCLE_BY_CUTOFF")
 
 
+def native_dispatch(**overrides):
+    import ast
+    producer = Path(__file__).with_name("auto_trader_with_alerts_v11_10_research_fairness.py")
+    node = next(n for n in ast.parse(producer.read_text(encoding="utf-8")).body
+                if isinstance(n, ast.FunctionDef) and n.name == "first_detection_paper_cycle")
+    context = dict(os=os, direct_token_market_snapshot=lambda token: {},
+        execution_integrity_check=lambda *args: {},
+        jupiter_liquidation_value_usdc=lambda *args: None, helius_data_quality=lambda: "AVAILABLE")
+    context.update(overrides)
+    exec(compile(ast.Module(body=[node], type_ignores=[]), str(producer), "exec"), context)
+    return context["first_detection_paper_cycle"]
+
+
 class IntegrationTests(unittest.TestCase):
     def test_new_book_quotes_even_when_every_original_rejects_and_preserves_controls(self):
         outputs = []
@@ -323,16 +336,80 @@ class IntegrationTests(unittest.TestCase):
                     calls.append((c["token_address"],size))
                     return dict(passed=True,worst_roundtrip_pct=99.6,
                                 samples=[dict(return_pct=99.6,token_raw=100)])
+                dispatch = native_dispatch(execution_integrity_check=lambda c,key,size,settings: quote(c,size))
+                early = dispatch([c], {"LIVE_TRADING":False}, "synthetic-quote-key", 1)
                 result = wrapper.run_with_floor55([c],{"LIVE_TRADING":False},integrity_lookup=quote)
                 self.assertNotIn(strategy.ID, result["models"])
                 self.assertFalse(any(m["position"] for m in result["models"].values()))
                 self.assertEqual(calls, [(A,.75)] if enabled else [])
                 if enabled:
-                    self.assertEqual(result[strategy.ID]["status"],"EVALUATED")
+                    self.assertEqual(early["status"],"EVALUATED")
                 # Drop volatile wall-clock fields when comparing original results.
                 outputs.append({k:{f:v for f,v in m.items() if f!="shadow_last_entry"}
                                 for k,m in result["models"].items()})
         self.assertEqual(outputs[0], outputs[1])
+
+
+
+
+class NativeDispatchTests(unittest.TestCase):
+    def test_original_producer_and_wrapper_preserved_outside_new_adapter(self):
+        import hashlib, re
+        source = Path(__file__).with_name("auto_trader_with_alerts_v11_10_research_fairness.py").read_text(encoding="utf-8")
+        original = re.sub(r"# CRYP29_EARLY_DISPATCH_BEGIN\n.*?# CRYP29_EARLY_DISPATCH_END\n\n", "", source, flags=re.S)
+        original = re.sub(r"    # CRYP29_EARLY_CALL_BEGIN\n.*?    # CRYP29_EARLY_CALL_END\n", "", original, flags=re.S)
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
+                         "aef50f204123475866c8521c000fa7d220edb2d65c01a5068c7c2284d3efeb7d")
+        wrapper_source = Path(wrapper.__file__).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        self.assertEqual(hashlib.sha256(wrapper_source).hexdigest(),
+                         "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e")
+
+    def test_actual_native_pipeline_dispatches_before_slow_enrichment(self):
+        import ast
+        source = Path(__file__).with_name("auto_trader_with_alerts_v11_10_research_fairness.py").read_text(encoding="utf-8")
+        cycle = next(n for n in ast.parse(source).body if isinstance(n,ast.FunctionDef) and n.name=="run_cycle")
+        start = next(i for i,n in enumerate(cycle.body) if isinstance(n,ast.Assign)
+                     and isinstance(n.value,ast.Call) and isinstance(n.value.func,ast.Name)
+                     and n.value.func.id=="scan_candidates")
+        pipeline = cycle.body[start:start+3]
+        calls = []
+        candidate = {"timestamp":"2026-12-26T16:00:00","momentum_state":"STRONG"}
+        context=dict(settings={},api_key="synthetic",_PAPER_SCAN_SEQUENCE=7,
+            scan_candidates=lambda s:calls.append("scan")or[candidate],
+            first_detection_paper_cycle=lambda c,s,k,n:calls.append(("first_detection",c[0]["timestamp"],n)),
+            apply_social_scores=lambda c,s:calls.append("slow_enrichment")or c)
+        exec(compile(ast.Module(body=pipeline,type_ignores=[]),"<native scanner pipeline>","exec"),context)
+        self.assertEqual(calls,["scan",("first_detection","2026-12-26T16:00:00",7),"slow_enrichment"])
+
+    def test_disabled_live_or_research_off_never_calls_book(self):
+        from unittest.mock import patch
+        dispatch=native_dispatch()
+        for flag,settings in (("0",{"LIVE_TRADING":False}),("1",{"LIVE_TRADING":True}),
+                              ("1",{"LIVE_TRADING":False,"PAPER_RESEARCH_ENABLED":0})):
+            with self.subTest(flag=flag,settings=settings),patch.dict(os.environ,{strategy.FLAG:flag}),patch.object(strategy,"run")as run:
+                self.assertEqual(dispatch([],settings,"unused",1)["status"],"DISABLED")
+                run.assert_not_called()
+
+    def test_quote_only_wiring_copies_input_and_failure_does_not_suppress_originals(self):
+        from unittest.mock import patch
+        calls=[]
+        dispatch=native_dispatch(execution_integrity_check=lambda *args:calls.append(("quote",args))or{},
+            jupiter_liquidation_value_usdc=lambda *args:calls.append(("mark",args))or.7)
+        candidate={"token_address":A,"timestamp":"2026-12-26T16:00:00"}
+        settings={"LIVE_TRADING":False}
+        def run(c,s,**kwargs):
+            c[0]["changed"]=True;s["changed"]=True
+            kwargs["integrity_lookup"]({"token_address":A},.75)
+            kwargs["exit_value_lookup"]({"token_address":A,"entry_token_raw":123})
+            self.assertNotIn("signer",kwargs)
+            return {"status":"EVALUATED"}
+        with patch.dict(os.environ,{strategy.FLAG:"1"}),patch.object(strategy,"run",side_effect=run):
+            self.assertEqual(dispatch([candidate],settings,"synthetic",9)["status"],"EVALUATED")
+        self.assertNotIn("changed",candidate);self.assertNotIn("changed",settings)
+        self.assertEqual(calls[0][1][1],"synthetic")
+        self.assertEqual(calls[1][1],("synthetic",A,123))
+        with patch.dict(os.environ,{strategy.FLAG:"1"}),patch.object(strategy,"run",side_effect=ValueError("fixture")):
+            self.assertEqual(dispatch([],settings,"synthetic",10)["status"],"FAILED")
 
 
 if __name__ == "__main__":

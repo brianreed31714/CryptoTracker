@@ -7,8 +7,8 @@ risk setting, balance or history is changed.
 
 Stable ID: first_detection_momentum_v1.
 Opt-in: PAPER_FIRST_DETECTION_MOMENTUM_ENABLED=1, with LIVE_TRADING exactly false.
-The existing helper runs this independent book after the existing controls and
-variants. It uses the same existing paper quote callbacks, with at most one new
+The native producer runs this independent book immediately after scanning, before
+optional enrichment and the original books. It uses the existing paper quote callbacks, with at most one new
 entry nomination and one open-position liquidation mark per cycle. The other books' nominations and providers remain
 unchanged. No transaction signer, order submission, new feed, credential or paid
 service is introduced.
@@ -102,3 +102,16 @@ before termination. Missing, stale or changed identity fails before process cont
 This evidence does not grant restart approval. Existing approval, CI, source and
 paper checks still apply. Legacy bare restart requests must supply this evidence;
 they cannot bypass the identity gate. No other project supervisor is changed.
+
+## Early native dispatch correction
+
+The isolated quote-only call runs immediately after scan_candidates, before optional
+social/holder/AI enrichment and the existing paper books. A late first host readback
+found 339–368-second inputs; the 300-second freshness gate remains unchanged.
+The native scan sequence and unmodified scanner timestamps remain the input identity.
+No duplicate late call remains; the prior 43-book wrapper is restored byte-for-byte.
+The original producer source is byte-identical after removing the marked new function
+and call. Existing trading logic/parameters are preserved. Strategy16 requires its
+release manifest producer hash to match this approved dispatcher-only source change;
+its policy, engine identity, ledger and balances must remain unchanged. The new
+strategy engine, policy, enrollment, seen registry and prior cycles are preserved.

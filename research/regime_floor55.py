@@ -610,8 +610,6 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
     """Run controls once. Only the controls can invoke the supplied providers."""
     if settings.get("LIVE_TRADING") is not False or os.getenv("PAPER_REGIME_FLOOR55_ENABLED") != "1":
         return main.run_paper_research(candidates, settings, **kwargs)
-    # Keep original callbacks so this book can quote its own paper nomination.
-    first_detection_callbacks = dict(kwargs)
     cache = {}
     variants = [variant for variant, floor in FLOORS.items()
                 if os.getenv(f"PAPER_REGIME_FLOOR{floor}_ENABLED") == "1"]
@@ -716,16 +714,6 @@ def run_with_floor55(candidates, settings, *, scan_sequence=None, **kwargs):
     if result.get("models"):
         for _, publish in observers:
             publish(result)
-        if os.getenv("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") == "1":
-            try:
-                from research.first_detection_momentum import ID as first_id, run
-                result[first_id] = run(candidates, settings, scan_sequence=scan_sequence, **{
-                    key: first_detection_callbacks.get(key) for key in
-                    ("price_lookup", "integrity_lookup", "exit_value_lookup", "data_quality")})
-            except Exception as exc:
-                result["first_detection_momentum_v1"] = {
-                    "status": "FAILED", "error_type": type(exc).__name__}
-                print("  PAPER first_detection_momentum_v1 FAILED:", type(exc).__name__)
     return result
 
 

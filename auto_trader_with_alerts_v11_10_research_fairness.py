@@ -8239,6 +8239,33 @@ def display_candidate(candidate):
 _PAPER_SCAN_SEQUENCE = 0
 
 
+# CRYP29_EARLY_DISPATCH_BEGIN
+def first_detection_paper_cycle(candidates, settings, api_key, scan_sequence):
+    """Quote-only isolated book, before optional enrichment; no signer is accepted."""
+    if (settings.get("LIVE_TRADING") is not False
+            or not bool(settings.get("PAPER_RESEARCH_ENABLED", 1))
+            or os.getenv("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") != "1"):
+        return {"status": "DISABLED"}
+    try:
+        from research.first_detection_momentum import run
+        return run(
+            [dict(candidate) for candidate in candidates], dict(settings),
+            scan_sequence=scan_sequence,
+            price_lookup=direct_token_market_snapshot,
+            integrity_lookup=lambda candidate, size: execution_integrity_check(
+                candidate, api_key, size, settings),
+            exit_value_lookup=lambda position: jupiter_liquidation_value_usdc(
+                api_key, position["token_address"], int(position.get("entry_token_raw") or 0)),
+            data_quality={
+                "helius_status": helius_data_quality(),
+                "flags": "" if helius_data_quality() == "AVAILABLE" else "HELIUS_UNAVAILABLE_OPTIONAL",
+            },
+        )
+    except Exception as exc:
+        print("  PAPER first_detection_momentum_v1 FAILED:", type(exc).__name__)
+        return {"status": "FAILED", "error_type": type(exc).__name__}
+# CRYP29_EARLY_DISPATCH_END
+
 def run_cycle(
     settings,
     api_key,
@@ -8414,6 +8441,9 @@ def run_cycle(
 
     print("  Scanning market...")
     candidates = scan_candidates(settings)
+    # CRYP29_EARLY_CALL_BEGIN
+    first_detection_paper_cycle(candidates, settings, api_key, _PAPER_SCAN_SEQUENCE)
+    # CRYP29_EARLY_CALL_END
     candidates = apply_social_scores(candidates, settings)
     candidates = apply_whale_scores(candidates, settings)
     candidates = apply_birdeye_smart_money_scores(candidates, settings)
