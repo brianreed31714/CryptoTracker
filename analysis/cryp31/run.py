@@ -22,6 +22,8 @@ def run():
     try:
         with closing(sqlite3.connect(feeds.DB,timeout=3)) as db:
             feeds.collect(db)
+        # New rows have a conservative next-second visibility boundary.
+        time.sleep(1.05)
         signals.publish()
         state["feeds"]="checked"
     except Exception as exc:
