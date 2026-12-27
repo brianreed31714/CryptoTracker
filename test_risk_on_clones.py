@@ -58,7 +58,7 @@ class GateChecks:
         self.assertEqual(set(state["models"]), {self.clone})
         self.assertEqual(state["models"][self.clone]["starting_equity"], 15)
         self.assertIsNotNone(state["models"][self.clone]["position"])
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", fixtures.TEST_MINT, 1.5)), 1)
         self.assertNotIn(self.clone, lab.STATE_FILE.read_text())
         for other in report.CRYP26:
             if other != self.clone:

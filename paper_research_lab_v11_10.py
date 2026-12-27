@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
@@ -109,12 +110,13 @@ def _append_csv(path, row):
 
 
 def _load_state(starting_equity):
-    try:
+    if STATE_FILE.exists():
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return data
-    except Exception:
-        pass
+        if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
+            raise ValueError("Invalid paper inventory")
+        return data
+    if any(p.is_file() and p.stat().st_size for p in (TRADE_FILE, EQUITY_FILE)):
+        raise ValueError("Existing ledger without paper inventory")
     return {
         "created_at": datetime.now().isoformat(),
         "models": {
@@ -602,15 +604,22 @@ def _candidate_row(candidate, regime, scores, data_quality=None):
 
 
 def _current_price(position, candidates_by_token, price_lookup):
+    from research.paper_mark_identity import indicative_price, _solana_key
+
     token = position.get("token_address")
-    candidate = candidates_by_token.get(token)
-    if candidate:
-        return _num(candidate.get("price_usd")), candidate
+    if not _solana_key(token):
+        return None, None
+    if token in candidates_by_token:
+        row = candidates_by_token[token]
+        if type(row) is not dict or row.get("token_address") != token:
+            return None, None
+        price = indicative_price(row, token)
+        return price, row if price is not None else None
     try:
-        snap = price_lookup(token) if price_lookup else {}
-        return _num((snap or {}).get("price_usd")), None
+        mark = price_lookup(token) if price_lookup else None
     except Exception:
-        return 0.0, None
+        return None, None
+    return indicative_price(mark, token), None
 
 
 def _close_position(
@@ -803,7 +812,7 @@ def _manage_staged_position(
         return
 
     price, candidate = _current_price(position, candidates_by_token, price_lookup)
-    if price <= 0:
+    if price is None:
         return
 
     entry_price = _num(position.get("entry_price"))
@@ -932,7 +941,7 @@ def _manage_position(
     if not position:
         return
     price, candidate = _current_price(position, candidates_by_token, price_lookup)
-    if price <= 0:
+    if price is None:
         _append_csv(DECISION_FILE, {
             "timestamp": now.isoformat(), "date": now.date().isoformat(), "model": name,
             "action": "HOLD_NO_PRICE", "symbol": position.get("symbol", ""),
@@ -1032,7 +1041,7 @@ def _manage_shadow_positions(name, model, spec, candidates_by_token, price_looku
     kept = []
     for position in positions:
         price, candidate = _current_price(position, candidates_by_token, price_lookup)
-        if price <= 0:
+        if price is None:
             kept.append(position)
             continue
         reason, raw_return = _shadow_exit_reason(position, candidate, spec, price, now)
@@ -1125,6 +1134,64 @@ def _add_shadow_positions(
             "novelty_study_version": position.get("novelty_study_version", ""),
         })
     model["shadow_positions"] = positions
+
+
+def manage_held_from_roster(candidates):
+    """Degraded paper cycle. Use only unambiguous marks already in hand."""
+    from research.paper_mark_identity import indicative_price
+    from research.paper_shadow_experiments import VARIANTS, effective_spec
+
+    if not _bool_env("PAPER_RESEARCH_ENABLED", True) or not STATE_FILE.exists():
+        return
+    # Never replace an unreadable book with the default empty state.
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    now = datetime.now()
+    marks = {}
+    seen = set()
+    for row in candidates:
+        token = row.get("token_address") if type(row) is dict else None
+        if type(token) is not str:
+            continue
+        if token in seen:
+            marks.pop(token, None)
+        elif indicative_price(row, token) is not None:
+            marks[token] = row
+        seen.add(token)
+
+    def available(name, position, spec, kind):
+        if _current_price(position, marks, None)[0] is not None:
+            return True
+        _append_csv(DECISION_FILE, {
+            "timestamp": now.isoformat(), "date": now.date().isoformat(), "model": name,
+            "action": "HOLD_NO_PRICE", "symbol": position.get("symbol", ""),
+            "token_address": position.get("token_address", ""), "score": "",
+            "threshold": spec.threshold, "reason": kind + "_roster_mark_unavailable",
+            "regime": "", "roundtrip_pct": position.get("roundtrip_pct", ""),
+        })
+        return False
+
+    def shadows(name, book, spec):
+        if book.get("shadow_positions"):
+            for position in book["shadow_positions"]:
+                available(name, position, spec, "shadow")
+            _manage_shadow_positions(name, book, spec, marks, None, now)
+
+    for name, spec in MODEL_SPECS.items():
+        book = state["models"].get(name, {})
+        held = book.get("position")
+        if held and available(name, held, spec, "paper"):
+            if name == "staged_runner":
+                _manage_staged_position(book, spec, marks, None, None, now)
+            else:
+                _manage_position(name, book, spec, marks, None, None, now)
+        shadows(name, book, spec)
+    if _bool_env("PAPER_SHADOW_EXPERIMENTS_ENABLED", True):
+        for variant in VARIANTS:
+            study = state.get("experiments", {}).get(variant.name)
+            if study:
+                shadows(variant.name, study, effective_spec(variant, MODEL_SPECS[variant.base]))
+    # A degraded pass is not a full observation or a fresh regime.
+    _save_state(state)
 
 
 def run_paper_research(candidates, settings, **kwargs):
@@ -1283,6 +1350,35 @@ def alert_pages(lines, limit=1000):
     return pages
 
 
+def _entry_cash_error(model, size):
+    """Flat books have seed plus settled P&L. The spend is the full USDC quote input."""
+    if model.get("position") is not None:
+        return "paper_inventory_reserved"
+    try:
+        seed, pnl, debit = (Decimal(str(x)) for x in
+                            (model["starting_equity"], model["realized_pnl"], size))
+        if not all(x.is_finite() for x in (seed, pnl, debit)) or seed <= 0:
+            return "invalid_paper_cash"
+        if debit <= 0 or debit.as_tuple().exponent < -6:
+            return "invalid_paper_size"
+        if seed + pnl < debit:
+            return "insufficient_paper_cash"
+    except (KeyError, InvalidOperation, TypeError, ValueError, OverflowError):
+        return "invalid_paper_cash"
+    return None
+
+
+def _paper_size(value):
+    # A malformed override must never silently purchase the configured default.
+    if type(value) not in (str, int, float):
+        return None
+    try:
+        amount = float(value)
+        return amount if math.isfinite(amount) and amount > 0 else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def _run_paper_research(
     candidates,
     settings,
@@ -1303,19 +1399,16 @@ def _run_paper_research(
     starting_equity = _num(os.getenv("PAPER_STARTING_EQUITY_USDC", "15"), 15)
     state = _load_state(starting_equity)
 
+    # Only a genuinely new ledger may receive initial capital. A missing book
+    # in an existing inventory must never be recreated from the default seed.
+    models = state.get("models")
+    if not isinstance(models, dict) or any(
+        not isinstance(models.get(name), dict)
+        or not {"position", "starting_equity", "realized_pnl"} <= models[name].keys()
+        for name in MODEL_SPECS
+    ):
+        raise ValueError("Incomplete paper inventory")
     for name in MODEL_SPECS:
-        state.setdefault("models", {}).setdefault(name, {
-            "starting_equity": starting_equity,
-            "realized_pnl": 0.0,
-            "peak_equity": starting_equity,
-            "max_drawdown_pct": 0.0,
-            "completed": 0,
-            "wins": 0,
-            "losses": 0,
-            "position": None,
-            "shadow_positions": [],
-            "shadow_last_entry": {},
-        })
         state["models"][name].setdefault("shadow_positions", [])
         state["models"][name].setdefault("shadow_last_entry", {})
 
@@ -1374,9 +1467,9 @@ def _run_paper_research(
             _candidate_row(candidate, regime, scores, data_quality),
         )
 
-    normal_size = _num(settings.get("NORMAL_TRADE_SIZE_USDC", 1.5), 1.5)
-    early_size = _num(settings.get("EARLY_ACCEL_TRADE_SIZE_USDC", 0.75), 0.75)
-    probe_size = _num(os.getenv("PAPER_PROBE_TRADE_SIZE_USDC", "0.75"), 0.75)
+    normal_size = _paper_size(settings.get("NORMAL_TRADE_SIZE_USDC", 1.5))
+    early_size = _paper_size(settings.get("EARLY_ACCEL_TRADE_SIZE_USDC", 0.75))
+    probe_size = _paper_size(os.getenv("PAPER_PROBE_TRADE_SIZE_USDC", "0.75"))
 
     ranked_by_model = {
         name: sorted(scored, key=lambda item: item[1][name], reverse=True)
@@ -1462,6 +1555,7 @@ def _run_paper_research(
     # Nominate first, quote second. This removes sequential model-order bias.
     nominations = {}
     model_nomination = {}
+    cash_blocks = {}
     for name, spec in MODEL_SPECS.items():
         model = state["models"][name]
         if model.get("position"):
@@ -1477,6 +1571,10 @@ def _run_paper_research(
 
             size = (early_size if spec.size_key == "EARLY" else probe_size if spec.size_key == "PROBE" else normal_size)
             token = str(candidate.get("token_address") or "")
+            funding_error = _entry_cash_error(model, size)
+            if funding_error:
+                cash_blocks[name] = (candidate, scores, funding_error)
+                break
             key = f"{token}|{size:.8f}"
             nominations.setdefault(
                 key,
@@ -1516,7 +1614,10 @@ def _run_paper_research(
 
         nomination = model_nomination.get(name)
         if not nomination:
-            if ranked_by_model[name]:
+            reason = "no_eligible_candidate"
+            if name in cash_blocks:
+                candidate, scores, reason = cash_blocks[name]
+            elif ranked_by_model[name]:
                 candidate, scores = ranked_by_model[name][0]
             else:
                 candidate, scores = {}, {name: 0.0}
@@ -1529,7 +1630,7 @@ def _run_paper_research(
                 "token_address": candidate.get("token_address", ""),
                 "score": round(scores.get(name, 0.0), 6),
                 "threshold": spec.threshold,
-                "reason": "no_eligible_candidate",
+                "reason": reason,
                 "regime": regime["name"],
                 "roundtrip_pct": 0.0,
                 "integrity_detail": "",
@@ -1541,16 +1642,18 @@ def _run_paper_research(
         key, candidate, scores = nomination
         integrity = quote_cache.get(key, {})
         roundtrip = _num(integrity.get("worst_roundtrip_pct"))
+        size = nominations[key]["size"]
         reasons = []
-        if roundtrip <= 0:
+        # Shared quotes convey no buying power to any other book.
+        funding_error = _entry_cash_error(model, size)
+        if funding_error:
+            reasons.append(funding_error)
+        if not math.isfinite(roundtrip) or roundtrip <= 0:
             reasons.append("no_executable_quote")
         elif roundtrip < spec.roundtrip_floor:
             reasons.append("roundtrip_below_model_floor")
         if integrity.get("passed") is False:
-            reasons.extend(
-                str(x)
-                for x in (integrity.get("reasons") or [])
-            )
+            reasons.extend(str(x) for x in (integrity.get("reasons") or ["quote_failed"]))
 
         _append_csv(DECISION_FILE, {
             "timestamp": now.isoformat(),
@@ -1571,7 +1674,6 @@ def _run_paper_research(
         if reasons:
             continue
 
-        size = (early_size if spec.size_key == "EARLY" else probe_size if spec.size_key == "PROBE" else normal_size)
         samples = list(integrity.get("samples") or [])
         chosen_sample = (
             min(

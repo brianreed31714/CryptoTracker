@@ -80,6 +80,17 @@ class StrategySentenceTests(unittest.TestCase):
         self.assertNotIn('score', text)
 
 
+TEST_MINT = "1"*31 + "2"
+EARLY_MINT = "1"*31 + "3"
+
+
+def with_test_mark(row):
+    """Carry the same USD base, quote and pool fields as the scanner."""
+    return dict(row, mark_status="INDICATIVE", chain="solana", price_unit="USD_PER_BASE_TOKEN",
+                source_price_usd=row["price_usd"], base_mint=row["token_address"],
+                quote_mint="1"*31+"7", pair_address=row.get("pair_address", "1"*31+"8"))
+
+
 class RegimeFloor55Test(unittest.TestCase):
     variant = "dec13.regime_filtered.score_floor.1"
 
@@ -102,12 +113,13 @@ class RegimeFloor55Test(unittest.TestCase):
         self.calls = []
 
     def cycle(self, price=1, enabled=True, live=False, passed=True, peers=(), sequence=None, quality=None, **changes):
-        candidate = dict(token_address="test-mint", symbol="TEST", price_usd=price,
+        candidate = dict(token_address=TEST_MINT, symbol="TEST", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
                          volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
                          price_5m=6, price_1h=12, quant_score_raw=110)
         candidate.update(changes)
+        candidate = with_test_mark(candidate)
 
         def quote(c, size):
             self.calls.append(("entry", c["token_address"], size))
@@ -155,7 +167,7 @@ class RegimeFloor55Test(unittest.TestCase):
         other = self.root / second
         with patch.dict("os.environ", {"PAPER_REGIME_FLOOR60_ENABLED": "1"}):
             self.cycle()
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             regime_floor55._book.cache_clear()
             result = self.cycle(price=.9)
         self.assertEqual(sum(e["action"] == "SELL" for e in result["trade_events"]),
@@ -185,7 +197,7 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual(result[self.variant]["status"], "EVALUATED")
         self.assertNotIn(self.variant, result["models"])
         self.assertNotIn(self.variant, lab.MODEL_SPECS)
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
         path = self.book / "state.json"
         initial = json.loads(path.read_text())
         self.assertEqual(initial["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -332,7 +344,7 @@ class RegimeFloor55Test(unittest.TestCase):
                                        "PAPER_REGIME_FLOOR65_ENABLED": "1",
                                        "PAPER_REGIME_FLOOR70_ENABLED": "1"}):
             self.cycle()
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             regime_floor55._book.cache_clear()
             result = self.cycle(price=.9)
         self.assertEqual(sum(e["action"] == "SELL" for e in result["trade_events"]),
@@ -356,7 +368,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self.cycle(liquidity=20_000)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             parent = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "regime_filtered"]
             decisions = self.rows(directory / lab.DECISION_FILE.name)
             self.assertEqual([r["action"] for r in decisions], ["REJECT", "ENTER"])
@@ -435,7 +447,7 @@ class RegimeFloor55Test(unittest.TestCase):
                                        "PAPER_REGIME_LIQUIDITY50000_ENABLED": "1",
                                        "PAPER_REGIME_LIQUIDITY100000_ENABLED": "1"}):
             self.cycle(liquidity=minimum)
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["liquidity_usd"], minimum)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -512,7 +524,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertEqual((row["regime"], row["action"]), ("RISK_ON", "ENTER"))
             self.assertEqual(row["token_address"], other["token_address"])
         self.assertEqual((other["regime"], other["action"]), (regime, action))
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
         for variant in variants:
             counts, = self.rows(self.root / variant / lab.EQUITY_FILE.name)
             self.assertEqual((counts["breadth_surging"], counts["breadth_eligible"],
@@ -541,7 +553,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self.cycle()
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["breadth_pct"], pct)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -573,7 +585,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self.cycle(sequence=5)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["consecutive_samples"], 2)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -636,7 +648,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.calls.clear()
             result = self.cycle(sequence=2)
         self.assertTrue(result["models"]["regime_filtered"]["position"])
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
         for variant, action in ((two, "ENTER"), (three, "REJECT")):
             self.assertEqual(result[variant]["status"], "EVALUATED")
             decision = self.rows(self.root / variant / lab.DECISION_FILE.name)[-1]
@@ -656,7 +668,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self.cycle(sequence=4)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["consecutive_samples"], 3)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -716,7 +728,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._rising_cycle(3, 1, 2)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((directory / lab.STATE_FILE.name).read_bytes())
             self.assertIs(state["strictly_rising"], True)
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["regime_filtered"]))
@@ -768,13 +780,14 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def _early_cycle(self, delta=42, price=1, roundtrip=99.6, live=False, peers=(), sequence=None,
                      quality=None, **extra):
-        candidate = dict(token_address="early-mint", symbol="EARLY", price_usd=price,
+        candidate = dict(token_address=EARLY_MINT, symbol="EARLY", price_usd=price,
                          momentum_state="SURGING" if price == 1 else "COOLING",
                          liquidity=50000, buys_5m=40, sells_5m=20, volume_5m=25000,
                          volume_acceleration=3.4, buy_sell_ratio_5m=2, score_delta=delta,
                          price_5m=4, price_1h=5, quant_score_raw=110)
 
         candidate.update(extra)
+        candidate = with_test_mark(candidate)
 
         def quote(c, size):
             self.calls.append(("entry", c["token_address"], size))
@@ -792,17 +805,17 @@ class RegimeFloor55Test(unittest.TestCase):
                 integrity_lookup=quote, exit_value_lookup=sell, scan_sequence=sequence, data_quality=quality)
 
     @staticmethod
-    def _bars(latest=15, mint="A" * 32):
+    def _bars(latest=15, mint=("1"*31 + "A")):
         values = [9999, latest, 0, 1, 2, 3, 4, 8, 12, 15, 16, 17, 18, 19]
         rows = [[150000 - 300 * i, 1, 2, .5, 1.25, usd] for i, usd in enumerate(values)]
         return {"meta": {"base": {"address": mint}}, "data": {"attributes": {"ohlcv_list": rows}}}
 
     def _volume_cycle(self, **kwargs):
         with patch.dict("os.environ", {"PAPER_EARLY_VOLUME15_ENABLED": "1"}):
-            return self._early_cycle(token_address="A" * 32, pair_address="B" * 32, **kwargs)
+            return self._early_cycle(token_address=("1"*31 + "A"), pair_address=("1"*31 + "B"), **kwargs)
 
     @classmethod
-    def _closes(cls, closes=(1.2, 1, 1.3), volume=15, mint="A" * 32):
+    def _closes(cls, closes=(1.2, 1, 1.3), volume=15, mint=("1"*31 + "A")):
         data = cls._bars(volume, mint)
         rows = data["data"]["attributes"]["ohlcv_list"]
         for i, close in zip((3, 2, 1), closes):
@@ -811,7 +824,7 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def _pullback_cycle(self, **kwargs):
         with patch.dict("os.environ", {"PAPER_EARLY_REACCEL_ENABLED": "1"}):
-            return self._early_cycle(token_address="A" * 32, pair_address="B" * 32, **kwargs)
+            return self._early_cycle(token_address=("1"*31 + "A"), pair_address=("1"*31 + "B"), **kwargs)
 
     def test_pullback_strict_three_closes_ignore_open_and_older_volume(self):
         for closes, expected in [((1.2, 1, 1.3), "pass"), ((1.2, 1.2, 1.3), "no_reacceleration"),
@@ -821,7 +834,7 @@ class RegimeFloor55Test(unittest.TestCase):
             rows = data["data"]["attributes"]["ohlcv_list"]
             rows[0][4] = 100 if expected != "pass" else 0
             data["data"]["attributes"]["ohlcv_list"] = rows[:4][::-1]
-            bars = regime_floor55._completed_closes(data, "A" * 32, 150001, 150002)
+            bars = regime_floor55._completed_closes(data, ("1"*31 + "A"), 150001, 150002)
             self.assertEqual(bars["closes_usd"], list(closes))
             sample = dict(bars, received_utc=150002, bar_status="complete")
             self.assertEqual(regime_floor55._bar_status(sample, 150003), expected)
@@ -832,7 +845,7 @@ class RegimeFloor55Test(unittest.TestCase):
         def parse(rows, end=150002):
             data = self._closes()
             data["data"]["attributes"]["ohlcv_list"] = rows
-            return regime_floor55._completed_closes(data, "A" * 32, 150001, end)
+            return regime_floor55._completed_closes(data, ("1"*31 + "A"), 150001, end)
 
         rows = self._closes()["data"]["attributes"]["ohlcv_list"]
         cases = [rows[2:], rows[:2] + rows[3:], rows[:3] + rows[4:], rows + rows[2:3],
@@ -849,7 +862,7 @@ class RegimeFloor55Test(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(rows, end)
         with self.assertRaises(ValueError):
-            regime_floor55._completed_closes(self._closes(), "C" * 32, 150001, 150002)
+            regime_floor55._completed_closes(self._closes(), ("1"*31 + "C"), 150001, 150002)
 
     def test_pullback_shared_request_no_volume_gate_restart_stop_and_disable(self):
         variant = "dec13.early_breakout.pullback_reacceleration.1"
@@ -863,7 +876,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._pullback_cycle(sequence=1, delta=28)
             self.assertNotIn(variant, result["models"])
             self.assertEqual(result[variant]["status"], "EVALUATED")
-            self.assertEqual(self.calls.count(("entry", "A" * 32, .60)), 1)
+            self.assertEqual(self.calls.count(("entry", ("1"*31 + "A"), .60)), 1)
             self.assertIsNotNone(result["models"]["early_breakout"]["position"])
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
@@ -887,7 +900,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
             self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.94)
             self.assertNotIn(variant, lab.STATE_FILE.read_text())
-            provider.assert_called_once_with("B" * 32)
+            provider.assert_called_once_with(("1"*31 + "B"))
         saved = {p.name: p.read_bytes() for p in folder.iterdir()}
         self._early_cycle()
         self.assertEqual(saved, {p.name: p.read_bytes() for p in folder.iterdir()})
@@ -911,7 +924,7 @@ class RegimeFloor55Test(unittest.TestCase):
                 regime_floor55, "_pool_bars", side_effect=[TimeoutError(), self._closes()]) as provider:
             self.assertNotIn(variant, self._pullback_cycle(live=True, roundtrip=90))
             self._pullback_cycle(quality={"flags": "GAP"}, roundtrip=90)
-            self._pullback_cycle(peers=[dict(token_address="A" * 32)], roundtrip=90)
+            self._pullback_cycle(peers=[dict(token_address=("1"*31 + "A"))], roundtrip=90)
             self._pullback_cycle(delta=10, roundtrip=90)
             provider.assert_not_called()
             self._pullback_cycle(roundtrip=90)
@@ -924,7 +937,7 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_pullback_independent_rank_bounded_lookups(self):
         def candidate(mint):
-            return dict(token_address=mint * 32, pair_address=mint * 33, price_usd=1,
+            return dict(token_address="1"*31 + mint, pair_address=mint * 33, price_usd=1,
                         momentum_state="SURGING", liquidity=50000, buys_5m=40, sells_5m=20,
                         volume_5m=25000, volume_acceleration=3.4, buy_sell_ratio_5m=2,
                         score_delta=42, price_5m=4, price_1h=5, quant_score_raw=110)
@@ -932,26 +945,26 @@ class RegimeFloor55Test(unittest.TestCase):
         a, b = regime_floor55.BAR_VARIANTS
         inputs = [candidate(m) for m in "ABC"]
         first = self._closes((1, 1, 1.5))
-        second = self._closes((1.1, 1, 1.5), volume=0, mint="B" * 32)
+        second = self._closes((1.1, 1, 1.5), volume=0, mint=("1"*31 + "B"))
         with patch.object(regime_floor55, "time", return_value=150020), patch.object(
                 regime_floor55, "_pool_bars", side_effect=[first, second]) as provider:
             data = regime_floor55._bar_inputs(inputs, {}, None, (a, b))
             self.assertEqual(provider.call_count, 2)
-            self.assertEqual(list(data[a]), ["A" * 32])
-            self.assertEqual(list(data[b]), ["A" * 32, "B" * 32])
-            self.assertEqual(regime_floor55._bar_status(data[b]["B" * 32], 150020), "pass")
+            self.assertEqual(list(data[a]), [("1"*31 + "A")])
+            self.assertEqual(list(data[b]), [("1"*31 + "A"), ("1"*31 + "B")])
+            self.assertEqual(regime_floor55._bar_status(data[b][("1"*31 + "B")], 150020), "pass")
         with patch.object(regime_floor55, "time", return_value=150020), patch.object(
                 regime_floor55, "_pool_bars", side_effect=[
-                    first, self._closes((1, 1, 1.5), mint="B" * 32)]) as provider:
+                    first, self._closes((1, 1, 1.5), mint=("1"*31 + "B"))]) as provider:
             data = regime_floor55._bar_inputs(inputs, {}, None, (a, b))
             self.assertEqual(provider.call_count, 2)
-            self.assertEqual(data[b]["C" * 32]["bar_status"], "lookup_limit")
+            self.assertEqual(data[b][("1"*31 + "C")]["bar_status"], "lookup_limit")
 
     def test_early_volume_complete_windows_and_cutoff(self):
         def parse(rows, start=150010, end=150020):
             data = self._bars()
             data["data"]["attributes"]["ohlcv_list"] = rows
-            return regime_floor55._completed_volumes(data, "A" * 32, start, end)
+            return regime_floor55._completed_volumes(data, ("1"*31 + "A"), start, end)
 
         rows = self._bars()["data"]["attributes"]["ohlcv_list"]
         self.assertEqual(parse(rows)["median_usd"], 10)
@@ -972,7 +985,7 @@ class RegimeFloor55Test(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(rows, end=end)
         with self.assertRaises(ValueError):
-            regime_floor55._completed_volumes(self._bars(), "C" * 32, 150010, 150020)
+            regime_floor55._completed_volumes(self._bars(), ("1"*31 + "C"), 150010, 150020)
 
     def test_early_volume_exact_floor_uses_current_shared_quote_reload_and_stop(self):
         variant = "dec13.early_breakout.volume_ratio_floor.1"
@@ -982,7 +995,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._volume_cycle(sequence=1, delta=28)
             self.assertNotIn(variant, result["models"])
             self.assertEqual(result[variant]["status"], "EVALUATED")
-            self.assertEqual(self.calls.count(("entry", "A" * 32, .60)), 1)
+            self.assertEqual(self.calls.count(("entry", ("1"*31 + "A"), .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
             self.assertEqual(state["volume_ratio_floor"], 1.5)
@@ -996,14 +1009,14 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertEqual(decision["window_end_utc"], "150000")
             regime_floor55._book.cache_clear()
             self._volume_cycle(price=.90, sequence=2)
-            provider.assert_called_once_with("B" * 32)
+            provider.assert_called_once_with(("1"*31 + "B"))
             buy, sell = self.rows(folder / lab.TRADE_FILE.name)
             self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
             self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
             self.assertEqual(float(self.rows(folder / lab.EQUITY_FILE.name)[-1]["equity"]), 14.94)
             self.assertNotIn(variant, lab.STATE_FILE.read_text())
             saved = {p.name: p.read_bytes() for p in folder.iterdir()}
-            self._early_cycle(token_address="A" * 32, pair_address="B" * 32)
+            self._early_cycle(token_address=("1"*31 + "A"), pair_address=("1"*31 + "B"))
             self.assertEqual(saved, {p.name: p.read_bytes() for p in folder.iterdir()})
             provider.assert_called_once()
 
@@ -1023,7 +1036,7 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.object(regime_floor55, "_pool_bars") as provider:
             self.assertNotIn(variant, self._volume_cycle(live=True, roundtrip=90))
             self._volume_cycle(quality={"flags": "GAP"}, roundtrip=90)
-            self._volume_cycle(peers=[dict(token_address="A" * 32)], roundtrip=90)
+            self._volume_cycle(peers=[dict(token_address=("1"*31 + "A"))], roundtrip=90)
             self._volume_cycle(delta=12, roundtrip=90)
             self._volume_cycle(price=.9, roundtrip=90)
             provider.assert_not_called()
@@ -1077,22 +1090,22 @@ class RegimeFloor55Test(unittest.TestCase):
             response = conn.getresponse.return_value
             response.status = 200
             response.read.return_value = json.dumps(self._bars()).encode()
-            self.assertEqual(regime_floor55._pool_bars("B" * 32), self._bars())
+            self.assertEqual(regime_floor55._pool_bars(("1"*31 + "B")), self._bars())
             connect.assert_called_once_with("api.geckoterminal.com", timeout=2)
             conn.request.assert_called_once_with(
-                "GET", "/api/v2/networks/solana/pools/" + "B" * 32 +
+                "GET", "/api/v2/networks/solana/pools/" + ("1"*31 + "B") +
                 "/ohlcv/minute?aggregate=5&limit=15&currency=usd&token=base",
                 headers={"Accept": "application/json"})
             response.read.assert_called_once_with(65537)
             response.status = 429
             with self.assertRaises(ValueError):
-                regime_floor55._pool_bars("B" * 32)
+                regime_floor55._pool_bars(("1"*31 + "B"))
             self.assertEqual(conn.request.call_count, 2)
             self.assertEqual(conn.close.call_count, 2)
 
     def test_early_volume_second_candidate_and_unresolved_rank(self):
         def rank(mint, score):
-            return dict(token_address=mint * 32, pair_address=mint * 33, price_usd=1,
+            return dict(token_address="1"*31 + mint, pair_address=mint * 33, price_usd=1,
                         momentum_state="SURGING", liquidity=50000, buys_5m=40, sells_5m=20,
                         volume_5m=25000, volume_acceleration=3.4, buy_sell_ratio_5m=2,
                         score_delta=score, price_5m=4, price_1h=5, quant_score_raw=110)
@@ -1100,15 +1113,15 @@ class RegimeFloor55Test(unittest.TestCase):
         candidates = [rank("B", 28), rank("A", 42)]
         with patch.object(regime_floor55, "time", return_value=150020), patch.object(
                 regime_floor55, "_pool_bars", side_effect=[
-                    self._bars(10), self._bars(mint="B" * 32), TimeoutError()]) as provider:
+                    self._bars(10), self._bars(mint=("1"*31 + "B")), TimeoutError()]) as provider:
             variant = regime_floor55.EARLY_VOLUME_ID
             inputs = regime_floor55._bar_inputs(candidates, {}, None, [variant])[variant]
-            self.assertEqual(list(inputs), ["A" * 32, "B" * 32])
-            self.assertEqual(inputs["B" * 32]["ratio"], 1.5)
+            self.assertEqual(list(inputs), [("1"*31 + "A"), ("1"*31 + "B")])
+            self.assertEqual(inputs[("1"*31 + "B")]["ratio"], 1.5)
             variant = regime_floor55.EARLY_VOLUME_ID
             failed = regime_floor55._bar_inputs(candidates, {}, None, [variant])[variant]
-            self.assertEqual(list(failed), ["A" * 32])
-            self.assertEqual(failed["A" * 32]["bar_status"], "unavailable")
+            self.assertEqual(list(failed), [("1"*31 + "A")])
+            self.assertEqual(failed[("1"*31 + "A")]["bar_status"], "unavailable")
             self.assertEqual(provider.call_count, 3)
 
     def test_consensus_risk_two_same_votes_across_three_regimes_restart_stop_disable(self):
@@ -1129,8 +1142,8 @@ class RegimeFloor55Test(unittest.TestCase):
                 self.calls.clear()
                 result = self.cycle(sequence=sequence, peers=peers, passed=sequence == 3, **signals)
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
-            obs = [r for r in self.rows(folder / lab.OBS_FILE.name) if r["token_address"] == "test-mint"]
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
+            obs = [r for r in self.rows(folder / lab.OBS_FILE.name) if r["token_address"] == TEST_MINT]
             self.assertEqual(["".join(r["vote_" + k] for k in regime_floor55.VOTERS) for r in obs],
                              ["011", "011", "011"])
             decisions = self.rows(folder / lab.DECISION_FILE.name)
@@ -1185,7 +1198,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.calls.clear()
             result = self.cycle(sequence=4)
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             for key in (control, variant):
                 path = self.root / key
                 obs = self.rows(path / lab.OBS_FILE.name)
@@ -1240,7 +1253,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.calls.clear()
             result = self.cycle(sequence=4)
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             decisions = self.rows(folder / lab.DECISION_FILE.name)
             self.assertEqual([r["reason"] for r in decisions], ["no_eligible_candidate"] * 3 + ["qualified"])
             other = self.rows(self.root / regime_floor55.CONSENSUS2_ID / lab.DECISION_FILE.name)
@@ -1289,7 +1302,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self.cycle(quant_score_raw=100, sequence=1)
             self.assertNotIn(variant, result["models"])
             self.assertFalse(result["models"]["strict_baseline"]["position"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(set(state["models"]), {variant})
             self.assertEqual(state["spec"], dict(lab.asdict(lab.MODEL_SPECS["strict_baseline"]),
@@ -1333,7 +1346,7 @@ class RegimeFloor55Test(unittest.TestCase):
                      ai_confirmation_detail=dict(assessment="POSITIVE", confidence=100))
         with patch.dict("os.environ", {"PAPER_CONSENSUS_2_GATE0_ENABLED": "1"}):
             self.cycle(quant_score_raw=40, sequence=1, peers=[whale], passed=False)
-            self.cycle(sequence=2, **dict(whale, token_address="test-mint"))
+            self.cycle(sequence=2, **dict(whale, token_address=TEST_MINT))
         obs = self.rows(folder / lab.OBS_FILE.name)
         self.assertEqual([[r["vote_" + k] for k in regime_floor55.VOTERS] for r in obs],
                          [["0", "0", "1"], ["0", "1", "0"], ["0", "1", "0"]])
@@ -1349,7 +1362,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertFalse(folder.exists())
             self.cycle(sequence=1, price_1h=None, passed=False)
             self.cycle(sequence=2, quality={"flags": "GAP"}, passed=False)
-            self.cycle(sequence=3, peers=[dict(token_address="test-mint")], passed=False)
+            self.cycle(sequence=3, peers=[dict(token_address=TEST_MINT)], passed=False)
             self.cycle(sequence=4, passed=False)
         obs = self.rows(folder / lab.OBS_FILE.name)
         self.assertEqual([x["votes_observed"] for x in obs], ["False"] * 4 + ["True"])
@@ -1367,7 +1380,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.calls.clear()
             result = self._early_cycle(delta=28, roundtrip=99, sequence=2)
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
             self.assertEqual(state["confirmations"], 2)
@@ -1397,7 +1410,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.cycle(passed=False, sequence=6)
             self.cycle(passed=False, sequence=7, quality={"flags": "GAP"})
             self.cycle(passed=False, sequence=8)
-            self.cycle(passed=False, sequence=9, peers=[dict(token_address="test-mint")])
+            self.cycle(passed=False, sequence=9, peers=[dict(token_address=TEST_MINT)])
             self.cycle(passed=False, sequence=10)
             regime_floor55._book.cache_clear()
             self.cycle(passed=False, sequence=11)
@@ -1423,7 +1436,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.assertTrue(result["models"]["early_breakout"]["position"])
             self.calls.clear()
             self.cycle(sequence=2)
-            self.assertNotIn(("entry", "test-mint", .75), self.calls)
+            self.assertNotIn(("entry", TEST_MINT, .75), self.calls)
         self.assertEqual([r["reason"] for r in self.rows(folder / lab.DECISION_FILE.name)],
                          ["no_eligible_candidate", "no_executable_quote"])
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
@@ -1443,7 +1456,7 @@ class RegimeFloor55Test(unittest.TestCase):
         self.assertEqual([r["action"] for r in other], ["REJECT", "ENTER"])
         self.assertTrue(float(other[0]["score"]) < 62)
         self.assertEqual(float(other[1]["score"]), 62)
-        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
         self.assertNotIn(variant, result["models"])
         state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
         self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
@@ -1489,7 +1502,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_cycle(delta=28, roundtrip=99, peers=self._early_peers(24))
             self.assertEqual(result["regime"]["breadth"], .08)
             self.assertEqual(result[variant]["status"], "EVALUATED")
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             parent = lab.MODEL_SPECS["early_breakout"]
             self.assertFalse(parent.requires_risk_on)
@@ -1522,7 +1535,7 @@ class RegimeFloor55Test(unittest.TestCase):
         folder = self.root / variant
         with patch.dict("os.environ", {"PAPER_EARLY_RISK_ON_ENABLED": "1"}):
             self._early_cycle(roundtrip=98.99)
-        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
         row, = self.rows(folder / lab.DECISION_FILE.name)
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "roundtrip_below_model_floor"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
@@ -1535,7 +1548,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_cycle(roundtrip=99)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             parent = lab.MODEL_SPECS["early_breakout"]
             self.assertEqual(parent.stop_pct, -4)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
@@ -1554,7 +1567,7 @@ class RegimeFloor55Test(unittest.TestCase):
             regime_floor55._book.cache_clear()
             self.calls.clear()
             self._early_cycle(price=.94)
-            self.assertNotIn(("exit", "early-mint", 60), self.calls)
+            self.assertNotIn(("exit", EARLY_MINT, 60), self.calls)
             buy, sell = self.rows(folder / lab.TRADE_FILE.name)
             self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
             self.assertEqual((sell["exit_quote_status"], sell["exit_value_usdc"]), ("MARK_FALLBACK", ""))
@@ -1595,7 +1608,7 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.dict("os.environ", {"PAPER_EARLY_STOP6_ENABLED": "1"}):
             self._early_cycle()
             self._early_cycle(price=.90)
-        self.assertEqual(self.calls.count(("exit", "early-mint", 60)), 1)
+        self.assertEqual(self.calls.count(("exit", EARLY_MINT, 60)), 1)
         _, sell = self.rows(folder / lab.TRADE_FILE.name)
         self.assertEqual((sell["reason"], sell["exit_quote_status"]), ("STOP", "EXECUTABLE_JUPITER"))
         self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
@@ -1607,7 +1620,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_cycle(roundtrip=99)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             parent = lab.MODEL_SPECS["early_breakout"]
             self.assertEqual(parent.stop_pct, -4)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
@@ -1623,7 +1636,7 @@ class RegimeFloor55Test(unittest.TestCase):
             regime_floor55._book.cache_clear()
             self.calls.clear()
             self._early_cycle(price=.95)
-            self.assertNotIn(("exit", "early-mint", 60), self.calls)
+            self.assertNotIn(("exit", EARLY_MINT, 60), self.calls)
             buy, sell = self.rows(folder / lab.TRADE_FILE.name)
             self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "STOP"))
             self.assertEqual((sell["exit_quote_status"], sell["exit_value_usdc"]), ("MARK_FALLBACK", ""))
@@ -1647,7 +1660,7 @@ class RegimeFloor55Test(unittest.TestCase):
         with patch.dict("os.environ", {"PAPER_EARLY_STOP5_ENABLED": "1"}):
             self._early_cycle()
             self._early_cycle(price=.90)
-        self.assertEqual(self.calls.count(("exit", "early-mint", 60)), 1)
+        self.assertEqual(self.calls.count(("exit", EARLY_MINT, 60)), 1)
         _, sell = self.rows(folder / lab.TRADE_FILE.name)
         self.assertEqual((sell["reason"], sell["exit_quote_status"]), ("STOP", "EXECUTABLE_JUPITER"))
         self.assertAlmostEqual(float(sell["realized_pnl_usd"]), -.06)
@@ -1672,7 +1685,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_cycle(delta=28, roundtrip=99)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             parent = lab.MODEL_SPECS["early_breakout"]
             self.assertEqual(parent.stop_pct, -4)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
@@ -1731,7 +1744,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_hold_cycle(start, variant=variant)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             parent = lab.MODEL_SPECS["early_breakout"]
             self.assertEqual((parent.max_hold_minutes, parent.stop_pct), (30, -4))
@@ -1751,7 +1764,7 @@ class RegimeFloor55Test(unittest.TestCase):
             regime_floor55._book.cache_clear()
             self.calls.clear()
             self._early_hold_cycle(expiry, price=1.02, variant=variant)
-            self.assertNotIn(("exit", "early-mint", 60), self.calls)
+            self.assertNotIn(("exit", EARLY_MINT, 60), self.calls)
             buy, sell = self.rows(folder / lab.TRADE_FILE.name)
             self.assertEqual((buy["model"], sell["model"], sell["reason"]), (variant, variant, "MAX_HOLD"))
             self.assertEqual(datetime.fromisoformat(sell["timestamp"]), expiry)
@@ -1813,7 +1826,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_hold_cycle(start)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(set(state["models"]), {variant})
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["early_breakout"]))
@@ -2077,7 +2090,7 @@ class RegimeFloor55Test(unittest.TestCase):
                                 research_entry_path="NORMAL", **signals)
             self.assertEqual(result[variant]["status"], "EVALUATED")
             self.assertNotIn(variant, result["models"])
-            self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+            self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(state["spec"], lab.asdict(lab.MODEL_SPECS["whale_luna"]))
             self.assertEqual(state["weights_pct"], weights)
@@ -2110,7 +2123,7 @@ class RegimeFloor55Test(unittest.TestCase):
                            token_social_bonus=0, ai_confirmation_detail=dict(
                                assessment=assessment, confidence=confidence))
         # The controls already hold this token. Reaching 58 cannot reuse their first quote.
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", TEST_MINT, 1.5)), 1)
         for model, scores, reason in ((first, [28, 37.9, 38], "no_eligible_candidate"),
                                       (second, [28, 57.7, 58], "no_executable_quote")):
             rows = self.rows(self.root / model / lab.DECISION_FILE.name)
@@ -2174,7 +2187,7 @@ class RegimeFloor55Test(unittest.TestCase):
             result = self._early_cycle(delta=delta, roundtrip=99)
             self.assertNotIn(variant, result["models"])
             self.assertEqual(result[variant]["status"], "EVALUATED")
-            self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+            self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
             state = json.loads((folder / lab.STATE_FILE.name).read_bytes())
             self.assertEqual(set(state["models"]), {variant})
             parent = lab.MODEL_SPECS["early_breakout"]
@@ -2209,8 +2222,8 @@ class RegimeFloor55Test(unittest.TestCase):
         folder = self.root / variant
         with patch.dict("os.environ", {f"PAPER_EARLY_FLOOR{floor}_ENABLED": "1"}):
             self._early_cycle(delta=delta, roundtrip=98.99)
-        self.assertIn(("entry", "early-mint", 1.5), self.calls)
-        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        self.assertIn(("entry", EARLY_MINT, 1.5), self.calls)
+        self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
         row, = self.rows(folder / lab.DECISION_FILE.name)
         self.assertEqual((row["action"], row["reason"]), ("REJECT", "roundtrip_below_model_floor"))
         self.assertFalse((folder / lab.TRADE_FILE.name).exists())
@@ -2231,7 +2244,7 @@ class RegimeFloor55Test(unittest.TestCase):
         parent, = [r for r in self.rows(lab.DECISION_FILE) if r["model"] == "early_breakout"]
         self.assertTrue(68 <= float(parent["score"]) < 74)
         self.assertEqual(parent["action"], "ENTER")
-        self.assertEqual(self.calls.count(("entry", "early-mint", .60)), 1)
+        self.assertEqual(self.calls.count(("entry", EARLY_MINT, .60)), 1)
         for variant, expected in ((low, "ENTER"), (high, "REJECT")):
             row, = self.rows(self.root / variant / lab.DECISION_FILE.name)
             self.assertEqual(result[variant]["status"], "EVALUATED")
@@ -2258,7 +2271,7 @@ class RegimeFloor55Test(unittest.TestCase):
             self.cycle()
         trades = self.rows(self.book / lab.TRADE_FILE.name)
         self.assertEqual([(r["token_address"], float(r["size_usdc"])) for r in trades],
-                         [("test-mint", 1.5)])
+                         [(TEST_MINT, 1.5)])
         for path in (lab.DECISION_FILE, lab.EQUITY_FILE, lab.OBS_FILE):
             self.assertEqual(len(self.rows(self.book / path.name)), 1)
 
@@ -2272,15 +2285,15 @@ class RegimeFloor55Test(unittest.TestCase):
 
     def test_occupied_parent_shared_quotes_and_rollback(self):
         def candidate(token, price=1):
-            return dict(token_address=token, symbol=token, price_usd=price,
+            return with_test_mark(dict(token_address=token, symbol=token, price_usd=price,
                         momentum_state="SURGING" if price == 1 else "COOLING",
                         liquidity=50000, buys_5m=100, sells_5m=20, volume_5m=25000,
                         volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=90,
-                        price_5m=6, price_1h=12, quant_score_raw=110)
+                        price_5m=6, price_1h=12, quant_score_raw=110))
 
         def cycle(*items, enabled=True, quote_ok=True, proceeds=1.32):
             def quote(c, size):
-                rt = 98.8 if c["token_address"] == "A" else 99.6
+                rt = 98.8 if c["token_address"] == TEST_MINT else 99.6
                 return dict(passed=quote_ok, worst_roundtrip_pct=rt if quote_ok else 0,
                             samples=[dict(return_pct=rt, token_raw=100)])
             with patch.dict("os.environ", {"PAPER_REGIME_FLOOR55_ENABLED": str(int(enabled)),
@@ -2288,28 +2301,28 @@ class RegimeFloor55Test(unittest.TestCase):
                 result = regime_floor55.run_with_floor55(
                     list(items), {"LIVE_TRADING": False}, integrity_lookup=quote,
                     exit_value_lookup=lambda p: proceeds)
-            self.assertEqual(result["models"]["regime_filtered"]["position"]["token_address"], "A")
+            self.assertEqual(result["models"]["regime_filtered"]["position"]["token_address"], TEST_MINT)
             for item in items:
                 self.assertNotIn(self.variant, item["paper_model_scores"])
             return result
 
-        cycle(candidate("A"), enabled=False)
-        cycle(candidate("B"), candidate("A"), quote_ok=False)
+        cycle(candidate(TEST_MINT), enabled=False)
+        cycle(candidate(EARLY_MINT), candidate(TEST_MINT), quote_ok=False)
         trades = self.book / lab.TRADE_FILE.name
         self.assertFalse(trades.exists())
-        result = cycle(candidate("B"), candidate("A"))
-        self.assertEqual(result["models"]["low_friction"]["position"]["token_address"], "B")
-        self.assertEqual(self.rows(trades)[0]["token_address"], "B")
-        cycle(candidate("A"))
+        result = cycle(candidate(EARLY_MINT), candidate(TEST_MINT))
+        self.assertEqual(result["models"]["low_friction"]["position"]["token_address"], EARLY_MINT)
+        self.assertEqual(self.rows(trades)[0]["token_address"], EARLY_MINT)
+        cycle(candidate(TEST_MINT))
         decisions = self.book / lab.DECISION_FILE.name
         self.assertEqual(self.rows(decisions)[-1]["action"], "HOLD_NO_PRICE")
-        cycle(candidate("B", .9), candidate("A", .99), proceeds=None)
+        cycle(candidate(EARLY_MINT, .9), candidate(TEST_MINT, .99), proceeds=None)
         sale = self.rows(trades)[-1]
         self.assertEqual((sale["action"], sale["reason"], sale["exit_quote_status"]),
                          ("SELL", "STOP", "MARK_FALLBACK"))
         self.assertEqual(sale["exit_value_usdc"], "")
         snapshot = {p.name: p.read_bytes() for p in self.book.iterdir()}
-        cycle(candidate("A"), enabled=False)
+        cycle(candidate(TEST_MINT), enabled=False)
         self.assertEqual(snapshot, {p.name: p.read_bytes() for p in self.book.iterdir()})
 
     def test_variant_only_stop_and_max_hold_use_parent_mark_costs(self):

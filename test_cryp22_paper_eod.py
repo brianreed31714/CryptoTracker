@@ -9,6 +9,16 @@ from unittest.mock import patch
 from analysis import cryp22_paper_eod as report
 
 
+class SourcePins(unittest.TestCase):
+    def test_real_windows_runtime_files_match_eod(self):
+        root = Path(__file__).resolve().parent
+        for name, pin in (("research/regime_floor55.py", report.HELPER),
+                          ("paper_research_lab_v11_10.py", report.LAB)):
+            with self.subTest(name=name):
+                lf = (root / name).read_bytes().replace(b"\r\n", b"\n")
+                self.assertEqual(hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest(), pin)
+
+
 class PaperAppendix(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

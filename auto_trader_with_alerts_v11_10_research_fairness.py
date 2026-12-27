@@ -14,7 +14,7 @@ Design goals:
 - 15-minute stagnant positions can exit when market-cap structure is weak.
 - V11.1 cross-checks DEX Screener with GeckoTerminal before execution.
 - V11.1 samples Jupiter round-trip execution twice and rejects anomalous quotes.
-- Birdeye aggregate Smart Money and candidate-specific X activity add confirmation.
+- X and Birdeye are retired. Local wallet evidence remains independent.
 - Runner profit floors help keep genuine runners from fading back to near-flat exits.
 - V11.5.1 disables continuous 13-influencer X polling; targeted Token-X remains on-demand.
 - V11.5.2 observes Helius holder count/growth and market-cap-per-holder without changing entry gates.
@@ -170,8 +170,6 @@ _ALERT_LAST_SENT = {}
 
 # V11.1 short-lived in-process caches. These reduce paid/API traffic while keeping
 # the trading loop responsive. None of these files or caches can place trades.
-_BIRDEYE_SMART_CACHE = {"fetched_at": 0.0, "tokens": {}}
-_TOKEN_SOCIAL_CACHE = {}
 _GECKO_PRICE_CACHE = {}
 _TOKEN_DECIMALS_CACHE = {}
 _API_WARNING_LAST = {}
@@ -303,9 +301,8 @@ DEFAULTS = {
     "BIRDEYE_SMART_MONEY_MAX_PENALTY": 10.0,
     "BIRDEYE_MIN_SMART_TRADERS": 2,
 
-    # Candidate-specific X search. Uses the existing X_BEARER_TOKEN.
-    # Only the top quant-valid candidates are searched to control cost.
-    "TOKEN_SOCIAL_ENABLED": 1,
+    # Old settings can be read, but cannot reactivate retired providers.
+    "TOKEN_SOCIAL_ENABLED": 0,
     "TOKEN_SOCIAL_TOP_N": 2,
     "TOKEN_SOCIAL_LOOKBACK_MINUTES": 30,
     "TOKEN_SOCIAL_CACHE_SECONDS": 300,
@@ -2061,22 +2058,28 @@ def surge_signal_base_row(signal):
 
 def direct_token_market_snapshot(token_address):
     """
-    Used only when a tracked surge is no longer present in the normal scan.
-    This is read-only and never affects entry/exit decisions.
+    Shared by surge monitoring and the paper lab fallback for absent candidates.
+    DEX marks are indicative only. Never invert a quote-side price.
 
     V11.5.3 captures price + market cap from the SAME DEX request so forward
     performance can later be analyzed by both price return and MC trajectory.
     """
-    pairs = ms.get_token_pairs(token_address)
-    pair = ms.choose_best_pair(pairs)
+    try:
+        pair = ms.get_requested_pair(token_address)
+    except Exception:
+        return {"mark_status": "UNAVAILABLE", "reason": "LOOKUP_FAILED",
+                "price_usd": None, "market_cap": None}
 
     if not pair:
         return {
-            "price_usd": 0.0,
-            "market_cap": 0.0,
+            "mark_status": "UNAVAILABLE",
+            "reason": "NO_QUALIFIED_PAIR",
+            "price_usd": None,
+            "market_cap": None,
         }
 
     return {
+        **ms.pair_provenance(pair),
         "price_usd": scanner_safe_number(pair.get("priceUsd")),
         "market_cap": scanner_safe_number(
             pair.get("marketCap") or pair.get("fdv")
@@ -2085,10 +2088,8 @@ def direct_token_market_snapshot(token_address):
 
 
 def direct_token_price(token_address):
-    """Backward-compatible price-only wrapper."""
-    return safe_number(
-        direct_token_market_snapshot(token_address).get("price_usd")
-    )
+    """An unavailable DEX mark has no numeric price."""
+    return direct_token_market_snapshot(token_address)["price_usd"]
 
 
 def register_surge_signals(candidates, settings):
@@ -4536,8 +4537,7 @@ def scan_candidates(settings):
 
     for token_address in addresses:
         try:
-            pairs = ms.get_token_pairs(token_address)
-            pair = ms.choose_best_pair(pairs)
+            pair = ms.get_requested_pair(token_address)
 
             if not pair:
                 continue
@@ -4548,10 +4548,7 @@ def scan_candidates(settings):
                 continue
 
             base = pair.get("baseToken", {})
-            actual_address = base.get(
-                "address",
-                token_address,
-            )
+            actual_address = base["address"]
 
             market_cap = scanner_safe_number(
                 pair.get("marketCap")
@@ -4568,7 +4565,7 @@ def scan_candidates(settings):
                 "symbol": base.get("symbol", "?"),
                 "name": base.get("name", "?"),
                 "token_address": actual_address,
-                "pair_address": pair.get("pairAddress", ""),
+                **ms.pair_provenance(pair),
                 "dex": pair.get("dexId", "?"),
                 "price_usd": scanner_safe_number(
                     pair.get("priceUsd")
@@ -4980,25 +4977,11 @@ def apply_social_scores(candidates, settings):
     momentum score used by entry gates. The direct/eco score is converted to
     a bounded bonus used for ranking and modest size modulation.
     """
-    social_scores = load_social_sentiment(settings)
-    weight = float(settings.get("SOCIAL_SCORE_WEIGHT", 0.15))
-    max_bonus = abs(float(settings.get("SOCIAL_MAX_BONUS", 15.0)))
-
+    # The retired macro X monitor must not feed old cache values into fresh scores.
     for c in candidates:
         quant = safe_number(c.get("momentum_score"))
-        social, source = candidate_social_score(
-            c, social_scores, settings
-        )
-        raw_bonus = social * weight
-        bonus = max(-max_bonus, min(max_bonus, raw_bonus))
-
-        c["quant_score_raw"] = quant
-        c["social_score"] = social
-        c["social_score_source"] = source
-        c["social_score_bonus"] = bonus
-
-        # IMPORTANT: c["momentum_score"] stays quant-only in V11.
-        c["composite_score"] = quant + bonus
+        c.update(quant_score_raw=quant, social_score=0.0, social_score_source="DISABLED",
+                 social_score_bonus=0.0, composite_score=quant)
 
     return candidates
 
@@ -5282,184 +5265,13 @@ def _warn_api_once(key, message, cooldown_seconds=1800):
         _API_WARNING_LAST[key] = now
 
 
-def load_birdeye_smart_money(settings):
-    """Fetch/caches Birdeye aggregate Smart Money token flow (optional)."""
-    if not bool(settings.get("BIRDEYE_SMART_MONEY_ENABLED", 1)):
-        return {}
-
-    api_key = str(os.getenv("BIRDEYE_API_KEY") or "").strip()
-    if not api_key:
-        _warn_api_once("birdeye-key", "Birdeye Smart Money inactive: BIRDEYE_API_KEY not set.")
-        return {}
-
-    now = time.time()
-    refresh = float(settings.get("BIRDEYE_SMART_MONEY_REFRESH_SECONDS", 300))
-    if now - _BIRDEYE_SMART_CACHE.get("fetched_at", 0.0) < refresh:
-        return _BIRDEYE_SMART_CACHE.get("tokens", {})
-
-    interval = str(os.getenv("BIRDEYE_SMART_MONEY_INTERVAL") or "1d").strip()
-    style = str(os.getenv("BIRDEYE_SMART_MONEY_TRADER_STYLE") or "trenchers").strip()
-    merged = {}
-
-    try:
-        for sort_by in ("smart_traders_no", "net_flow"):
-            r = requests.get(
-                "https://public-api.birdeye.so/smart-money/v1/token/list",
-                headers={"X-API-KEY": api_key, "x-chain": "solana", "Accept": "application/json"},
-                params={
-                    "interval": interval,
-                    "trader_style": style,
-                    "sort_by": sort_by,
-                    "sort_type": "desc",
-                    "offset": 0,
-                    "limit": 20,
-                },
-                timeout=20,
-            )
-            if not r.ok:
-                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:250]}")
-            body = r.json()
-            for row in body.get("data") or []:
-                token = str(row.get("token") or "")
-                if not token:
-                    continue
-                current = merged.get(token, {})
-                # Same token can appear in both rankings; do not double-count flow.
-                merged[token] = {
-                    "token": token,
-                    "symbol": str(row.get("symbol") or current.get("symbol") or ""),
-                    "net_flow": safe_number(row.get("net_flow", current.get("net_flow"))),
-                    "smart_traders_no": max(
-                        int(safe_number(row.get("smart_traders_no"))),
-                        int(safe_number(current.get("smart_traders_no"))),
-                    ),
-                    "trader_style": str(row.get("trader_style") or current.get("trader_style") or style),
-                    "market_cap": safe_number(row.get("market_cap", current.get("market_cap"))),
-                    "liquidity": safe_number(row.get("liquidity", current.get("liquidity"))),
-                }
-
-        _BIRDEYE_SMART_CACHE["fetched_at"] = now
-        _BIRDEYE_SMART_CACHE["tokens"] = merged
-        return merged
-    except Exception as exc:
-        _warn_api_once("birdeye-fetch", f"Birdeye Smart Money warning: {exc}", 900)
-        return _BIRDEYE_SMART_CACHE.get("tokens", {})
-
-
-def candidate_birdeye_smart_score(candidate, token_map, settings):
-    row = token_map.get(str(candidate.get("token_address") or ""))
-    if not row:
-        return 0.0, None
-
-    flow = safe_number(row.get("net_flow"))
-    traders = int(safe_number(row.get("smart_traders_no")))
-    min_traders = int(settings.get("BIRDEYE_MIN_SMART_TRADERS", 2))
-    max_bonus = float(settings.get("BIRDEYE_SMART_MONEY_MAX_BONUS", 15.0))
-    max_penalty = float(settings.get("BIRDEYE_SMART_MONEY_MAX_PENALTY", 10.0))
-
-    points = 0.0
-    if flow > 0:
-        points += 2.0
-        if flow >= 500:
-            points += 1.0
-        if flow >= 2_500:
-            points += 2.0
-        if flow >= 10_000:
-            points += 2.0
-    elif flow < 0:
-        points -= min(max_penalty, 2.0 + min(8.0, abs(flow) / 2_500.0))
-
-    if traders >= min_traders:
-        points += 2.0
-    if traders >= 5:
-        points += 2.0
-    if traders >= 10:
-        points += 2.0
-    if traders >= 25:
-        points += 1.0
-    if str(row.get("trader_style") or "").lower() == "trenchers":
-        points += 1.0
-
-    points = max(-max_penalty, min(max_bonus, points))
-    return points, row
-
-
-def apply_birdeye_smart_money_scores(candidates, settings):
-    token_map = load_birdeye_smart_money(settings)
-    for c in candidates:
-        bonus, detail = candidate_birdeye_smart_score(c, token_map, settings)
-        c["birdeye_smart_bonus"] = bonus
-        c["birdeye_smart_detail"] = detail or {}
-        c["composite_score"] = safe_number(c.get("composite_score", c.get("momentum_score"))) + bonus
-        c["entry_priority_score"] = safe_number(c.get("entry_priority_score", c.get("momentum_score"))) + bonus
+def clear_retired_feeds(candidates):
+    """Never read credentials, cached responses or network data for retired sources."""
+    for candidate in candidates:
+        for source in ("birdeye_smart", "token_social"):
+            candidate[source + "_bonus"] = 0.0
+            candidate[source + "_detail"] = {"status": "DISABLED"}
     return candidates
-
-
-def _normalize_post_text(text):
-    value = re.sub(r"https?://\S+", "", str(text or "").lower())
-    value = re.sub(r"\s+", " ", value).strip()
-    return value
-
-
-
-X_API_USAGE_FIELDS = [
-    "requested_at",
-    "date_local",
-    "source",
-    "endpoint",
-    "symbol",
-    "token_address",
-    "http_status",
-    "success",
-    "posts_returned",
-    "bonus",
-    "cache_hit",
-]
-
-
-def log_x_api_usage(
-    settings,
-    *,
-    source,
-    endpoint,
-    symbol="",
-    token_address="",
-    http_status="",
-    success=0,
-    posts_returned=0,
-    bonus=0.0,
-    cache_hit=0,
-):
-    """
-    Audit actual X API usage without writing bearer tokens, headers, or secrets.
-    One row = one targeted lookup attempt. Cached results are logged separately
-    only when explicitly requested with cache_hit=1.
-    """
-    if not bool(settings.get("X_API_USAGE_LOG_ENABLED", 1)):
-        return
-
-    try:
-        exists = X_API_USAGE_FILE.exists()
-        now = datetime.now()
-        with X_API_USAGE_FILE.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=X_API_USAGE_FIELDS)
-            if not exists:
-                writer.writeheader()
-            writer.writerow({
-                "requested_at": now.isoformat(),
-                "date_local": now.date().isoformat(),
-                "source": source,
-                "endpoint": endpoint,
-                "symbol": symbol,
-                "token_address": token_address,
-                "http_status": http_status,
-                "success": int(bool(success)),
-                "posts_returned": int(safe_number(posts_returned)),
-                "bonus": safe_number(bonus),
-                "cache_hit": int(bool(cache_hit)),
-            })
-    except Exception as exc:
-        print(f"  X usage log warning: {exc}")
 
 
 def x_api_daily_stats(report_date=None):
@@ -5512,188 +5324,6 @@ def x_api_daily_stats(report_date=None):
     return summary
 
 
-def token_social_signal(candidate, settings):
-    """Candidate-specific X mention velocity. Confirmation only; never bypasses quant gates."""
-    if not bool(settings.get("TOKEN_SOCIAL_ENABLED", 1)):
-        return {"bonus": 0.0, "status": "DISABLED"}
-
-    bearer = str(os.getenv("X_BEARER_TOKEN") or "").strip()
-    if not bearer:
-        _warn_api_once("x-token-key", "Token social inactive: X_BEARER_TOKEN not set.")
-        return {"bonus": 0.0, "status": "NO_KEY"}
-
-    token = str(candidate.get("token_address") or "")
-    symbol = str(candidate.get("symbol") or "").strip()
-    if not token:
-        return {"bonus": 0.0, "status": "NO_TOKEN"}
-
-    cache_seconds = float(settings.get("TOKEN_SOCIAL_CACHE_SECONDS", 300))
-    cached = _TOKEN_SOCIAL_CACHE.get(token)
-    if cached and time.time() - cached.get("fetched_at", 0.0) < cache_seconds:
-        return cached.get("result", {"bonus": 0.0, "status": "CACHE_EMPTY"})
-
-    terms = [f'"{token}"']
-    if symbol and 2 <= len(symbol) <= 15 and re.fullmatch(r"[A-Za-z0-9_]+", symbol):
-        terms.append(f'"${symbol}"')
-    query = "(" + " OR ".join(terms) + ") -is:retweet"
-
-    try:
-        r = requests.get(
-            "https://api.x.com/2/tweets/search/recent",
-            headers={"Authorization": f"Bearer {bearer}"},
-            params={
-                "query": query,
-                "max_results": 10,
-                "tweet.fields": "created_at,author_id,public_metrics",
-            },
-            timeout=20,
-        )
-        if not r.ok:
-            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:250]}")
-        posts = r.json().get("data") or []
-
-        now = datetime.now(timezone.utc)
-        lookback = float(settings.get("TOKEN_SOCIAL_LOOKBACK_MINUTES", 30))
-        rows = []
-        for post in posts:
-            dt = _parse_utc(post.get("created_at"))
-            if dt is None:
-                continue
-            age = max(0.0, (now - dt).total_seconds() / 60.0)
-            if age <= lookback:
-                rows.append((age, post))
-
-        posts10 = [p for age, p in rows if age <= 10]
-        posts30 = [p for age, p in rows if age <= 30]
-        authors10 = {str(p.get("author_id") or "") for p in posts10 if p.get("author_id")}
-        authors30 = {str(p.get("author_id") or "") for p in posts30 if p.get("author_id")}
-        contract_mentions = sum(token.lower() in str(p.get("text") or "").lower() for p in posts30)
-
-        recent_rate = len(posts10) / 10.0
-        older_count = max(0, len(posts30) - len(posts10))
-        older_rate = older_count / 20.0
-        velocity_ratio = recent_rate / max(0.05, older_rate)
-
-        normalized = [_normalize_post_text(p.get("text")) for p in posts30]
-        unique_texts = len({x for x in normalized if x})
-        duplicate_ratio = 0.0 if not normalized else max(0.0, 1.0 - unique_texts / len(normalized))
-
-        engagement = 0
-        for p in posts30:
-            m = p.get("public_metrics") or {}
-            engagement += sum(int(safe_number(m.get(k))) for k in ("like_count", "retweet_count", "reply_count", "quote_count"))
-
-        points = 0.0
-        if len(posts10) >= 2: points += 2
-        if len(posts10) >= 4: points += 2
-        if len(authors10) >= 2: points += 2
-        if len(authors10) >= 4: points += 2
-        if contract_mentions >= 1: points += 2
-        if contract_mentions >= 3: points += 1
-        if velocity_ratio >= 1.5: points += 1
-        if velocity_ratio >= 2.5: points += 1
-        if engagement >= 10: points += 1
-        if duplicate_ratio >= 0.50: points -= 3
-
-        max_bonus = float(settings.get("TOKEN_SOCIAL_MAX_BONUS", 12.0))
-        bonus = max(0.0, min(max_bonus, points))
-        top_posts = []
-        for age, p in sorted(rows, key=lambda x: x[0])[:5]:
-            m = p.get("public_metrics") or {}
-            post_engagement = sum(
-                int(safe_number(m.get(k)))
-                for k in ("like_count", "retweet_count", "reply_count", "quote_count")
-            )
-            top_posts.append({
-                "age_minutes": round(age, 1),
-                "author_id": str(p.get("author_id") or ""),
-                "engagement": post_engagement,
-                "text": str(p.get("text") or "").replace("\n", " ")[:240],
-            })
-
-        result = {
-            "bonus": bonus,
-            "status": "OK",
-            "posts_10m": len(posts10),
-            "posts_30m": len(posts30),
-            "unique_authors_10m": len(authors10),
-            "unique_authors_30m": len(authors30),
-            "contract_mentions": contract_mentions,
-            "velocity_ratio": velocity_ratio,
-            "duplicate_ratio": duplicate_ratio,
-            "engagement": engagement,
-            "top_posts": top_posts,
-            "query": query,
-        }
-        log_x_api_usage(
-            settings,
-            source="TOKEN_X",
-            endpoint="/2/tweets/search/recent",
-            symbol=symbol,
-            token_address=token,
-            http_status=r.status_code,
-            success=1,
-            posts_returned=len(posts),
-            bonus=bonus,
-            cache_hit=0,
-        )
-        _TOKEN_SOCIAL_CACHE[token] = {"fetched_at": time.time(), "result": result}
-        return result
-    except Exception as exc:
-        status_code = ""
-        try:
-            status_code = r.status_code
-        except Exception:
-            pass
-        log_x_api_usage(
-            settings,
-            source="TOKEN_X",
-            endpoint="/2/tweets/search/recent",
-            symbol=symbol,
-            token_address=token,
-            http_status=status_code,
-            success=0,
-            posts_returned=0,
-            bonus=0.0,
-            cache_hit=0,
-        )
-        _warn_api_once("x-token-search", f"Token-specific X search warning: {exc}", 900)
-        result = {"bonus": 0.0, "status": "ERROR"}
-        _TOKEN_SOCIAL_CACHE[token] = {"fetched_at": time.time(), "result": result}
-        return result
-
-
-def apply_token_social_scores(candidates, settings):
-    if not bool(settings.get("TOKEN_SOCIAL_ENABLED", 1)):
-        return candidates
-
-    eligible = []
-    for c in candidates:
-        if str(c.get("momentum_state") or "").upper() != "SURGING":
-            continue
-        paths = _entry_path_checks(c, settings)
-        if paths["NORMAL"]["passed"] or paths["EARLY_ACCEL"]["passed"]:
-            eligible.append(c)
-
-    eligible.sort(key=lambda c: safe_number(c.get("entry_priority_score", c.get("momentum_score"))), reverse=True)
-    top_n = max(0, int(settings.get("TOKEN_SOCIAL_TOP_N", 2)))
-    selected_ids = {id(c) for c in eligible[:top_n]}
-
-    for c in candidates:
-        if id(c) in selected_ids:
-            sig = token_social_signal(c, settings)
-        else:
-            sig = {"bonus": 0.0, "status": "NOT_QUERIED"}
-        bonus = safe_number(sig.get("bonus"))
-        c["token_social_bonus"] = bonus
-        c["token_social_detail"] = sig
-        c["composite_score"] = safe_number(c.get("composite_score", c.get("momentum_score"))) + bonus
-        c["entry_priority_score"] = safe_number(c.get("entry_priority_score", c.get("momentum_score"))) + bonus
-    return candidates
-
-
-
-# ============================================================
 # V11.6 GPT-5.6 LUNA — BOUNDED SECONDARY CONFIRMATION
 # ============================================================
 
@@ -5830,7 +5460,6 @@ def _trajectory_summary(points):
 
 
 def _ai_candidate_payload(candidate, settings):
-    token_x = candidate.get("token_social_detail") or {}
     whales = candidate.get("whale_activity") or []
     token = str(candidate.get("token_address") or "")
     history = _recent_token_snapshot_history(token, max_points=6)
@@ -5898,25 +5527,6 @@ def _ai_candidate_payload(candidate, settings):
         "confirmations": {
             "verified_whale_bonus": safe_number(candidate.get("whale_score_bonus")),
             "verified_whales": whale_summary,
-            "targeted_x_bonus": safe_number(candidate.get("token_social_bonus")),
-            "targeted_x": {
-                "status": token_x.get("status", ""),
-                "posts_10m": int(safe_number(token_x.get("posts_10m"))),
-                "posts_30m": int(safe_number(token_x.get("posts_30m"))),
-                "unique_authors_10m": int(
-                    safe_number(token_x.get("unique_authors_10m"))
-                ),
-                "unique_authors_30m": int(
-                    safe_number(token_x.get("unique_authors_30m"))
-                ),
-                "contract_mentions": int(
-                    safe_number(token_x.get("contract_mentions"))
-                ),
-                "velocity_ratio": safe_number(token_x.get("velocity_ratio")),
-                "duplicate_ratio": safe_number(token_x.get("duplicate_ratio")),
-                "engagement": int(safe_number(token_x.get("engagement"))),
-                "recent_posts": (token_x.get("top_posts") or [])[:5],
-            },
         },
         "important_constraints": {
             "quant_gates_already_passed": True,
@@ -6044,10 +5654,8 @@ def luna_candidate_review(candidate, settings):
         "and holder breadth are strengthening or deteriorating across recent scans. "
         "Treat reacceleration as potentially constructive when a previously extended "
         "token reset and independently re-qualified. Evaluate verified whale activity "
-        "in context of freshness and liquidity. For targeted-X evidence, consider author "
-        "diversity, velocity, engagement, duplicate behavior, and the actual recent post "
-        "text; distinguish organic discussion from repetitive promotional hype. Missing "
-        "data is uncertainty, not negative evidence. Do not invent facts, future prices, "
+        "in context of freshness and liquidity. Treat missing inputs as uncertain. "
+        "Do not invent facts, future prices, "
         "or precise probabilities. The continuation band is a qualitative research label "
         "for expected near-term momentum persistence, not a calibrated probability. Keep "
         "summary, strengths, and risks concise and evidence-based."
@@ -6768,27 +6376,8 @@ def log_confirmation_feeds(candidates, settings):
 
         eligible, entry_path = _confirmation_entry_context(c, settings)
 
-        # 1) Existing 13-account macro/ecosystem social layer.
-        social_source = str(c.get("social_score_source") or "NONE")
-        social_score = safe_number(c.get("social_score"))
-        social_bonus = safe_number(c.get("social_score_bonus"))
-        social_hit = social_source not in {"", "NONE"} and abs(social_score) > 0
         _append_confirmation_feed(
-            c,
-            "MACRO_SOCIAL",
-            "HIT" if social_hit else "NO_HIT",
-            social_bonus,
-            (
-                f"{social_source} sentiment {social_score:+.2f}"
-                if social_hit
-                else "No direct token/SOL-ecosystem sentiment match"
-            ),
-            {
-                "score": social_score,
-                "score_source": social_source,
-                "bonus": social_bonus,
-            },
-            settings,
+            c, "MACRO_SOCIAL", "DISABLED", 0.0, "Provider retired", {"status": "DISABLED"}, settings,
         )
 
         # 2) Local verified SmartMoneyMonitor / Helius wallet layer.
@@ -6844,58 +6433,10 @@ def log_confirmation_feeds(candidates, settings):
             settings,
         )
 
-        # 3) Birdeye aggregate Smart Money layer.
-        b = c.get("birdeye_smart_detail") or {}
-        b_bonus = safe_number(c.get("birdeye_smart_bonus"))
-        if b:
-            smart_traders = int(safe_number(b.get("smart_traders_no")))
-            net_flow = safe_number(b.get("net_flow"))
-            b_status = "HIT" if b_bonus != 0 or smart_traders > 0 else "OBSERVED_ZERO"
-            b_summary = (
-                f"{smart_traders} smart trader(s); "
-                f"net flow ${net_flow:+,.0f}; "
-                f"style {b.get('trader_style') or '—'}"
-            )
-        else:
-            b_status = "NO_HIT"
-            b_summary = "Token not present in current Birdeye Smart Money rankings"
-
-        _append_confirmation_feed(
-            c,
-            "BIRDEYE",
-            b_status,
-            b_bonus,
-            b_summary,
-            b,
-            settings,
-        )
-
-        # 4) Candidate-specific X search. Only log actual queries.
-        x = c.get("token_social_detail") or {}
-        x_status = str(x.get("status") or "NOT_QUERIED")
-        if x_status != "NOT_QUERIED":
-            x_bonus = safe_number(c.get("token_social_bonus"))
-            if x_status == "OK":
-                x_summary = (
-                    f"{int(safe_number(x.get('posts_10m')))} posts/10m, "
-                    f"{int(safe_number(x.get('posts_30m')))} posts/30m; "
-                    f"{int(safe_number(x.get('unique_authors_10m')))} authors/10m; "
-                    f"{int(safe_number(x.get('contract_mentions')))} contract mention(s); "
-                    f"velocity {safe_number(x.get('velocity_ratio')):.2f}x"
-                )
-                display_status = "HIT" if x_bonus > 0 else "NO_HIT"
-            else:
-                x_summary = f"Token-specific X query status: {x_status}"
-                display_status = x_status
-
+        # Keep a clear distinction between a disabled service and a negative reading.
+        for retired in ("BIRDEYE", "TOKEN_X"):
             _append_confirmation_feed(
-                c,
-                "TOKEN_X",
-                display_status,
-                x_bonus,
-                x_summary,
-                x,
-                settings,
+                c, retired, "DISABLED", 0.0, "Provider retired", {"status": "DISABLED"}, settings,
             )
 
 
@@ -7267,8 +6808,7 @@ def jupiter_liquidation_value_usdc(
 
 def held_token_momentum(token_address):
     try:
-        pairs = ms.get_token_pairs(token_address)
-        pair = ms.choose_best_pair(pairs)
+        pair = ms.get_requested_pair(token_address)
 
         if not pair:
             return None
@@ -7296,6 +6836,7 @@ def held_token_momentum(token_address):
             )
 
         return {
+            **ms.pair_provenance(pair),
             "score": score,
             "score_delta": score - previous_score,
             "price_usd": scanner_safe_number(pair.get("priceUsd")),
@@ -8247,7 +7788,9 @@ def first_detection_paper_cycle(candidates, settings, api_key, scan_sequence):
             or os.getenv("PAPER_FIRST_DETECTION_MOMENTUM_ENABLED") != "1"):
         return {"status": "DISABLED"}
     try:
+        from research.paper_mark_identity import require_indicative_roster
         from research.first_detection_momentum import run
+        require_indicative_roster(candidates)
         return run(
             [dict(candidate) for candidate in candidates], dict(settings),
             scan_sequence=scan_sequence,
@@ -8446,8 +7989,7 @@ def run_cycle(
     # CRYP29_EARLY_CALL_END
     candidates = apply_social_scores(candidates, settings)
     candidates = apply_whale_scores(candidates, settings)
-    candidates = apply_birdeye_smart_money_scores(candidates, settings)
-    candidates = apply_token_social_scores(candidates, settings)
+    candidates = clear_retired_feeds(candidates)
 
     # V11.5: extended tokens are tracked across cycles. A later reset is marked
     # REACCEL READY only when the existing NORMAL/EARLY quant rules pass again.
@@ -8493,6 +8035,24 @@ def run_cycle(
     # V11.9 paper laboratory: independent virtual portfolios share this
     # enriched candidate stream. The lab receives no signer and cannot swap.
     if bool(settings.get("PAPER_RESEARCH_ENABLED", 1)):
+        try:
+            from research.paper_mark_identity import require_indicative_roster
+            require_indicative_roster(candidates)
+        except Exception:
+            # Do not let a failed mark check fall through to later consumers.
+            for candidate in candidates:
+                if isinstance(candidate, dict):
+                    candidate["paper_actions"] = [{
+                        "model": "research", "action": "PASS",
+                        "reason": "candidate mark unavailable",
+                    }]
+            print("  PAPER RESEARCH WARNING: candidate mark unavailable")
+            if not settings.get("LIVE_TRADING", False):
+                try:
+                    paper_lab.manage_held_from_roster(candidates)
+                except Exception as exc:
+                    print(f"  PAPER RESEARCH WARNING: held review unavailable ({type(exc).__name__})")
+            return
         for candidate in candidates:
             candidate["research_entry_path"] = surge_entry_path(candidate, settings)
         try:
@@ -8722,18 +8282,8 @@ def print_settings(settings, wallet_address):
         f"1h {settings['EARLY_ACCEL_MIN_1H_PCT']:+.1f}%.."
         f"{settings['EARLY_ACCEL_MAX_1H_PCT']:+.1f}%"
     )
-    print(
-        f"Social confirmation:    weight {settings.get('SOCIAL_SCORE_WEIGHT', 0.15):.2f} | "
-        f"cap +/-{settings.get('SOCIAL_MAX_BONUS', 15):.0f} | quant gate unchanged"
-    )
-    print(
-        f"Smart-money confirm:    local max +{settings.get('SMART_MONEY_MAX_BONUS', 25):.0f} | "
-        f"Birdeye max +{settings.get('BIRDEYE_SMART_MONEY_MAX_BONUS', 15):.0f}"
-    )
-    print(
-        f"Token-specific X:       top {settings.get('TOKEN_SOCIAL_TOP_N', 2)} candidates | "
-        f"max +{settings.get('TOKEN_SOCIAL_MAX_BONUS', 12):.0f}"
-    )
+    print(f"Local smart money maximum +{settings.get('SMART_MONEY_MAX_BONUS', 25):.0f}")
+    print("X and Birdeye are disabled. Historical usage records are retained.")
     print(
         f"Luna AI confirmation:   "
         f"{'ENABLED' if settings.get('AI_CONFIRMATION_ENABLED', 1) else 'OFF'} | "
@@ -8796,20 +8346,6 @@ def print_settings(settings, wallet_address):
     print(
         f"False-negative review:  "
         f"{'ENABLED' if settings.get('MISSED_OPPORTUNITY_REPORT_ENABLED', 1) else 'OFF'}"
-    )
-    print(
-        f"Macro influencer X:      "
-        f"{'ENABLED' if settings.get('SOCIAL_SENTIMENT_ENABLED', 0) else 'OFF (do not run separate monitor)'}"
-    )
-    print(
-        f"Targeted Token-X:        "
-        f"{'ENABLED' if settings.get('TOKEN_SOCIAL_ENABLED', 1) else 'OFF'} | "
-        f"top {int(settings.get('TOKEN_SOCIAL_TOP_N', 2))} | "
-        f"cache {int(settings.get('TOKEN_SOCIAL_CACHE_SECONDS', 300))}s"
-    )
-    print(
-        f"X request audit:         "
-        f"{'ENABLED' if settings.get('X_API_USAGE_LOG_ENABLED', 1) else 'OFF'}"
     )
     print(
         f"Holder metrics:          "

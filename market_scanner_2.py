@@ -4,6 +4,7 @@ import json
 import time
 import requests
 from datetime import datetime
+from research.paper_mark_identity import _positive_usd, _solana_key
 
 # =========================================================
 # CRYPTO TRACKER - MARKET SCANNER V4
@@ -136,6 +137,51 @@ def get_token_pairs(address):
         f"{DEXSCREENER_BASE}/token-pairs/v1/"
         f"solana/{address}"
     )
+
+
+def get_requested_pair(token_address):
+    """Select only a Solana pool reporting USD for the requested base mint."""
+    if not _solana_key(token_address):
+        return None
+    pairs = get_token_pairs(token_address)
+    if type(pairs) is not list:
+        return None
+    seen = {}
+    eligible = []
+    for pair in pairs:
+        if type(pair) is not dict or pair.get("chainId") != "solana":
+            continue
+        address = pair.get("pairAddress")
+        if not _solana_key(address):
+            continue
+        # A repeated pool with different metadata is ambiguous, even if just
+        # one record claims the requested orientation.
+        if address in seen:
+            if json.dumps(seen[address], sort_keys=True) != json.dumps(pair, sort_keys=True):
+                return None
+            continue
+        seen[address] = pair
+        base, quote = pair.get("baseToken"), pair.get("quoteToken")
+        if type(base) is not dict or base.get("address") != token_address:
+            continue
+        if type(quote) is not dict or not _solana_key(quote.get("address")):
+            continue
+        if len({token_address, quote["address"], address}) != 3:
+            continue
+        liquidity = pair.get("liquidity")
+        if type(liquidity) is not dict or not _positive_usd(liquidity.get("usd")):
+            continue
+        if _positive_usd(pair.get("priceUsd")):
+            eligible.append(pair)
+    return max(eligible, key=lambda p: float(p["liquidity"]["usd"]), default=None)
+
+
+def pair_provenance(pair):
+    """Attach to an in-memory observation without changing historical CSV schemas."""
+    return dict(mark_status="INDICATIVE", source_price_usd=pair["priceUsd"],
+                chain=pair["chainId"], pair_address=pair["pairAddress"],
+                base_mint=pair["baseToken"]["address"], quote_mint=pair["quoteToken"]["address"],
+                price_unit="USD_PER_BASE_TOKEN")
 
 
 def choose_best_pair(pairs):
@@ -675,9 +721,7 @@ def scan_market():
     for token_address in addresses:
 
         try:
-            pairs = get_token_pairs(token_address)
-
-            pair = choose_best_pair(pairs)
+            pair = get_requested_pair(token_address)
 
             if not pair:
                 continue
@@ -693,10 +737,7 @@ def scan_market():
 
             base = pair.get("baseToken", {})
 
-            actual_address = base.get(
-                "address",
-                token_address
-            )
+            actual_address = base["address"]
 
             market_cap = safe_number(
                 pair.get("marketCap")

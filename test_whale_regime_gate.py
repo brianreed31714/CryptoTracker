@@ -65,7 +65,7 @@ class WhaleRegimeGate(unittest.TestCase):
     def test_shared_quote_buy_restart_and_risk_off_stop(self):
         result = self.run_new(sequence=1)
         self.assertEqual(result[wrapper.WHALE_REGIME_ID]["status"], "EVALUATED")
-        self.assertEqual(self.calls.count(("entry", "test-mint", 1.5)), 1)
+        self.assertEqual(self.calls.count(("entry", fixtures.TEST_MINT, 1.5)), 1)
         self.assertIsNotNone(self.new_state()["models"][wrapper.WHALE_REGIME_ID]["position"])
         wrapper._book.cache_clear()
         self.run_new(sequence=2, price=.9, price_5m=-3)

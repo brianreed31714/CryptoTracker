@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import paper_research_lab_v11_10 as lab
 from research import first_detection_momentum as strategy
 from research import regime_floor55 as wrapper
+from test_paper_signal_actions import with_test_mark
 from analysis import first_detection_eod as report
 
 A = "11111111111111111111111111111112"
@@ -41,7 +42,7 @@ class FirstDetectionTests(unittest.TestCase):
             volume_acceleration=5, buy_sell_ratio_5m=5, score_delta=0,
             price_5m=39.17, price_1h=313, quant_score_raw=225, momentum_state="STRONG")
         row.update(changes)
-        return row
+        return with_test_mark(row)
 
     def quote(self, candidate, size):
         self.calls.append(("entry", candidate["token_address"], size))
@@ -226,9 +227,9 @@ class FirstDetectionTests(unittest.TestCase):
     def test_exits_continue_across_distinct_empty_producer_scans(self):
         self.run_cycle(scan_sequence=1)
         self.time += timedelta(minutes=2)
-        self.run_cycle([], scan_sequence=2, price_lookup=lambda token: {"price_usd": 1})
+        self.run_cycle([], scan_sequence=2, price_lookup=lambda token: self.candidate(price_usd=1))
         self.time += timedelta(minutes=2)
-        self.run_cycle([], scan_sequence=3, price_lookup=lambda token: {"price_usd": .9})
+        self.run_cycle([], scan_sequence=3, price_lookup=lambda token: self.candidate(price_usd=.9))
         self.assertEqual([r["action"] for r in self.events()], ["BUY", "SELL"])
         self.assertEqual(self.events()[-1]["reason"], "STOP")
 
@@ -337,7 +338,7 @@ class IntegrationTests(unittest.TestCase):
                     return dict(passed=True,worst_roundtrip_pct=99.6,
                                 samples=[dict(return_pct=99.6,token_raw=100)])
                 dispatch = native_dispatch(execution_integrity_check=lambda c,key,size,settings: quote(c,size))
-                early = dispatch([c], {"LIVE_TRADING":False}, "synthetic-quote-key", 1)
+                early = dispatch([with_test_mark(c)], {"LIVE_TRADING":False}, "synthetic-quote-key", 1)
                 result = wrapper.run_with_floor55([c],{"LIVE_TRADING":False},integrity_lookup=quote)
                 self.assertNotIn(strategy.ID, result["models"])
                 self.assertFalse(any(m["position"] for m in result["models"].values()))
@@ -353,13 +354,13 @@ class IntegrationTests(unittest.TestCase):
 
 
 class NativeDispatchTests(unittest.TestCase):
-    def test_original_producer_and_wrapper_preserved_outside_new_adapter(self):
+    def test_identity_checked_producer_and_unchanged_wrapper_outside_new_adapter(self):
         import hashlib, re
         source = Path(__file__).with_name("auto_trader_with_alerts_v11_10_research_fairness.py").read_text(encoding="utf-8")
         original = re.sub(r"# CRYP29_EARLY_DISPATCH_BEGIN\n.*?# CRYP29_EARLY_DISPATCH_END\n\n", "", source, flags=re.S)
         original = re.sub(r"    # CRYP29_EARLY_CALL_BEGIN\n.*?    # CRYP29_EARLY_CALL_END\n", "", original, flags=re.S)
         self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
-                         "aef50f204123475866c8521c000fa7d220edb2d65c01a5068c7c2284d3efeb7d")
+                         "04bf19f1a2280c917d56c197f1bbc011c8cdec4534d6e60b2a99fdbb35a8c25a")
         wrapper_source = Path(wrapper.__file__).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         self.assertEqual(hashlib.sha256(wrapper_source).hexdigest(),
                          "f77dfa4d8e3c504c35dc092ba606fb9f37950815bb6e7ec0f98c7f0698ce266e")
@@ -390,12 +391,20 @@ class NativeDispatchTests(unittest.TestCase):
                 self.assertEqual(dispatch([],settings,"unused",1)["status"],"DISABLED")
                 run.assert_not_called()
 
+    def test_no_unverified_or_duplicate_mark_enters_first_detection(self):
+        dispatch = native_dispatch()
+        row = with_test_mark(dict(token_address=A, price_usd=1))
+        with patch.dict(os.environ, {strategy.FLAG: "1"}), patch.object(strategy, "run") as run:
+            for batch in [[row, row], [dict(row, base_mint=C)], [dict(row, price_usd=0)]]:
+                self.assertEqual(dispatch(batch, {"LIVE_TRADING": False}, "unused", 1)["status"], "FAILED")
+            run.assert_not_called()
+
     def test_quote_only_wiring_copies_input_and_failure_does_not_suppress_originals(self):
         from unittest.mock import patch
         calls=[]
         dispatch=native_dispatch(execution_integrity_check=lambda *args:calls.append(("quote",args))or{},
             jupiter_liquidation_value_usdc=lambda *args:calls.append(("mark",args))or.7)
-        candidate={"token_address":A,"timestamp":"2026-12-26T16:00:00"}
+        candidate=with_test_mark({"token_address":A,"timestamp":"2026-12-26T16:00:00","price_usd":1})
         settings={"LIVE_TRADING":False}
         def run(c,s,**kwargs):
             c[0]["changed"]=True;s["changed"]=True
