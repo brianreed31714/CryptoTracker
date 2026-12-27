@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 import json, os, re, subprocess, sys, time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 import requests
 from dotenv import load_dotenv, dotenv_values
-from project_process_control import stop_project_services, project_services, exact_script_running
+from project_process_control import stop_project_services, project_services, exact_script_running, service_snapshot
 
 ROOT = Path(__file__).resolve().parent
 STATE_DIR = ROOT / "deploy" / "state"
@@ -13,6 +13,8 @@ ACTIVE_MANIFEST = STATE_DIR / "active_release.json"
 LOG_FILE = STATE_DIR / "supervisor.log"
 RESTART_REQUEST = STATE_DIR / "restart_services.request"
 RESTART_RESULT = STATE_DIR / "restart_services.result"
+SERVICE_OBSERVATION = STATE_DIR / "service_processes.json"
+EXPECTED_RESTART = STATE_DIR / "restart_services.expected.json"
 load_dotenv(ROOT / ".env.config")
 load_dotenv(ROOT / ".env", override=True)
 CHECK_SECONDS = int(os.getenv("SUPERVISOR_CHECK_SECONDS", "60"))
@@ -79,14 +81,37 @@ def ensure(name, rel, dashboard=False):
     log(f"Started {name}: {rel} pid={pid}")
     return f"STARTED pid={pid}"
 
+def publish_service_snapshot():
+    value = dict(observed_at_utc=datetime.now(timezone.utc).isoformat(), project="crypto",
+        root=str(ROOT.resolve()), identity_basis="actual_absolute_script_argument",
+        services=service_snapshot("crypto"))
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    pending = SERVICE_OBSERVATION.with_suffix(".tmp")
+    pending.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    os.replace(pending, SERVICE_OBSERVATION)
+    return value
+
+
 def handle_restart_request():
     if not RESTART_REQUEST.exists():
         return
     request = RESTART_REQUEST.read_text(encoding="utf-8").strip()
     if not request:
         raise RuntimeError("Empty restart request")
+    observed = publish_service_snapshot()
+    expected = load_json(EXPECTED_RESTART)
+    try:
+        created = datetime.fromisoformat(expected["created_at_utc"])
+        age = (datetime.now(timezone.utc) - created).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        raise RuntimeError("Missing/invalid expected restart identity; no service stopped")
+    if (expected.get("ticket") != request or expected.get("mode") != "PAPER_ONLY"
+            or expected.get("project") != "crypto" or expected.get("root") != observed["root"]
+            or not 0 <= age <= 600 or not expected.get("services")
+            or expected["services"] != observed["services"]):
+        raise RuntimeError("Expected restart identity changed; no service stopped")
     log(f"Controlled restart requested: {request}")
-    stopped = stop_project_services("crypto")
+    stopped = stop_project_services("crypto", expected=expected["services"])
     log(f"Stopped project service PIDs: {stopped}")
     # Refuse to start any service if cleanup was incomplete.
     if project_services("crypto"):
@@ -110,6 +135,7 @@ def smart_money_settings():
     return script, enabled
 
 def cycle(notify=False):
+    publish_service_snapshot()
     trader = active_trader()
     s = {}
     s["Deployment Agent"] = ensure("Deployment Agent", AGENT)

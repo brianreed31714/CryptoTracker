@@ -83,3 +83,22 @@ Record a concrete blocker rather than bypassing process identity or CI.
 Rollback reconciles any open new-book position, disables only the new opt-in and
 preserves its ledger. A helper rollback must pair matching helper/report metadata
 while stopped; never restore old balances over newer cycles.
+
+## Guarded Windows process identity
+
+The CRYP-29 restart dependency matches the actual absolute Python script argument
+inside the canonical checkout. A diagnostic command body, another checkout,
+relative path, backup, or argument mentioning a service is not a service identity.
+The supervisor publishes a private `deploy/state/service_processes.json` snapshot
+with PID, creation time, canonical script, parent PID and command hash. Raw command
+lines and credentials are not published.
+
+Before using the existing restart request, the authorized release coordinator must
+write `deploy/state/restart_services.expected.json` with the exact fresh snapshot's
+`services`, matching `root`, `project: crypto`, `mode: PAPER_ONLY`, the request's
+`ticket`, and an aware `created_at_utc` no more than ten minutes old. The supervisor
+compares every target before stopping anything and rechecks each PID immediately
+before termination. Missing, stale or changed identity fails before process control.
+This evidence does not grant restart approval. Existing approval, CI, source and
+paper checks still apply. Legacy bare restart requests must supply this evidence;
+they cannot bypass the identity gate. No other project supervisor is changed.
