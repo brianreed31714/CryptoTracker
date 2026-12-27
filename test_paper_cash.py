@@ -94,6 +94,15 @@ class Cash(unittest.TestCase):
         self.quote.assert_not_called()
         self.assertFalse(lab.TRADE_FILE.exists())
 
+    def test_missing_inventory_cannot_receive_default_cash(self):
+        for models in ({}, {"balanced_ev": {"starting_equity": 15, "realized_pnl": 0}}):
+            lab._save_state({"models": models})
+            before = lab.STATE_FILE.read_bytes()
+            with self.assertRaisesRegex(ValueError, "Incomplete paper inventory"):
+                self.cycle()
+            self.assertEqual(before, lab.STATE_FILE.read_bytes())
+            self.quote.assert_not_called()
+
     def test_no_automatic_reseed(self):
         lab.EQUITY_FILE.write_text("prior", encoding="utf-8")
         with self.assertRaises(ValueError):

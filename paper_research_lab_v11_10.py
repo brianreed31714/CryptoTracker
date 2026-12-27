@@ -1399,19 +1399,16 @@ def _run_paper_research(
     starting_equity = _num(os.getenv("PAPER_STARTING_EQUITY_USDC", "15"), 15)
     state = _load_state(starting_equity)
 
+    # Only a genuinely new ledger may receive initial capital. A missing book
+    # in an existing inventory must never be recreated from the default seed.
+    models = state.get("models")
+    if not isinstance(models, dict) or any(
+        not isinstance(models.get(name), dict)
+        or not {"position", "starting_equity", "realized_pnl"} <= models[name].keys()
+        for name in MODEL_SPECS
+    ):
+        raise ValueError("Incomplete paper inventory")
     for name in MODEL_SPECS:
-        state.setdefault("models", {}).setdefault(name, {
-            "starting_equity": starting_equity,
-            "realized_pnl": 0.0,
-            "peak_equity": starting_equity,
-            "max_drawdown_pct": 0.0,
-            "completed": 0,
-            "wins": 0,
-            "losses": 0,
-            "position": None,
-            "shadow_positions": [],
-            "shadow_last_entry": {},
-        })
         state["models"][name].setdefault("shadow_positions", [])
         state["models"][name].setdefault("shadow_last_entry", {})
 
