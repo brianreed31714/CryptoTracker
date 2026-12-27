@@ -362,6 +362,12 @@ class CollectorTests(unittest.TestCase):
 
 
 class LabAdapterTests(unittest.TestCase):
+    @staticmethod
+    def inventory(lab):
+        return {"models": {name: dict(starting_equity=15, realized_pnl=0, position=None,
+                                      completed=0, wins=0, losses=0, peak_equity=15,
+                                      max_drawdown_pct=0) for name in lab.MODEL_SPECS}}
+
     def test_lab_to_collector_to_ledger_end_to_end(self):
         import paper_research_lab_v11_10 as lab
         with tempfile.TemporaryDirectory() as temp:
@@ -372,7 +378,7 @@ class LabAdapterTests(unittest.TestCase):
             def observe(**kwargs):
                 kwargs['observed_at']=stamp(moment[0])
                 return collector(**kwargs)
-            with patch.object(lab,'_load_state',side_effect=lambda *a:{'models':{}}),\
+            with patch.object(lab,'_load_state',side_effect=lambda *a:self.inventory(lab)),\
                  patch.object(lab,'_save_state'),patch.object(lab,'_append_csv'),\
                  patch.object(lab,'_add_shadow_positions'),\
                  patch.object(lab,'_model_safety_pass',return_value=(True,[])),\
@@ -400,7 +406,7 @@ class LabAdapterTests(unittest.TestCase):
 
     def test_optional_observer_runs_before_entries_and_failure_is_visible(self):
         import paper_research_lab_v11_10 as lab
-        state={'models':{}}
+        state=self.inventory(lab)
         calls=[]
         def observer(*args):calls.append('observer');return {'mode':'PAPER_SIMULATION_ONLY'}
         with patch.object(lab,'_load_state',return_value=state),patch.object(lab,'_save_state'),\
@@ -412,13 +418,13 @@ class LabAdapterTests(unittest.TestCase):
             result=lab._run_paper_research([],{},strategy16_observer=Mock())
             self.assertEqual(calls[0],'observer')
             self.assertIn('strategy16',result)
-        with patch.object(lab,'_load_state',return_value={'models':{}}),patch.object(lab,'_save_state'),\
+        with patch.object(lab,'_load_state',return_value=self.inventory(lab)),patch.object(lab,'_save_state'),\
              patch.object(lab,'_append_csv'),patch.object(lab,'_add_shadow_positions'),\
              patch.object(lab,'_observe_strategy16',side_effect=RuntimeError),\
              patch.dict('os.environ',{'PAPER_SHADOW_EXPERIMENTS_ENABLED':'0'}):
             result=lab._run_paper_research([],{},strategy16_observer=Mock())
             self.assertEqual(result['strategy16']['status'],'OBSERVER_FAILED')
-        with patch.object(lab,'_load_state',return_value={'models':{}}),patch.object(lab,'_save_state'),\
+        with patch.object(lab,'_load_state',return_value=self.inventory(lab)),patch.object(lab,'_save_state'),\
              patch.object(lab,'_append_csv'),patch.object(lab,'_add_shadow_positions'),\
              patch.object(lab,'_observe_strategy16') as observe,\
              patch.dict('os.environ',{'PAPER_SHADOW_EXPERIMENTS_ENABLED':'0'}):
