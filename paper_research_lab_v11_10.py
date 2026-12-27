@@ -16,6 +16,7 @@ import json
 import math
 import os
 import re
+from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
@@ -109,12 +110,13 @@ def _append_csv(path, row):
 
 
 def _load_state(starting_equity):
-    try:
+    if STATE_FILE.exists():
         data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return data
-    except Exception:
-        pass
+        if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
+            raise ValueError("Invalid paper inventory")
+        return data
+    if any(p.is_file() and p.stat().st_size for p in (TRADE_FILE, EQUITY_FILE)):
+        raise ValueError("Existing ledger without paper inventory")
     return {
         "created_at": datetime.now().isoformat(),
         "models": {
@@ -1348,6 +1350,35 @@ def alert_pages(lines, limit=1000):
     return pages
 
 
+def _entry_cash_error(model, size):
+    """Flat books have seed plus settled P&L. The spend is the full USDC quote input."""
+    if model.get("position") is not None:
+        return "paper_inventory_reserved"
+    try:
+        seed, pnl, debit = (Decimal(str(x)) for x in
+                            (model["starting_equity"], model["realized_pnl"], size))
+        if not all(x.is_finite() for x in (seed, pnl, debit)) or seed <= 0:
+            return "invalid_paper_cash"
+        if debit <= 0 or debit.as_tuple().exponent < -6:
+            return "invalid_paper_size"
+        if seed + pnl < debit:
+            return "insufficient_paper_cash"
+    except (KeyError, InvalidOperation, TypeError, ValueError, OverflowError):
+        return "invalid_paper_cash"
+    return None
+
+
+def _paper_size(value):
+    # A malformed override must never silently purchase the configured default.
+    if type(value) not in (str, int, float):
+        return None
+    try:
+        amount = float(value)
+        return amount if math.isfinite(amount) and amount > 0 else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def _run_paper_research(
     candidates,
     settings,
@@ -1439,9 +1470,9 @@ def _run_paper_research(
             _candidate_row(candidate, regime, scores, data_quality),
         )
 
-    normal_size = _num(settings.get("NORMAL_TRADE_SIZE_USDC", 1.5), 1.5)
-    early_size = _num(settings.get("EARLY_ACCEL_TRADE_SIZE_USDC", 0.75), 0.75)
-    probe_size = _num(os.getenv("PAPER_PROBE_TRADE_SIZE_USDC", "0.75"), 0.75)
+    normal_size = _paper_size(settings.get("NORMAL_TRADE_SIZE_USDC", 1.5))
+    early_size = _paper_size(settings.get("EARLY_ACCEL_TRADE_SIZE_USDC", 0.75))
+    probe_size = _paper_size(os.getenv("PAPER_PROBE_TRADE_SIZE_USDC", "0.75"))
 
     ranked_by_model = {
         name: sorted(scored, key=lambda item: item[1][name], reverse=True)
@@ -1527,6 +1558,7 @@ def _run_paper_research(
     # Nominate first, quote second. This removes sequential model-order bias.
     nominations = {}
     model_nomination = {}
+    cash_blocks = {}
     for name, spec in MODEL_SPECS.items():
         model = state["models"][name]
         if model.get("position"):
@@ -1542,6 +1574,10 @@ def _run_paper_research(
 
             size = (early_size if spec.size_key == "EARLY" else probe_size if spec.size_key == "PROBE" else normal_size)
             token = str(candidate.get("token_address") or "")
+            funding_error = _entry_cash_error(model, size)
+            if funding_error:
+                cash_blocks[name] = (candidate, scores, funding_error)
+                break
             key = f"{token}|{size:.8f}"
             nominations.setdefault(
                 key,
@@ -1581,7 +1617,10 @@ def _run_paper_research(
 
         nomination = model_nomination.get(name)
         if not nomination:
-            if ranked_by_model[name]:
+            reason = "no_eligible_candidate"
+            if name in cash_blocks:
+                candidate, scores, reason = cash_blocks[name]
+            elif ranked_by_model[name]:
                 candidate, scores = ranked_by_model[name][0]
             else:
                 candidate, scores = {}, {name: 0.0}
@@ -1594,7 +1633,7 @@ def _run_paper_research(
                 "token_address": candidate.get("token_address", ""),
                 "score": round(scores.get(name, 0.0), 6),
                 "threshold": spec.threshold,
-                "reason": "no_eligible_candidate",
+                "reason": reason,
                 "regime": regime["name"],
                 "roundtrip_pct": 0.0,
                 "integrity_detail": "",
@@ -1606,16 +1645,18 @@ def _run_paper_research(
         key, candidate, scores = nomination
         integrity = quote_cache.get(key, {})
         roundtrip = _num(integrity.get("worst_roundtrip_pct"))
+        size = nominations[key]["size"]
         reasons = []
-        if roundtrip <= 0:
+        # Shared quotes convey no buying power to any other book.
+        funding_error = _entry_cash_error(model, size)
+        if funding_error:
+            reasons.append(funding_error)
+        if not math.isfinite(roundtrip) or roundtrip <= 0:
             reasons.append("no_executable_quote")
         elif roundtrip < spec.roundtrip_floor:
             reasons.append("roundtrip_below_model_floor")
         if integrity.get("passed") is False:
-            reasons.extend(
-                str(x)
-                for x in (integrity.get("reasons") or [])
-            )
+            reasons.extend(str(x) for x in (integrity.get("reasons") or ["quote_failed"]))
 
         _append_csv(DECISION_FILE, {
             "timestamp": now.isoformat(),
@@ -1636,7 +1677,6 @@ def _run_paper_research(
         if reasons:
             continue
 
-        size = (early_size if spec.size_key == "EARLY" else probe_size if spec.size_key == "PROBE" else normal_size)
         samples = list(integrity.get("samples") or [])
         chosen_sample = (
             min(
