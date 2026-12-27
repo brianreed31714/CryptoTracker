@@ -1115,8 +1115,9 @@ def news_ticker(news):
       fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path d="M3 5h18v14H3zM7 9h4v6H7zM15 9h2M15 12h2M15 15h2"/></svg>CRYPTO NEWS</div>"""
     if not news:
-        return f'<div class="ticker">{label}<div class="offline">Cointelegraph feed unavailable</div></div>'
-    checked, articles = news
+        return f'<div class="ticker">{label}<div class="offline">News unavailable</div></div>'
+    checked, articles = news[:2]
+    source_label = "RSS" if len(news)>2 else "Cointelegraph"
     stories = []
     for published, title in articles[:12]:
         when = ""
@@ -1129,7 +1130,7 @@ def news_ticker(news):
         <div class="crawl" data-scan="{int(checked.timestamp())}">
           <div class="stories">{"".join(stories)}</div>
         </div>
-      </div><div class="source">Cointelegraph</div></div>"""
+      </div><div class="source">{source_label}</div></div>"""
 
 
 BOARD_JS = r"""
@@ -1356,8 +1357,16 @@ def activity_column(ai, events, health, news, now):
                 continue
             luna += latest(stamp, row.symbol, str(row.assessment).capitalize())
 
-    headlines = "<p>Cointelegraph RSS unavailable</p>"
-    if news:
+    headlines = "<p>News unavailable</p>"
+    if news and len(news)>2:
+        checked,articles,info=news
+        count=sum(pub.date()==today for pub,_ in articles)
+        headlines=(pair(("Scanned",len(articles),"Unique headlines published in the last 24 hours"),
+                        ("Useful",info.get("useful","—"),"Unique token matches with a catalyst or directional sentiment")) +
+                   pair(("Sources",info["sources"],"Responded in the last 15 minutes"),
+                        ("Last OK",checked.strftime("%H:%M"),"Last successful refresh")) +
+                   f"<p>Today · {count} &nbsp; Trending · "+escape(info["trends"])+"</p>")
+    elif news:
         checked, articles = news
         dates = [stamp.date() if stamp else None for stamp, _ in articles]
         headlines = (pair(("Scanned", len(dates), "Headlines scanned"),
@@ -1389,7 +1398,7 @@ def activity_column(ai, events, health, news, now):
     return f"""<aside class="activity">
       <h2>Market intelligence</h2>
       <h3>Luna · Today</h3>{luna}
-      <h3>News · Latest scan</h3>{headlines}
+      <h3>News · Rolling 24h</h3>{headlines}
       <h3>Whale buys · Today</h3>{whale}
     </aside>"""
 
@@ -1400,12 +1409,39 @@ LEDGER = (Path.home() / "Documents/Codex/2026-12-15" /
 VERSION = "ecde808b57bb690d04cb757c6132dfcc81a1fe9002b77ae43de3a7266a3f0f75"
 
 
-def snapshot(end, daily=False, ledger=LEDGER):
+NEWS_DIR = LEDGER.parent.parent / "cryp31"
+NEWS_VERSION = "7ab2d66cd31d8ade07b68d6429431ae4f60e5c7647de8d597b2e536db267701a"
+
+
+def news_cache(path=NEWS_DIR/"dashboard.json", now=None):
+    """Read the shared collector snapshot. Never trigger provider calls on refresh."""
+    now = now or datetime.now()
+    try:
+        data = json.loads(path.read_text(encoding="utf8"))
+        checked = datetime.fromtimestamp(data["last"])
+        if not 0 <= (now-checked).total_seconds() < 900:
+            return None
+        visible = {i for i,r in enumerate(data["rows"]) if 0 <= now.timestamp()-r[0] < 86400}
+        articles = [(datetime.fromtimestamp(ts), f"{source} · {title}")
+                    for i,(ts,title,source) in enumerate(data["rows"]) if i in visible]
+        useful = "—" if data.get("useful") is None else len(visible.intersection(data["useful"]))
+        info = dict(useful=useful,sources=f'{len(set(data["active"]))}/{data["total_sources"]}',
+                    trends=" · ".join(list(data["trends"])[:3]) or "None yet")
+        return checked,articles,info
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        return None
+
+
+def news_probe(end, daily=False):
+    return snapshot(end,daily,NEWS_DIR/"forward.db",NEWS_VERSION)
+
+
+def snapshot(end, daily=False, ledger=LEDGER, version_pin=VERSION):
     start = end - timedelta(days=1) if daily else end.replace(hour=0, minute=0, second=0, microsecond=0)
     try:
         with closing(sqlite3.connect(ledger.resolve().as_uri()+"?mode=ro", uri=True, timeout=.25)) as db:
             initial, version = db.execute("SELECT start,version FROM config").fetchone()
-            if version != VERSION:
+            if version != version_pin:
                 return {"status":"Study version changed"}
             records = db.execute("SELECT t,evidence FROM pairs WHERE t>=? AND t<? ORDER BY t",
                                  (start.isoformat(),end.isoformat())).fetchall()
@@ -1445,7 +1481,8 @@ def snapshot(end, daily=False, ledger=LEDGER):
                              closes=len(closes), held=int(held), pnl=pnl,
                              gaps=sum(e.get("reason")=="no_matching_quote" for e in events)))
         return dict(status=" · ".join(flags), time=stamp.strftime("%H:%M"), cycles=len(pairs),
-                    rows=rows, hits=sum(bool(s["hits"]) for _,p in pairs for s in p["scores"]))
+                    rows=rows, hits=sum(bool(s.get("news",{}).get("bonus")) if version_pin==NEWS_VERSION
+                                        else bool(s["hits"]) for _,p in pairs for s in p["scores"]))
     except Exception:
         return {"status":"Comparison unavailable"}
 
@@ -1463,11 +1500,11 @@ def strip(data):
             'gap:.3em 1em;font-size:.85em;padding:.32em .5em;background:#112337;flex:none">'
             '<b>Novelty · Today · Realized USDC</b>'+''.join(cells)+
             f'<span style="color:#ffcd76">{escape(data["status"])}</span>'
-            f'<span>{data["cycles"]} scans · {data["hits"]} hits · {data["time"]} PT</span></div>')
+            f'<span>{data["cycles"]} scans · {data["hits"]} news boosts · {data["time"]} PT</span></div>')
 
 
 def eod(day):
-    return snapshot(datetime.fromisoformat(day+"T16:00:00"), daily=True)
+    return news_probe(datetime.fromisoformat(day+"T16:00:00"), daily=True)
 
 
 def appendix(data, html=False):
@@ -1479,7 +1516,7 @@ def appendix(data, html=False):
                       ("Realized USDC","pnl"),("Missing entry quotes","gaps")]:
         rows.append([label]+["—" if key=="gaps" and r["name"]=="Control" else
                              f'{r[key]:+.6f}' if key=="pnl" else str(r[key]) for r in data["rows"]])
-    text = (f'{data["cycles"]} paired scans through {data["time"]} PT · {data["hits"]} trend matches. '
+    text = (f'{data["cycles"]} paired scans through {data["time"]} PT · {data["hits"]} news boosts. '
             'Prior 4 PM to 4 PM Pacific, one scan behind. Dynamic and matched static use shared '
             'paper quotes and estimated exit costs. Both are excluded from totals. '+data["status"])
     if html:

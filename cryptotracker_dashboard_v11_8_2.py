@@ -582,9 +582,10 @@ def dependency_activity_rows(snap_path, snaps_df, trade_path, trades_df):
 
 refresh = 10
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=30, show_spinner=False)
 def current_headlines():
-    return headline_scan()
+    from strategy_chart import news_cache
+    return news_cache()
 
 @st.cache_data(ttl=20, show_spinner=False)
 def current_quotes():
@@ -711,7 +712,7 @@ def render_dashboard():
                          tv_mode, chart_snaps, confirmation_feed, now_local, activity, news, market, summary, ledger)
     try:
         import strategy_chart as novelty_panel
-        comparison = novelty_panel.strip(novelty_panel.snapshot(now_local))
+        comparison = novelty_panel.strip(novelty_panel.news_probe(now_local))
     except Exception:
         comparison = "<div>Novelty comparison unavailable</div>"
     markup = markup.replace("<main>", comparison + "<main>", 1)
