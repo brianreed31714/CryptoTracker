@@ -1,55 +1,30 @@
-# CryptoTracker Proposals — 2026-12-24
+# CryptoTracker Proposals — 2026-12-25
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261224-01 — Continue prospective shadow validation of flow_breakout
+## P-20261225-01 — Complete shadow outcome reporting
 
 - **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `Paper research evaluation protocol`
-- **Current:** flow_breakout is a preliminary shadow leader with 20 completed observations; there are no promotion candidates.
-- **Proposed:** Keep the model logic frozen and SHADOW-only while collecting at least 30 prospective, non-overlapping completed observations. Report candidate-level paired comparisons, net-return median and hit rate, profit factor, drawdown, MFE/MAE, and execution-cost assumptions before considering any promotion.
-- **Confidence:** LOW
+- **Type:** CODE
+- **Target:** `Daily evidence aggregation/reporting`
+- **Current:** The daily metrics show 81,010 follow-up rows but no horizon outcomes or score bands; rejected-signal outcomes and execution/exit MFE/MAE are not available in the summary.
+- **Proposed:** In SHADOW reporting only, add sample counts and token-event-deduplicated 30/60/120-minute MFE/MAE, hit rates, and labeled false-positive costs by entry path and score band. Report execution, exit, and Luna calibration metrics only when labeled observations exist, and mark unavailable metrics as unavailable rather than zero. Do not change entry, sizing, execution, or exit decisions.
+- **Confidence:** MEDIUM
 - **Recommended mode:** SHADOW
-- **Risk:** The apparent edge may be due to selection, overlapping candidates, regime dependence, or unmodeled live execution costs; 30 observations would still be preliminary.
+- **Risk:** Incorrect token-event joins or repeated observations could inflate sample sizes and apparent hit rates; deduplication and explicit denominators are required, and the added metrics must not be interpreted as independent model trials when observations overlap.
 - **Evidence:**
-  - The 20-observation shadow sample has an 11/20 hit rate, +0.3239% median net return, +0.8708% average net return, and 1.5565 profit factor.
-  - Maximum drawdown is 8.9149%, and the system lists no promotion candidates.
-  - Other model results and aggregate completed counts may share candidates, so they do not establish independent comparative evidence.
+  - Follow-ups contain 81,010 rows, while horizons_found and score_bands are empty.
+  - The missed-opportunity audit has 46 usable rejected signals but supplies no outcome summary in the daily metrics.
+  - Live trades are 0, and Luna outcome rows and labeled rows are both 0.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261224-01`
+`Approve P-20261225-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261224-01`
-
----
-
-## P-20261224-02 — Reconcile outcome and rejection-cost reporting before threshold review
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `Follow-up, Luna, and missed-opportunity evidence reporting`
-- **Current:** Follow-up metrics report 80,414 rows but no horizons or score bands; Luna has 10 reviews and zero labeled outcomes; missed-opportunity reporting has 46 usable rejected signals without supplied matched outcome costs.
-- **Proposed:** Run a research-only data-quality and attribution audit that verifies timestamp/token joins and reports matched outcome coverage, horizon-level MFE/MAE, accepted-versus-rejected outcomes, and false-positive and false-negative costs. Make no trading-behavior or threshold changes until coverage is validated.
-- **Confidence:** LOW
-- **Recommended mode:** SHADOW
-- **Risk:** Join or labeling errors could produce misleading costs and coverage; the audit itself does not demonstrate that any strategy threshold should change.
-- **Evidence:**
-  - The daily follow-up summary has an empty horizons_found list and empty score_bands despite 80,414 rows.
-  - Luna outcomes contain 0 rows and 0 labeled rows for 10 reviewed signals.
-  - The missed-opportunity audit identifies 46 usable rejected signals, but the supplied metrics do not include their matched outcomes or false-positive cost.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261224-02`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261224-02`
+`Decline P-20261225-01`
 
 ---
 
