@@ -1,0 +1,49 @@
+--- a/report_delivery_runner.py
++++ b/report_delivery_runner.py
+@@ -252,2 +252,16 @@
+
++def novelty_eod(day):
++ try:
++  path=ROOT / "novelty_panel.py"
++  if sha(path.read_bytes().replace(b'\r\n',b'\n')) != "5c1a438428d920bb8a21cf84db56f1d90119df669eff6f817ac850fc4798bc3e":
++   raise ValueError("Novelty panel source mismatch")
++  import novelty_panel as panel
++  if Path(panel.__file__).resolve()!=path.resolve():
++   raise ValueError("Novelty import mismatch")
++  view=panel.eod(day)
++  return dict(snapshot=view,html=panel.appendix(view,True),markdown=panel.appendix(view),brief=panel.brief(view))
++ except Exception:
++  text="Novelty comparison unavailable"
++  return dict(html="<p>"+text+"</p>",markdown=text,brief=text)
++
+ def cryp22_module():
+@@ -329,2 +343,3 @@
+   parts+=["<h2>Strategy 16 — Fixed Consensus Shadow</h2><p>"+esc(describe_strategy16(facts["strategy16"]))+"</p>"]
++ if "novelty" in facts:parts.append(facts["novelty"]["html"])
+  if "cryp22" in facts:parts.append(cryp22_render(facts,True))
+@@ -360,2 +375,3 @@
+   lines+=["","### Strategy 16 — Fixed Consensus Shadow","",describe_strategy16(facts["strategy16"])]
++ if "novelty" in facts:lines+=["",facts["novelty"]["markdown"]]
+  if "cryp22" in facts:lines+=["",cryp22_render(facts,False)]
+@@ -401,2 +417,3 @@
+  facts["cryp22"]=cryp22_facts(facts)
++ facts["novelty"]=novelty_eod(day)
+  body=render(facts,notes);p=root/"crypto_performance"/(day+"-all15-report.html");p.write_bytes(body.encode("utf-8"))
+--- a/build_paper_eod.py
++++ b/build_paper_eod.py
+@@ -181,2 +181,5 @@
+     markdown = add_model_analysis(report, markdown)
++    from report_delivery_runner import novelty_eod
++    report["novelty"] = novelty_eod(args.date)
++    markdown += "\n\n" + report["novelty"]["markdown"]
+     (out / (args.date + '.json')).write_text(json.dumps(report, indent=2), encoding='utf-8')
+@@ -199,3 +202,3 @@
+         handle.write(report['generated_at_utc'])
+-    note = f"{args.date} PAPER EOD"
++    note = f"{args.date} PAPER EOD" + "\n" + report["novelty"]["brief"]
+     account = report['supporting_observations']['stock_account']
+@@ -206,3 +209,3 @@
+         compact = ' '.join(analysis['markdown'].split())
+-        note += '\nAI review excerpt: ' + compact[:480] + ('…' if len(compact) > 480 else '')
++        note += '\nAI review excerpt: ' + compact[:400] + ('…' if len(compact) > 400 else '')
+     study = report['supporting_observations']['strategy16']

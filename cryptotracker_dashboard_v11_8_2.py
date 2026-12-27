@@ -709,6 +709,12 @@ def render_dashboard():
     coins = coin_activity(ledger, chart_snaps, watches, now_local)
     markup = tv_overview(hour_chart, coins, reaccel_log, refresh,
                          tv_mode, chart_snaps, confirmation_feed, now_local, activity, news, market, summary, ledger)
+    try:
+        import novelty_panel
+        comparison = novelty_panel.strip(novelty_panel.snapshot(now_local))
+    except Exception:
+        comparison = "<div>Novelty comparison unavailable</div>"
+    markup = markup.replace("<main>", comparison + "<main>", 1)
     board(key="crypto_board", data={"markup": markup, "alerts": alerts})
     if tv_mode:
         return
