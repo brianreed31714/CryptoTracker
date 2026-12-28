@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261226-01",
+  "title": "Produce signal-level follow-up outcome evidence",
+  "change_type": "RESEARCH",
+  "target": "Daily follow-up and missed-opportunity evidence pipeline",
+  "current": "81,443 follow-up rows, no horizon outcomes or score bands reported; 46 usable rejected signals lack reported outcome summaries.",
+  "proposed": "Research-only signal/token/day deduplication with accepted-versus-rejected cohorts, reject reason, and 30/60/120-minute MFE, MAE, and executable-cost summaries; make no entry-threshold changes.",
+  "evidence": [
+    "The daily metrics report horizons_found as empty and score_bands as empty despite 81,443 follow-up rows.",
+    "The missed-opportunity audit reports 46 usable rejected signals but no outcome or MFE/MAE results.",
+    "No live trades or preflight round-trip observations are available to estimate realized execution cost."
+  ],
+  "risk": "Incorrect signal joins, repeated snapshots, censoring, or survivorship bias could create misleading outcome estimates.",
+  "confidence": "HIGH",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-26",
+  "created_at": "2026-12-27T17:07:29",
+  "updated_at": "2026-12-27T17:07:29",
+  "implementation": {},
+  "deployment": {}
+}

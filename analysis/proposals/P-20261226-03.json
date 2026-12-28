@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261226-03",
+  "title": "Validate smart-money campaign evidence before ranking use",
+  "change_type": "RESEARCH",
+  "target": "Smart-money campaign strength and wallet-convergence evidence",
+  "current": "33 campaign rows across 6 unique campaigns; median strength 0, convergence count 0, and empty wallet scorecard.",
+  "proposed": "Keep current ranking behavior unchanged while auditing campaign joins, strength-field meaning, failed wallet checks, and prospective campaign outcomes before considering any ranking influence.",
+  "evidence": [
+    "Only 6 unique campaigns are reported, below the 12-observation threshold for treating campaign performance as established.",
+    "Median campaign strength is 0 and multi-wallet convergence count is 0.",
+    "The feed reports 100% latest wallet coverage but also 2,692 failed wallet checks; the scorecard has no rows."
+  ],
+  "risk": "Feed-health or join defects may persist and leave the research cohort too small or biased to evaluate.",
+  "confidence": "HIGH",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-26",
+  "created_at": "2026-12-27T17:07:29",
+  "updated_at": "2026-12-27T17:07:29",
+  "implementation": {},
+  "deployment": {}
+}

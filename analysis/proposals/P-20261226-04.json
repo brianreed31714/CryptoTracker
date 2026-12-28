@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261226-04",
+  "title": "Continue a shadow-only cooldown comparison",
+  "change_type": "RESEARCH",
+  "target": "PAPER_RESEARCH_SHADOW_REENTRY_MINUTES",
+  "current": "60 minutes; reported xp_balanced_cd60 n=18 and xp_balanced_cd120 n=16.",
+  "proposed": "Retain 60 minutes as the comparison baseline and continue a prospective shadow comparison against 120 minutes; make no promotion or live change.",
+  "evidence": [
+    "The 60-minute arm reports 38.89% wins, +0.3079% average and -0.2112% median net return, profit factor 1.3918, and 6.971% max drawdown.",
+    "The 120-minute arm reports 43.75% wins, +0.2321% average and -0.3389% median net return, profit factor 1.2325, and 8.7834% max drawdown.",
+    "Both arms have fewer than 25 reported completions, negative median returns, and may share or overlap candidate observations."
+  ],
+  "risk": "The apparent difference may be noise, overlapping-sample bias, or a market-regime effect and may not persist prospectively.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-26",
+  "created_at": "2026-12-27T17:07:29",
+  "updated_at": "2026-12-27T17:07:29",
+  "implementation": {},
+  "deployment": {}
+}
