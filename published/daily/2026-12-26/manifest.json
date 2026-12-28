@@ -1,0 +1,65 @@
+{
+  "files": {
+    "candidate_observations.csv": 1633,
+    "confirmation_feed_log.csv": 162,
+    "discovery_source_log.csv": 4001,
+    "improvement_diagnostics.json": "generated",
+    "improvement_diagnostics.md": "generated",
+    "liquidation_mtm_readiness.json": "generated",
+    "liquidation_mtm_readiness.md": "generated",
+    "main_book_equity.json": "generated",
+    "model_decisions.csv": 4935,
+    "model_equity.csv": 4935,
+    "paper_trades.csv": 96,
+    "quality_audit.json": "generated",
+    "reacceleration_watch_log.csv": 4,
+    "shadow_experiments.json": "generated",
+    "shadow_experiments.md": "generated",
+    "shadow_trades.csv": 532,
+    "stop_forensics.json": "generated",
+    "stop_forensics.md": "generated",
+    "surge_followup_audit.csv": 462,
+    "surge_followup_log.csv": 513
+  },
+  "full_portfolio_equity_verified": false,
+  "main_book_equity_status": "UNAVAILABLE",
+  "paper_only": true,
+  "published_at": "2026-12-27T17:08:05.702878",
+  "published_at_utc": "2026-12-28T01:08:02.269943+00:00",
+  "report_date": "2026-12-26",
+  "report_day_status": "ELAPSED_PACIFIC_DAY_UNVERIFIED",
+  "sanitized": true,
+  "source_commit": "54652a1d238d104d98fd15d289c7d864d073a1be",
+  "stop_extracts": {
+    "model_equity.csv": {
+      "focus_rows": {
+        "balanced_ev": 329,
+        "diy_whale": 329,
+        "runner_hunter": 329
+      },
+      "observed_at_utc": "2026-12-28T01:07:36.802316+00:00",
+      "report_date": "2026-12-26",
+      "rows": 4935,
+      "sanitized_sha256": "51030fc0c10e4b0c4daeb379d25900d9d10b422ef8635f2b824754750d3124bf",
+      "source": "model_equity.csv",
+      "source_bytes": 85598977,
+      "source_mtime_ns": 1798420041354930300,
+      "source_sha256": "16d033e7b84ba2e80ae429784a82f5cf9d5a037cf3f44bc3cc77b078b0a84ff0"
+    },
+    "paper_trades.csv": {
+      "focus_rows": {
+        "balanced_ev": 12,
+        "diy_whale": 4,
+        "runner_hunter": 2
+      },
+      "observed_at_utc": "2026-12-28T01:07:39.751750+00:00",
+      "report_date": "2026-12-26",
+      "rows": 96,
+      "sanitized_sha256": "8f1561ace7d8d38394cf9366557d3e1b90d6ccd9ddd8b5e92d108d581b164f57",
+      "source": "paper_trades.csv",
+      "source_bytes": 3210977,
+      "source_mtime_ns": 1798418968341952500,
+      "source_sha256": "8ee0519791de0b1e5fb8c710390b929ae10e78bbf7cfd087dfd00cf3c7db0393"
+    }
+  }
+}

@@ -1,0 +1,463 @@
+logged_at,event,signal_id,symbol,token_address,entry_path,local_entry_pass,dedupe_minutes,minutes_since_prior_signal,horizon_minutes,actual_elapsed_minutes,sample_status,sample_source,detail
+2026-12-26T00:15:43.869507,OUTCOME_DUE,61ZExsqw-1798269192-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,62.528,,,Scheduled forward-outcome horizon is due
+2026-12-26T00:15:46.501571,OUTCOME_CAPTURED,61ZExsqw-1798269192-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,62.528,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T00:19:33.515476,OUTCOME_DUE,aqQRs3UJ-1798265929-100,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,120.732,,,Scheduled forward-outcome horizon is due
+2026-12-26T00:19:36.104966,OUTCOME_CAPTURED,aqQRs3UJ-1798265929-100,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,120.732,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T00:19:36.453068,SIGNAL_COMPLETE,aqQRs3UJ-1798265929-100,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T00:23:33.662830,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T00:23:33.995870,PATH_ASSIGNED,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T00:23:34.330517,SIGNAL_REGISTERED,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T00:51:10.279544,OUTCOME_DUE,FeMbDoX7-1798267720-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,122.488,,,Scheduled forward-outcome horizon is due
+2026-12-26T00:51:12.878501,OUTCOME_CAPTURED,FeMbDoX7-1798267720-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,122.488,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T00:51:13.204777,SIGNAL_COMPLETE,FeMbDoX7-1798267720-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T00:55:04.150149,OUTCOME_DUE,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,31.508,,,Scheduled forward-outcome horizon is due
+2026-12-26T00:55:07.086797,OUTCOME_CAPTURED,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,31.508,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T01:06:52.807744,CANDIDATE_SEEN,,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T01:06:53.143717,PATH_ASSIGNED,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T01:06:53.483595,SIGNAL_REGISTERED,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T01:15:25.173296,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T01:15:25.513742,PATH_ASSIGNED,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T01:15:25.850788,SIGNAL_REGISTERED,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T01:15:28.240314,OUTCOME_DUE,61ZExsqw-1798269192-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,122.268,,,Scheduled forward-outcome horizon is due
+2026-12-26T01:15:29.847708,OUTCOME_CAPTURED,61ZExsqw-1798269192-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,122.268,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T01:15:30.166182,SIGNAL_COMPLETE,61ZExsqw-1798269192-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T01:27:45.219487,OUTCOME_DUE,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,64.192,,,Scheduled forward-outcome horizon is due
+2026-12-26T01:27:48.346522,OUTCOME_CAPTURED,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,64.192,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T01:31:52.457048,CANDIDATE_SEEN,,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T01:31:52.834151,PATH_ASSIGNED,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T01:31:53.198698,SIGNAL_REGISTERED,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T01:39:31.094133,OUTCOME_DUE,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,32.638,,,Scheduled forward-outcome horizon is due
+2026-12-26T01:39:33.521035,OUTCOME_CAPTURED,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,32.638,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T01:47:08.456519,OUTCOME_DUE,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.721,,,Scheduled forward-outcome horizon is due
+2026-12-26T01:47:10.939456,OUTCOME_CAPTURED,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.721,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T01:54:44.747043,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T01:54:45.090250,PATH_ASSIGNED,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T01:54:45.439350,SIGNAL_REGISTERED,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T02:02:55.198529,OUTCOME_DUE,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,30,30.998,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:02:56.862305,OUTCOME_CAPTURED,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,30,30.998,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:11:08.113930,OUTCOME_DUE,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,64.255,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:11:10.669206,OUTCOME_CAPTURED,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,64.255,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:15:28.220134,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T02:15:28.551431,PATH_ASSIGNED,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T02:15:28.909705,SIGNAL_REGISTERED,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T02:15:31.468882,OUTCOME_DUE,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,60.104,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:15:33.121248,OUTCOME_CAPTURED,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,60.104,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:19:48.311140,CANDIDATE_SEEN,,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T02:19:48.642297,PATH_ASSIGNED,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T02:19:48.978598,SIGNAL_REGISTERED,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T02:19:51.496757,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T02:19:53.675722,PATH_ASSIGNED,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T02:19:54.072669,SIGNAL_REGISTERED,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T02:23:59.745458,OUTCOME_DUE,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,120.435,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:24:02.403886,OUTCOME_CAPTURED,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,120.435,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:24:02.758457,SIGNAL_COMPLETE,EpFTb2Xc-1798273413-75,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T02:28:13.013602,OUTCOME_DUE,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,33.46,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:28:15.578603,OUTCOME_CAPTURED,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,33.46,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:32:16.059928,OUTCOME_DUE,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,60,60.383,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:32:18.637831,OUTCOME_CAPTURED,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,60,60.383,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:47:52.299291,OUTCOME_DUE,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.358,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:47:53.875800,OUTCOME_CAPTURED,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.358,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:51:40.559898,OUTCOME_DUE,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,31.851,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:51:43.076614,OUTCOME_CAPTURED,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,31.851,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:51:43.503568,OUTCOME_DUE,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.851,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:51:45.097416,OUTCOME_CAPTURED,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.851,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T02:55:28.182535,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T02:55:28.521426,PATH_ASSIGNED,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T02:55:28.865370,SIGNAL_REGISTERED,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T02:55:32.001116,OUTCOME_DUE,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,60.777,,,Scheduled forward-outcome horizon is due
+2026-12-26T02:55:33.894533,OUTCOME_CAPTURED,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,60.777,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:07:16.561061,CANDIDATE_SEEN,,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T03:07:16.900151,PATH_ASSIGNED,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T03:07:17.254109,SIGNAL_REGISTERED,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T03:07:19.703480,OUTCOME_DUE,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,120.448,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:07:21.308379,OUTCOME_CAPTURED,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,120.448,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:07:21.630845,SIGNAL_COMPLETE,aqQRs3UJ-1798276012-150,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T03:15:38.426808,OUTCOME_DUE,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,120.221,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:15:40.816205,OUTCOME_CAPTURED,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,120.221,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:15:41.173657,SIGNAL_COMPLETE,FeMbDoX7-1798276525-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T03:15:42.155553,OUTCOME_DUE,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.17,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:15:43.730854,OUTCOME_CAPTURED,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.17,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:19:50.968463,OUTCOME_DUE,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,60.025,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:19:53.490689,OUTCOME_CAPTURED,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,60.025,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:19:53.825150,OUTCOME_DUE,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,60.025,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:19:55.413504,OUTCOME_CAPTURED,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,60.025,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:27:43.645751,CANDIDATE_SEEN,,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T03:27:43.995480,PATH_ASSIGNED,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T03:27:44.349456,SIGNAL_REGISTERED,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T03:27:50.031865,OUTCOME_DUE,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,32.312,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:27:51.650800,OUTCOME_CAPTURED,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,32.312,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:35:34.783291,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T03:35:35.115707,PATH_ASSIGNED,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T03:35:35.455547,SIGNAL_REGISTERED,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T03:35:38.521998,OUTCOME_DUE,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,120,123.757,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:35:40.133825,OUTCOME_CAPTURED,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,120,123.757,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:35:40.467652,SIGNAL_COMPLETE,8vNF7pyB-1798277512-165,FlyTrader,8vNF7pyB33EyUn6fJVi2j6RimGtV7DUaDYojRzmLpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T03:39:31.606237,OUTCOME_DUE,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,32.23,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:39:34.263638,OUTCOME_CAPTURED,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,32.23,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:54:46.300249,OUTCOME_DUE,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,120.026,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:54:48.886565,OUTCOME_CAPTURED,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,120.026,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:54:49.223879,SIGNAL_COMPLETE,EpFTb2Xc-1798278884-55,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T03:58:36.564878,OUTCOME_DUE,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,63.108,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:58:39.239561,OUTCOME_CAPTURED,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,63.108,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T03:58:40.657218,OUTCOME_DUE,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,30.851,,,Scheduled forward-outcome horizon is due
+2026-12-26T03:58:42.263819,OUTCOME_CAPTURED,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,30,30.851,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:06:11.019032,OUTCOME_DUE,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,30.557,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:06:13.603412,OUTCOME_CAPTURED,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,30.557,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:09:45.158232,OUTCOME_DUE,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,62.439,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:09:47.625591,OUTCOME_CAPTURED,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,62.439,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:16:47.433238,OUTCOME_DUE,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,121.32,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:16:49.996228,OUTCOME_CAPTURED,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,121.32,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:16:50.322014,SIGNAL_COMPLETE,61ZExsqw-1798280128-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T04:20:25.243694,OUTCOME_DUE,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,120.605,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:20:28.113522,OUTCOME_CAPTURED,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,120.605,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:20:28.440000,SIGNAL_COMPLETE,4fLuSiBT-1798280388-130,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T04:20:29.387081,OUTCOME_DUE,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,120.605,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:20:30.944929,OUTCOME_CAPTURED,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,120.605,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:20:31.270377,SIGNAL_COMPLETE,FeMbDoX7-1798280388-65,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T04:28:02.652988,OUTCOME_DUE,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,60.271,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:28:04.240719,OUTCOME_CAPTURED,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,60,60.271,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:31:51.867332,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T04:31:52.210933,PATH_ASSIGNED,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T04:31:52.547008,SIGNAL_REGISTERED,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T04:39:28.333692,OUTCOME_DUE,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,63.843,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:39:29.918912,OUTCOME_CAPTURED,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,63.843,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:54:30.074968,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T04:54:30.413422,PATH_ASSIGNED,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T04:54:30.759839,SIGNAL_REGISTERED,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T04:58:25.694535,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T04:58:26.048243,DEDUPED,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,10.0,3.927,,,,,Existing signal inside dedupe window; no new follow-up episode created
+2026-12-26T04:58:28.056710,OUTCOME_DUE,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,122.97,,,Scheduled forward-outcome horizon is due
+2026-12-26T04:58:30.585194,OUTCOME_CAPTURED,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,122.97,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T04:58:30.909715,SIGNAL_COMPLETE,FeMbDoX7-1798282528-55,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T05:02:22.046999,OUTCOME_DUE,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,30.484,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:02:24.516937,OUTCOME_CAPTURED,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,30.484,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:09:52.626976,OUTCOME_DUE,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,122.591,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:09:55.158272,OUTCOME_CAPTURED,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,122.591,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:09:55.498561,SIGNAL_COMPLETE,4fLuSiBT-1798283236-140,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T05:25:37.622852,OUTCOME_DUE,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,31.125,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:25:40.202408,OUTCOME_CAPTURED,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,31.125,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:29:29.282762,OUTCOME_DUE,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,121.76,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:29:31.889628,OUTCOME_CAPTURED,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,120,121.76,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:29:32.240831,SIGNAL_COMPLETE,4fLuSiBT-1798284463-95,Freenet,4fLuSiBTiMsJRmYqnY5sGuVsaDR7UwRt3cZTur4npump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T05:33:18.952820,OUTCOME_DUE,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,61.451,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:33:21.491547,OUTCOME_CAPTURED,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,61.451,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:37:13.787764,OUTCOME_DUE,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.65,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:37:16.355804,OUTCOME_CAPTURED,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.65,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T05:37:16.680597,SIGNAL_COMPLETE,EpFTb2Xc-1798284934-65,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T05:55:46.566824,OUTCOME_DUE,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,61.275,,,Scheduled forward-outcome horizon is due
+2026-12-26T05:55:49.185217,OUTCOME_CAPTURED,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,61.275,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T06:32:25.436033,OUTCOME_DUE,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,120,120.559,,,Scheduled forward-outcome horizon is due
+2026-12-26T06:32:27.936037,OUTCOME_CAPTURED,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,120,120.559,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T06:32:28.261092,SIGNAL_COMPLETE,61ZExsqw-1798288311-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T06:40:05.911930,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T06:40:06.248149,PATH_ASSIGNED,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T06:40:06.593284,SIGNAL_REGISTERED,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T06:51:17.062733,CANDIDATE_SEEN,,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T06:51:17.396172,PATH_ASSIGNED,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T06:51:17.733326,SIGNAL_REGISTERED,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T06:55:11.339666,OUTCOME_DUE,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.688,,,Scheduled forward-outcome horizon is due
+2026-12-26T06:55:13.906407,OUTCOME_CAPTURED,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.688,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T06:55:14.236247,SIGNAL_COMPLETE,61ZExsqw-1798289670-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T07:13:17.870781,OUTCOME_DUE,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,33.199,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:13:20.478338,OUTCOME_CAPTURED,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,33.199,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:16:58.759712,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T07:16:59.111747,PATH_ASSIGNED,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T07:16:59.455271,SIGNAL_REGISTERED,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T07:24:17.632517,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T07:24:17.980022,PATH_ASSIGNED,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T07:24:18.306881,SIGNAL_REGISTERED,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T07:24:20.688889,OUTCOME_DUE,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,33.06,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:24:22.290230,OUTCOME_CAPTURED,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,33.06,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:31:42.257123,CANDIDATE_SEEN,,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T07:31:42.590840,PATH_ASSIGNED,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T07:31:42.947342,SIGNAL_REGISTERED,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T07:42:18.240525,OUTCOME_DUE,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,62.205,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:42:20.798724,OUTCOME_CAPTURED,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,62.205,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:49:17.113695,OUTCOME_DUE,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,32.305,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:49:19.637837,OUTCOME_CAPTURED,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,32.305,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:52:44.683493,OUTCOME_DUE,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,61.46,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:52:47.061896,OUTCOME_CAPTURED,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,61.46,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:56:18.390249,OUTCOME_DUE,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.012,,,Scheduled forward-outcome horizon is due
+2026-12-26T07:56:20.958169,OUTCOME_CAPTURED,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.012,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T07:59:57.107762,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T07:59:57.445668,PATH_ASSIGNED,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T07:59:57.793264,SIGNAL_REGISTERED,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T08:03:41.475664,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T08:03:41.834009,DEDUPED,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,10.0,3.739,,,,,Existing signal inside dedupe window; no new follow-up episode created
+2026-12-26T08:03:44.473027,OUTCOME_DUE,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,31.999,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:03:46.114666,OUTCOME_CAPTURED,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,30,31.999,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:10:55.095355,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T08:10:55.435950,PATH_ASSIGNED,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T08:10:55.781139,SIGNAL_REGISTERED,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T08:18:12.945638,OUTCOME_DUE,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,61.236,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:18:15.459624,OUTCOME_CAPTURED,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,61.236,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:25:02.135449,OUTCOME_DUE,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.741,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:25:04.808692,OUTCOME_CAPTURED,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.741,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:32:12.408060,OUTCOME_DUE,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,60.502,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:32:14.908025,OUTCOME_CAPTURED,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,60,60.502,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:32:15.289394,OUTCOME_DUE,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,32.254,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:32:16.902518,OUTCOME_CAPTURED,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,32.254,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:43:15.640177,OUTCOME_DUE,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,123.162,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:43:18.300137,OUTCOME_CAPTURED,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,123.162,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:43:18.630013,SIGNAL_COMPLETE,61ZExsqw-1798296005-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T08:43:19.029629,OUTCOME_DUE,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,32.342,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:43:20.601273,OUTCOME_CAPTURED,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,32.342,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:54:05.849697,OUTCOME_DUE,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,122.813,,,Scheduled forward-outcome horizon is due
+2026-12-26T08:54:08.345701,OUTCOME_CAPTURED,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,122.813,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T08:54:08.711748,SIGNAL_COMPLETE,aqQRs3UJ-1798296677-70,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T09:01:08.310728,OUTCOME_DUE,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,61.186,,,Scheduled forward-outcome horizon is due
+2026-12-26T09:01:10.846447,OUTCOME_CAPTURED,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,61.186,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T09:11:42.173891,OUTCOME_DUE,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,60.784,,,Scheduled forward-outcome horizon is due
+2026-12-26T09:11:44.707217,OUTCOME_CAPTURED,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,60.784,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T09:18:41.549804,OUTCOME_DUE,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.713,,,Scheduled forward-outcome horizon is due
+2026-12-26T09:18:44.046502,OUTCOME_CAPTURED,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.713,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T09:18:44.375005,SIGNAL_COMPLETE,EpFTb2Xc-1798298218-130,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T09:25:46.573157,OUTCOME_DUE,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,121.482,,,Scheduled forward-outcome horizon is due
+2026-12-26T09:25:49.129203,OUTCOME_CAPTURED,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,121.482,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T09:25:49.452044,SIGNAL_COMPLETE,61ZExsqw-1798298657-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T09:32:58.853804,OUTCOME_DUE,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,121.276,,,Scheduled forward-outcome horizon is due
+2026-12-26T09:33:01.824269,OUTCOME_CAPTURED,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,120,121.276,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T09:33:02.160895,SIGNAL_COMPLETE,aqQRs3UJ-1798299102-65,PIE,aqQRs3UJmHs7ktoLo46HZAzvG9P3oCoZ41nENqFbory,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T10:00:51.104373,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T10:00:51.443538,PATH_ASSIGNED,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T10:00:51.798847,SIGNAL_REGISTERED,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T10:00:54.772677,OUTCOME_DUE,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.961,,,Scheduled forward-outcome horizon is due
+2026-12-26T10:00:56.409786,OUTCOME_CAPTURED,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.961,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T10:00:56.735851,SIGNAL_COMPLETE,61ZExsqw-1798300797-60,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T10:12:13.036164,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T10:12:13.373795,PATH_ASSIGNED,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T10:12:13.724597,SIGNAL_REGISTERED,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T10:12:16.310023,OUTCOME_DUE,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,121.354,,,Scheduled forward-outcome horizon is due
+2026-12-26T10:12:17.920654,OUTCOME_CAPTURED,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,121.354,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T10:12:18.249370,SIGNAL_COMPLETE,61ZExsqw-1798301455-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T10:33:58.540745,OUTCOME_DUE,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,30,33.124,,,Scheduled forward-outcome horizon is due
+2026-12-26T10:34:01.029101,OUTCOME_CAPTURED,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,30,33.124,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T10:44:21.387828,OUTCOME_DUE,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.139,,,Scheduled forward-outcome horizon is due
+2026-12-26T10:44:23.920721,OUTCOME_CAPTURED,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,32.139,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T11:01:54.768696,OUTCOME_DUE,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,60,61.061,,,Scheduled forward-outcome horizon is due
+2026-12-26T11:01:57.325237,OUTCOME_CAPTURED,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,60,61.061,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T11:12:57.976282,OUTCOME_DUE,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.749,,,Scheduled forward-outcome horizon is due
+2026-12-26T11:13:00.728002,OUTCOME_CAPTURED,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,60.749,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T11:24:38.985064,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T11:24:39.328054,PATH_ASSIGNED,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T11:24:39.658622,SIGNAL_REGISTERED,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T11:36:05.886866,CANDIDATE_SEEN,,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T11:36:06.220974,PATH_ASSIGNED,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T11:36:06.570072,SIGNAL_REGISTERED,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T11:55:54.674326,OUTCOME_DUE,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,31.261,,,Scheduled forward-outcome horizon is due
+2026-12-26T11:55:57.281285,OUTCOME_CAPTURED,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,31.261,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:03:27.240013,OUTCOME_DUE,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,120,122.602,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:03:29.798019,OUTCOME_CAPTURED,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,120,122.602,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:03:30.121789,SIGNAL_COMPLETE,61ZExsqw-1798308051-145,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NORMAL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T12:07:14.511566,OUTCOME_DUE,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,30,31.143,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:07:17.685529,OUTCOME_CAPTURED,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,30,31.143,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:14:54.336171,CANDIDATE_SEEN,,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T12:14:54.668700,PATH_ASSIGNED,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T12:14:55.018055,SIGNAL_REGISTERED,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T12:14:57.637823,OUTCOME_DUE,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.743,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:14:59.300735,OUTCOME_CAPTURED,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.743,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:14:59.687911,SIGNAL_COMPLETE,61ZExsqw-1798308733-115,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T12:26:35.993512,OUTCOME_DUE,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.95,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:26:38.549706,OUTCOME_CAPTURED,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.95,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:36:59.620783,OUTCOME_DUE,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,60,60.895,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:37:02.328549,OUTCOME_CAPTURED,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,60,60.895,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T12:47:26.171552,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T12:47:26.519549,PATH_ASSIGNED,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T12:47:26.857987,SIGNAL_REGISTERED,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T12:47:30.026238,OUTCOME_DUE,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,30,32.585,,,Scheduled forward-outcome horizon is due
+2026-12-26T12:47:31.619713,OUTCOME_CAPTURED,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,30,32.585,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:17:49.933634,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T13:17:50.287910,PATH_ASSIGNED,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T13:17:50.631492,SIGNAL_REGISTERED,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T13:17:54.286972,OUTCOME_DUE,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,60,62.981,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:17:55.849725,OUTCOME_CAPTURED,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,60,62.981,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:17:56.171188,OUTCOME_DUE,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,30.45,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:17:57.758726,OUTCOME_CAPTURED,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,30.45,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:28:08.371259,OUTCOME_DUE,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,123.49,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:28:10.878717,OUTCOME_CAPTURED,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,123.49,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:28:11.212016,SIGNAL_COMPLETE,61ZExsqw-1798313078-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T13:35:17.290552,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T13:35:17.673869,PATH_ASSIGNED,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T13:35:18.013541,SIGNAL_REGISTERED,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T13:38:40.000920,OUTCOME_DUE,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,120,122.559,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:38:42.682446,OUTCOME_CAPTURED,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,120,122.559,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:38:43.104095,SIGNAL_COMPLETE,dtnW33eV-1798313765-135,ZANT,dtnW33eVqxCNvt3cFTHe6hYWmBwPyHtjnwdQ6Cjpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T13:49:04.696443,OUTCOME_DUE,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.632,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:49:07.299109,OUTCOME_CAPTURED,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.632,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:49:07.628949,OUTCOME_DUE,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,31.236,,,Scheduled forward-outcome horizon is due
+2026-12-26T13:49:09.292846,OUTCOME_CAPTURED,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,31.236,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T13:57:15.928867,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T13:57:16.324526,PATH_ASSIGNED,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T13:57:16.655103,SIGNAL_REGISTERED,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T14:08:50.034596,OUTCOME_DUE,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,30,33.515,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:08:52.754147,OUTCOME_CAPTURED,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,30,33.515,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:15:48.489173,OUTCOME_DUE,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,120,120.893,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:15:51.015145,OUTCOME_CAPTURED,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,120,120.893,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:15:51.347320,SIGNAL_COMPLETE,DtcicPCK-1798316094-60,CBUCKS,DtcicPCKTKeAh7TDEzTym3hXeoHAoMiBdYJhMYxZpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T14:19:20.631432,OUTCOME_DUE,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.455,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:19:22.213413,OUTCOME_CAPTURED,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.455,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:23:12.151510,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T14:23:12.532190,PATH_ASSIGNED,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T14:23:12.888091,SIGNAL_REGISTERED,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T14:31:08.431292,CANDIDATE_SEEN,,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T14:31:08.765209,PATH_ASSIGNED,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T14:31:09.103249,SIGNAL_REGISTERED,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T14:31:14.017704,OUTCOME_DUE,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,33.934,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:31:15.878373,OUTCOME_CAPTURED,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,33.934,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:38:59.324294,OUTCOME_DUE,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,60,63.678,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:39:05.201010,OUTCOME_CAPTURED,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,60,63.678,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:51:02.352416,OUTCOME_DUE,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,123.591,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:51:04.873180,OUTCOME_CAPTURED,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,123.591,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:51:05.198228,SIGNAL_COMPLETE,61ZExsqw-1798318046-120,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T14:55:07.023117,OUTCOME_DUE,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.914,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:55:09.623802,OUTCOME_CAPTURED,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,31.914,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T14:59:20.804775,CANDIDATE_SEEN,,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T14:59:21.148845,PATH_ASSIGNED,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T14:59:21.501258,SIGNAL_REGISTERED,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T14:59:24.013435,OUTCOME_DUE,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,62.134,,,Scheduled forward-outcome horizon is due
+2026-12-26T14:59:25.649146,OUTCOME_CAPTURED,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,62.134,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:03:53.460674,OUTCOME_DUE,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,30,32.75,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:03:56.043075,OUTCOME_CAPTURED,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,30,32.75,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:19:53.469555,OUTCOME_DUE,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.059,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:19:56.048320,OUTCOME_CAPTURED,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.059,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:19:56.374309,SIGNAL_COMPLETE,61ZExsqw-1798319869-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T15:26:15.273666,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T15:26:15.677089,PATH_ASSIGNED,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T15:26:16.033647,SIGNAL_REGISTERED,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T15:26:19.808095,OUTCOME_DUE,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,63.127,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:26:22.085690,OUTCOME_CAPTURED,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,63.127,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:31:10.273048,OUTCOME_DUE,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,30,31.758,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:31:12.213865,OUTCOME_CAPTURED,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,30,31.758,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:36:42.934196,OUTCOME_DUE,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,120,121.427,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:36:46.658875,OUTCOME_CAPTURED,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,120,121.427,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:36:47.106584,SIGNAL_COMPLETE,FeMbDoX7-1798320917-105,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T15:36:47.642521,OUTCOME_DUE,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,60,65.575,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:36:49.925779,OUTCOME_CAPTURED,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,60,65.575,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:59:34.902209,OUTCOME_DUE,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.316,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:59:39.351924,OUTCOME_CAPTURED,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.316,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:59:39.899803,SIGNAL_COMPLETE,61ZExsqw-1798322235-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T15:59:40.902443,OUTCOME_DUE,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,60,60.235,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:59:42.552515,OUTCOME_CAPTURED,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,60,60.235,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T15:59:42.905846,OUTCOME_DUE,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,30,33.327,,,Scheduled forward-outcome horizon is due
+2026-12-26T15:59:44.541190,OUTCOME_CAPTURED,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,30,33.327,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:06:54.475921,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T16:06:54.865682,PATH_ASSIGNED,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T16:06:55.237683,SIGNAL_REGISTERED,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T16:12:32.287430,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T16:12:32.726311,PATH_ASSIGNED,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T16:12:33.157719,SIGNAL_REGISTERED,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T16:19:11.935102,CANDIDATE_SEEN,,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T16:19:12.282964,PATH_ASSIGNED,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T16:19:12.627707,SIGNAL_REGISTERED,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T16:24:39.002438,OUTCOME_DUE,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,121.447,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:24:41.925561,OUTCOME_CAPTURED,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,120,121.447,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:24:42.265208,SIGNAL_COMPLETE,FeMbDoX7-1798323792-85,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T16:29:36.558471,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T16:29:36.917228,PATH_ASSIGNED,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T16:29:37.264310,SIGNAL_REGISTERED,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T16:29:45.059651,OUTCOME_DUE,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,60,63.43,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:29:47.152851,OUTCOME_CAPTURED,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,60,63.43,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:36:10.929865,OUTCOME_DUE,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,120,125.027,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:36:14.399766,OUTCOME_CAPTURED,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,120,125.027,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:36:14.738827,SIGNAL_COMPLETE,HXfBbBtH-1798324268-155,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T16:40:53.502304,OUTCOME_DUE,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,33.972,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:40:56.518192,OUTCOME_CAPTURED,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,33.972,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:45:52.472460,CANDIDATE_SEEN,,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T16:45:52.895811,PATH_ASSIGNED,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T16:45:53.327475,SIGNAL_REGISTERED,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T16:45:58.119598,OUTCOME_DUE,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,33.42,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:45:59.846593,OUTCOME_CAPTURED,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,33.42,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T16:50:33.440743,OUTCOME_DUE,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,30,31.335,,,Scheduled forward-outcome horizon is due
+2026-12-26T16:50:37.887461,OUTCOME_CAPTURED,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,30,31.335,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:03:43.588089,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T17:03:44.057717,PATH_ASSIGNED,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T17:03:44.521175,SIGNAL_REGISTERED,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T17:03:49.191496,OUTCOME_DUE,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,120,124.461,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:03:52.342996,OUTCOME_CAPTURED,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,120,124.461,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:03:52.798580,SIGNAL_COMPLETE,2qTro7Zy-1798325960-155,$1PILLY,2qTro7ZyghAV1mGFVfboxtjBjSDwd32U6Pf69ThEpump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T17:03:55.847156,OUTCOME_DUE,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,34.198,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:03:57.984367,OUTCOME_CAPTURED,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,34.198,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:08:49.117122,OUTCOME_DUE,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.91,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:08:52.816300,OUTCOME_CAPTURED,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,61.91,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:15:46.350082,OUTCOME_DUE,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,63.234,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:15:49.833361,OUTCOME_CAPTURED,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,63.234,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:21:33.026659,OUTCOME_DUE,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,60,62.338,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:21:36.800196,OUTCOME_CAPTURED,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,60,62.338,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:21:37.168191,OUTCOME_DUE,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,35.662,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:21:38.949238,OUTCOME_MISSED,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,30,35.662,MISSED,,Horizon exceeded tolerance before a valid price sample was available
+2026-12-26T17:27:47.087325,OUTCOME_DUE,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,120,121.53,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:27:51.803183,OUTCOME_CAPTURED,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,120,121.53,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:27:52.524203,SIGNAL_COMPLETE,FeMbDoX7-1798327575-100,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T17:35:18.382045,OUTCOME_DUE,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,65.685,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:35:21.687816,OUTCOME_CAPTURED,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,65.685,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:35:24.000644,OUTCOME_DUE,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,31.568,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:35:26.208129,OUTCOME_CAPTURED,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,30,31.568,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T17:48:29.072659,OUTCOME_DUE,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,62.538,,,Scheduled forward-outcome horizon is due
+2026-12-26T17:48:31.183411,OUTCOME_CAPTURED,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,60,62.538,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:09:13.331225,OUTCOME_DUE,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.314,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:09:17.380630,OUTCOME_CAPTURED,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,122.314,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:09:17.768273,SIGNAL_COMPLETE,61ZExsqw-1798330014-75,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T18:09:18.819053,OUTCOME_DUE,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,65.496,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:09:21.995646,OUTCOME_CAPTURED,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,60,65.496,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:16:30.617945,OUTCOME_DUE,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,123.972,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:16:34.575856,OUTCOME_CAPTURED,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,123.972,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:16:34.922673,SIGNAL_COMPLETE,EpFTb2Xc-1798330352-100,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T18:22:33.911542,OUTCOME_DUE,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,120,123.352,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:22:38.091228,OUTCOME_CAPTURED,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,120,123.352,OK,direct_dex,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:22:38.566394,SIGNAL_COMPLETE,HXfBbBtH-1798330751-165,BELIEVE,HXfBbBtH3UDrAp1wkd23JXwrqW8EaAo8Vgh9aG17pump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T18:34:57.704061,OUTCOME_DUE,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,125.352,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:35:00.933674,OUTCOME_CAPTURED,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,125.352,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:35:01.345676,SIGNAL_COMPLETE,EpFTb2Xc-1798331376-105,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T18:47:47.597208,OUTCOME_DUE,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.919,,,Scheduled forward-outcome horizon is due
+2026-12-26T18:47:50.390157,OUTCOME_CAPTURED,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,120,121.919,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T18:47:50.753266,SIGNAL_COMPLETE,EpFTb2Xc-1798332352-110,Imagine,EpFTb2XcGiMyGLykZ9VYmyPWz2AHEwAggqSbwJpypump,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T19:04:22.349623,OUTCOME_DUE,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.646,,,Scheduled forward-outcome horizon is due
+2026-12-26T19:04:25.950268,OUTCOME_CAPTURED,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,120,120.646,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T19:04:26.315030,SIGNAL_COMPLETE,61ZExsqw-1798333423-65,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,NONE,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T19:19:29.488932,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T19:19:29.859270,PATH_ASSIGNED,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T19:19:30.233261,SIGNAL_REGISTERED,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T19:28:07.509229,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T19:28:08.006671,PATH_ASSIGNED,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T19:28:08.444034,SIGNAL_REGISTERED,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T19:53:54.941410,OUTCOME_DUE,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,30,34.424,,,Scheduled forward-outcome horizon is due
+2026-12-26T19:53:58.503620,OUTCOME_CAPTURED,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,30,34.424,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T20:01:06.081749,OUTCOME_DUE,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,32.976,,,Scheduled forward-outcome horizon is due
+2026-12-26T20:01:09.184971,OUTCOME_CAPTURED,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,32.976,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T20:19:48.253875,OUTCOME_DUE,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,60,60.313,,,Scheduled forward-outcome horizon is due
+2026-12-26T20:19:51.512933,OUTCOME_CAPTURED,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,60,60.313,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T20:31:19.521274,OUTCOME_DUE,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,63.2,,,Scheduled forward-outcome horizon is due
+2026-12-26T20:31:24.078796,OUTCOME_CAPTURED,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,63.2,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T21:15:22.220891,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T21:15:22.718359,PATH_ASSIGNED,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T21:15:23.152513,SIGNAL_REGISTERED,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T21:21:03.480301,OUTCOME_DUE,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,120,121.566,,,Scheduled forward-outcome horizon is due
+2026-12-26T21:21:27.011808,OUTCOME_CAPTURED,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,120,121.566,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T21:21:27.576416,SIGNAL_COMPLETE,FeMbDoX7-1798341569-75,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T21:32:42.601237,OUTCOME_DUE,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,120,124.585,,,Scheduled forward-outcome horizon is due
+2026-12-26T21:32:46.526394,OUTCOME_CAPTURED,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,120,124.585,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T21:32:46.904794,SIGNAL_COMPLETE,61ZExsqw-1798342087-135,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T21:49:45.157275,OUTCOME_DUE,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,34.382,,,Scheduled forward-outcome horizon is due
+2026-12-26T21:49:48.014450,OUTCOME_CAPTURED,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,30,34.382,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T21:55:52.309195,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T21:55:52.844334,PATH_ASSIGNED,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T21:55:53.245334,SIGNAL_REGISTERED,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T22:08:37.480235,CANDIDATE_SEEN,,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T22:08:37.872804,PATH_ASSIGNED,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T22:08:38.213356,SIGNAL_REGISTERED,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,,,,,Follow-up episode persisted to surge state
+2026-12-26T22:20:45.822101,OUTCOME_DUE,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,65.393,,,Scheduled forward-outcome horizon is due
+2026-12-26T22:20:49.081040,OUTCOME_CAPTURED,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,60,65.393,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T22:26:42.206650,OUTCOME_DUE,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,30.831,,,Scheduled forward-outcome horizon is due
+2026-12-26T22:26:46.254604,OUTCOME_CAPTURED,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,30,30.831,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T22:44:49.288548,OUTCOME_DUE,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,36.152,,,Scheduled forward-outcome horizon is due
+2026-12-26T22:44:51.324628,OUTCOME_MISSED,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,30,36.152,MISSED,,Horizon exceeded tolerance before a valid price sample was available
+2026-12-26T22:56:35.051280,OUTCOME_DUE,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,60.712,,,Scheduled forward-outcome horizon is due
+2026-12-26T22:56:38.531226,OUTCOME_CAPTURED,61ZExsqw-1798350952-110,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,0,,,60,60.712,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T23:14:20.575421,OUTCOME_DUE,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,65.718,,,Scheduled forward-outcome horizon is due
+2026-12-26T23:14:25.098314,OUTCOME_CAPTURED,FeMbDoX7-1798351717-60,three,FeMbDoX7R1Psc4GEcvJdsbNbZA3bfztcyDCatJVJpump,NONE,0,,,60,65.718,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T23:20:39.203362,OUTCOME_DUE,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,125.283,,,Scheduled forward-outcome horizon is due
+2026-12-26T23:20:43.780356,OUTCOME_CAPTURED,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,120,125.283,OK,scanner,Forward outcome written to surge_followup_log.csv
+2026-12-26T23:20:44.254034,SIGNAL_COMPLETE,61ZExsqw-1798348522-95,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,All configured follow-up horizons are finalized
+2026-12-26T23:27:59.969593,CANDIDATE_SEEN,,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,,,,,,,,SURGING candidate entered forward-outcome registration
+2026-12-26T23:28:00.437600,PATH_ASSIGNED,61ZExsqw-1798356479-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Quant-only entry path recorded for SHADOW outcome analysis
+2026-12-26T23:28:00.928269,SIGNAL_REGISTERED,61ZExsqw-1798356479-85,ZOGE,61ZExsqwkQdbSBDjkPYya4UFHGvCtDCTAzz34iYuf4A4,EARLY_ACCEL,1,,,,,,,Follow-up episode persisted to surge state
