@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261227-02",
+  "title": "Keep early_breakout as a shadow-only research candidate",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow model evaluation protocol for early_breakout",
+  "current": "18 shadow completions; reported 66.67% win rate, 0.6018% median net return, 3.3787 profit factor, and 6.9322% maximum drawdown; no promotion candidates.",
+  "proposed": "Continue shadow observation without promotion or entry-threshold changes; evaluate against a matched baseline with independent candidate-level outcomes, execution-cost assumptions, and MFE/MAE.",
+  "evidence": [
+    "The 18-completion shadow result is still a small sample and is not evidence of a proven advantage.",
+    "Strict_baseline reports 14 shadow completions with a -0.3036% median return and 31.8701% maximum drawdown, but the supplied results do not establish a controlled or independent comparison.",
+    "The research summary lists no promotion candidates, and shadow realized PnL is zero."
+  ],
+  "risk": "Continued shadow evaluation consumes research capacity, and overlapping candidates or selection differences may still confound comparisons.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-27",
+  "created_at": "2026-12-28T17:07:07",
+  "updated_at": "2026-12-28T17:07:07",
+  "implementation": {},
+  "deployment": {}
+}

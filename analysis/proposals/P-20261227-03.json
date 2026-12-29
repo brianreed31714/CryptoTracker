@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261227-03",
+  "title": "Measure smart-money signal reliability before weighting it",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor campaign and wallet validation",
+  "current": "30 campaign rows, 19 unique campaigns, median strength 2.0, zero multi-wallet convergence observations, empty wallet scorecard, and 2,738 failed wallet checks despite current 100% coverage.",
+  "proposed": "Keep smart-money information out of any increased ranking or sizing influence while shadow research verifies failed-check handling, wallet-scorecard coverage, and campaign outcomes against forward token returns.",
+  "evidence": [
+    "No multi-wallet convergence observations or wallet 30-minute scorecard results are reported.",
+    "There are 19 unique campaigns and a median campaign strength of 2.0, but no supplied predictive outcome attribution.",
+    "Feed health is currently OK with 100% latest coverage, while the historical failed-wallet-check count is 2,738."
+  ],
+  "risk": "Delaying use of the signal could miss genuinely predictive wallet activity; conversely, incomplete or biased validation could still overstate its value.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-27",
+  "created_at": "2026-12-28T17:07:07",
+  "updated_at": "2026-12-28T17:07:07",
+  "implementation": {},
+  "deployment": {}
+}

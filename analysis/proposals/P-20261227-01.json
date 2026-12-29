@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261227-01",
+  "title": "Audit and validate forward-outcome attribution",
+  "change_type": "RESEARCH",
+  "target": "Surge follow-up, Luna outcome, and missed-opportunity research joins",
+  "current": "82,453 follow-up rows with no horizons found; 15 Luna reviews with zero labeled outcomes; missed-opportunity aggregates without measured forward outcomes in the supplied metrics.",
+  "proposed": "In research/shadow, validate token and timestamp joins and report 30/60/120-minute returns, MFE, MAE, and outcome labels for accepted and rejected signals before using these datasets for tuning.",
+  "evidence": [
+    "followups.rows is 82,453 and horizons_found is empty.",
+    "luna_outcomes reports zero rows, signals, and labeled rows.",
+    "The missed-opportunity audit reports 46 usable rejected signals but no supplied outcome or false-positive-cost measurements."
+  ],
+  "risk": "Incorrect joins, survivorship bias, or look-ahead leakage could create misleading outcome estimates and lead to harmful tuning.",
+  "confidence": "HIGH",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-27",
+  "created_at": "2026-12-28T17:07:07",
+  "updated_at": "2026-12-28T17:07:07",
+  "implementation": {},
+  "deployment": {}
+}
