@@ -1,80 +1,80 @@
-# CryptoTracker Proposals — 2026-12-27
+# CryptoTracker Proposals — 2026-12-28
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261227-01 — Audit and validate forward-outcome attribution
+## P-20261228-01 — Reconcile fast_exit paper and shadow results before promotion
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Surge follow-up, Luna outcome, and missed-opportunity research joins`
-- **Current:** 82,453 follow-up rows with no horizons found; 15 Luna reviews with zero labeled outcomes; missed-opportunity aggregates without measured forward outcomes in the supplied metrics.
-- **Proposed:** In research/shadow, validate token and timestamp joins and report 30/60/120-minute returns, MFE, MAE, and outcome labels for accepted and rejected signals before using these datasets for tuning.
-- **Confidence:** HIGH
+- **Target:** `paper_research fast_exit evaluation`
+- **Current:** Paper fast_exit: 15 completed, 33.33% hit rate, -0.7679% median return, 0.3340 profit factor. Shadow fast_exit: 41 completed, 60.98% hit rate, +0.7266% median return, 1.6954 profit factor.
+- **Proposed:** Keep fast_exit in shadow; compare matched candidates using the same entry cohort, outcome window, and cost assumptions, and isolate exit-rule effects before considering promotion.
+- **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Incorrect joins, survivorship bias, or look-ahead leakage could create misleading outcome estimates and lead to harmful tuning.
+- **Risk:** Matched cohorts may be too small or differ in market regime; a seemingly favorable shadow result could fail under live execution and costs.
 - **Evidence:**
-  - followups.rows is 82,453 and horizons_found is empty.
-  - luna_outcomes reports zero rows, signals, and labeled rows.
-  - The missed-opportunity audit reports 46 usable rejected signals but no supplied outcome or false-positive-cost measurements.
+  - Paper and shadow fast_exit results have opposite return and profit-factor signs.
+  - The paper sample is 15 completed observations; the shadow sample is 41, and neither result establishes live performance.
+  - No live trades or execution observations are available to validate realized costs.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261227-01`
+`Approve P-20261228-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261227-01`
+`Decline P-20261228-01`
 
 ---
 
-## P-20261227-02 — Keep early_breakout as a shadow-only research candidate
+## P-20261228-02 — Continue regime_filtered as an unchanged shadow test
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Paper/shadow model evaluation protocol for early_breakout`
-- **Current:** 18 shadow completions; reported 66.67% win rate, 0.6018% median net return, 3.3787 profit factor, and 6.9322% maximum drawdown; no promotion candidates.
-- **Proposed:** Continue shadow observation without promotion or entry-threshold changes; evaluate against a matched baseline with independent candidate-level outcomes, execution-cost assumptions, and MFE/MAE.
+- **Target:** `paper_shadow_research regime_filtered`
+- **Current:** 10 completed shadow observations, 7 wins and 3 losses, 70.0% hit rate, +2.0215% median return, 3.5846 profit factor, and 9.4197% maximum drawdown.
+- **Proposed:** Make no parameter changes; continue prospective shadow observation and reassess after at least 12 additional completed observations. Do not promote based on the current result.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Continued shadow evaluation consumes research capacity, and overlapping candidates or selection differences may still confound comparisons.
+- **Risk:** The favorable early results may regress; additional observations may still be regime-dependent and insufficient for a live decision.
 - **Evidence:**
-  - The 18-completion shadow result is still a small sample and is not evidence of a proven advantage.
-  - Strict_baseline reports 14 shadow completions with a -0.3036% median return and 31.8701% maximum drawdown, but the supplied results do not establish a controlled or independent comparison.
-  - The research summary lists no promotion candidates, and shadow realized PnL is zero.
+  - The current model-specific sample is below 12 observations.
+  - The observed median return and profit factor are favorable, but are based on only 10 completed observations.
+  - No live trade or execution evidence corroborates the shadow results.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261227-02`
+`Approve P-20261228-02`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261227-02`
+`Decline P-20261228-02`
 
 ---
 
-## P-20261227-03 — Measure smart-money signal reliability before weighting it
+## P-20261228-03 — Link rejected signals to forward outcomes for false-negative review
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `SmartMoneyMonitor campaign and wallet validation`
-- **Current:** 30 campaign rows, 19 unique campaigns, median strength 2.0, zero multi-wallet convergence observations, empty wallet scorecard, and 2,738 failed wallet checks despite current 100% coverage.
-- **Proposed:** Keep smart-money information out of any increased ranking or sizing influence while shadow research verifies failed-check handling, wallet-scorecard coverage, and campaign outcomes against forward token returns.
+- **Target:** `missed_opportunity_audit and surge follow-up outcome analysis`
+- **Current:** The audit reports 46 usable rejected signals and a 53-row sample, but the supplied metrics contain no linked outcome horizons or MFE/MAE summaries.
+- **Proposed:** Research-only reconciliation of rejected signals with their 30/60/120-minute follow-ups; report sample sizes, MFE/MAE medians, threshold hit rates, and false-positive cost without changing rejection rules.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Delaying use of the signal could miss genuinely predictive wallet activity; conversely, incomplete or biased validation could still overstate its value.
+- **Risk:** Incorrect token or timestamp joins, survivorship bias, or incomplete follow-up coverage could misstate missed opportunity and false-positive cost.
 - **Evidence:**
-  - No multi-wallet convergence observations or wallet 30-minute scorecard results are reported.
-  - There are 19 unique campaigns and a median campaign strength of 2.0, but no supplied predictive outcome attribution.
-  - Feed health is currently OK with 100% latest coverage, while the historical failed-wallet-check count is 2,738.
+  - There are 46 usable rejected signals, but their realized opportunity and false-positive costs are not quantified in the supplied metrics.
+  - The follow-up summary reports 83,599 rows but an empty horizons_found field.
+  - Existing missed-opportunity settings flag 30-minute MFE of 20% and 60-minute MFE of 50%, but no achieved-rate evidence is provided.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261227-03`
+`Approve P-20261228-03`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261227-03`
+`Decline P-20261228-03`
 
 ---
 

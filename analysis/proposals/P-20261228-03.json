@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261228-03",
+  "title": "Link rejected signals to forward outcomes for false-negative review",
+  "change_type": "RESEARCH",
+  "target": "missed_opportunity_audit and surge follow-up outcome analysis",
+  "current": "The audit reports 46 usable rejected signals and a 53-row sample, but the supplied metrics contain no linked outcome horizons or MFE/MAE summaries.",
+  "proposed": "Research-only reconciliation of rejected signals with their 30/60/120-minute follow-ups; report sample sizes, MFE/MAE medians, threshold hit rates, and false-positive cost without changing rejection rules.",
+  "evidence": [
+    "There are 46 usable rejected signals, but their realized opportunity and false-positive costs are not quantified in the supplied metrics.",
+    "The follow-up summary reports 83,599 rows but an empty horizons_found field.",
+    "Existing missed-opportunity settings flag 30-minute MFE of 20% and 60-minute MFE of 50%, but no achieved-rate evidence is provided."
+  ],
+  "risk": "Incorrect token or timestamp joins, survivorship bias, or incomplete follow-up coverage could misstate missed opportunity and false-positive cost.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-28",
+  "created_at": "2026-12-29T17:07:25",
+  "updated_at": "2026-12-29T17:07:25",
+  "implementation": {},
+  "deployment": {}
+}
