@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261229-02",
+  "title": "Reconcile research drawdown accounting",
+  "change_type": "RESEARCH",
+  "target": "Paper/shadow model-equity and drawdown reporting",
+  "current": "Some small paper cohorts report very large maximum drawdowns alongside comparatively small realized losses; the supplied summary does not identify the drawdown denominator or reconciliation.",
+  "proposed": "Audit each model's equity baseline, position sizing, mark-to-market path, and drawdown calculation in SHADOW research; report the calculation definition and reconcile peak-to-trough equity with trade-level outcomes before using drawdown to rank models.",
+  "evidence": [
+    "The configured paper starting equity is 15 USDC.",
+    "balanced_ev reports 7 completed trades, -1.437819 USD realized PnL, and 99.586% maximum drawdown.",
+    "staged_runner reports 7 completed trades, -1.19125503 USD realized PnL, and 72.9626% maximum drawdown."
+  ],
+  "risk": "An audit may show the drawdown is valid mark-to-market behavior rather than a reporting defect; changing the metric or model based on this small sample could create misleading comparisons.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-29",
+  "created_at": "2026-12-30T17:07:15",
+  "updated_at": "2026-12-30T17:07:15",
+  "implementation": {},
+  "deployment": {}
+}

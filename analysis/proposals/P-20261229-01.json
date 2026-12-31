@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261229-01",
+  "title": "Complete shadow outcome attribution",
+  "change_type": "RESEARCH",
+  "target": "Surge follow-up and missed-opportunity outcome audit",
+  "current": "84,227 follow-up rows are summarized without outcome horizons or score bands; 46 usable rejected signals are reported without MFE/MAE or hit-rate summaries.",
+  "proposed": "In SHADOW research, produce deduplicated accepted-versus-rejected cohorts with explicit denominators and linked 30/60/120-minute outcomes, including median MFE, median MAE, threshold hit rates, and available round-trip cost estimates. Do not alter entry or execution rules.",
+  "evidence": [
+    "followups.horizons_found is empty and followups.score_bands is empty despite 84,227 follow-up rows.",
+    "The missed-opportunity audit reports 53 signal rows and 46 usable rejected signals but no outcome statistics in the supplied metrics.",
+    "There are no live trades, so the current evidence cannot quantify realized execution cost or false-positive cost."
+  ],
+  "risk": "Token lifecycle mismatches, duplicate observations, or incomplete price paths could bias the matched cohorts; incomplete cases must remain explicitly excluded and counted.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-29",
+  "created_at": "2026-12-30T17:07:15",
+  "updated_at": "2026-12-30T17:07:15",
+  "implementation": {},
+  "deployment": {}
+}
