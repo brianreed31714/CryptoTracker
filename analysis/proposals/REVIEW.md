@@ -1,55 +1,30 @@
-# CryptoTracker Proposals — 2026-12-29
+# CryptoTracker Proposals — 2026-12-30
 
 These are the current model-improvement proposals from the nightly review.
 Each proposal has a stable ID that can be used directly in ChatGPT.
 
-## P-20261229-01 — Complete shadow outcome attribution
+## P-20261230-01 — Continue a controlled DIY-whale shadow comparison
 
 - **Status:** PENDING
 - **Type:** RESEARCH
-- **Target:** `Surge follow-up and missed-opportunity outcome audit`
-- **Current:** 84,227 follow-up rows are summarized without outcome horizons or score bands; 46 usable rejected signals are reported without MFE/MAE or hit-rate summaries.
-- **Proposed:** In SHADOW research, produce deduplicated accepted-versus-rejected cohorts with explicit denominators and linked 30/60/120-minute outcomes, including median MFE, median MAE, threshold hit rates, and available round-trip cost estimates. Do not alter entry or execution rules.
+- **Target:** `Paper/shadow research protocol for diy_whale versus xp_diy_control`
+- **Current:** diy_whale is the preliminary shadow leader with 14 completed observations; no promotion candidates are reported. Its average return is positive while its median is negative.
+- **Proposed:** Keep both arms SHADOW-only and collect at least 30 non-overlapping token episodes per arm, matched where feasible on candidate and time. Change only the DIY-whale signal condition; hold entry sizing, exits, and cost assumptions constant, and report paired net returns, hit rate, median, MFE/MAE, and drawdown before considering any promotion.
 - **Confidence:** LOW
 - **Recommended mode:** SHADOW
-- **Risk:** Token lifecycle mismatches, duplicate observations, or incomplete price paths could bias the matched cohorts; incomplete cases must remain explicitly excluded and counted.
+- **Risk:** Results may remain inconclusive; overlapping tokens, market-regime changes, or unequal candidate opportunities could confound the comparison even with shadow matching.
 - **Evidence:**
-  - followups.horizons_found is empty and followups.score_bands is empty despite 84,227 follow-up rows.
-  - The missed-opportunity audit reports 53 signal rows and 46 usable rejected signals but no outcome statistics in the supplied metrics.
-  - There are no live trades, so the current evidence cannot quantify realized execution cost or false-positive cost.
+  - diy_whale: n=14, 4 wins/10 losses, 28.57% win rate, median net return -1.8928%, average +3.2083%, profit factor 2.8117, maximum drawdown 16.4903%.
+  - xp_diy_control: n=17, 6 wins/11 losses, 35.29% win rate, median net return -1.7007%, average +2.4613%, profit factor 2.485, maximum drawdown 15.801%.
+  - The leader is explicitly preliminary and the research summary lists no promotion candidates.
 
 **Approve in ChatGPT:**
 
-`Approve P-20261229-01`
+`Approve P-20261230-01`
 
 **Decline in ChatGPT:**
 
-`Decline P-20261229-01`
-
----
-
-## P-20261229-02 — Reconcile research drawdown accounting
-
-- **Status:** PENDING
-- **Type:** RESEARCH
-- **Target:** `Paper/shadow model-equity and drawdown reporting`
-- **Current:** Some small paper cohorts report very large maximum drawdowns alongside comparatively small realized losses; the supplied summary does not identify the drawdown denominator or reconciliation.
-- **Proposed:** Audit each model's equity baseline, position sizing, mark-to-market path, and drawdown calculation in SHADOW research; report the calculation definition and reconcile peak-to-trough equity with trade-level outcomes before using drawdown to rank models.
-- **Confidence:** LOW
-- **Recommended mode:** SHADOW
-- **Risk:** An audit may show the drawdown is valid mark-to-market behavior rather than a reporting defect; changing the metric or model based on this small sample could create misleading comparisons.
-- **Evidence:**
-  - The configured paper starting equity is 15 USDC.
-  - balanced_ev reports 7 completed trades, -1.437819 USD realized PnL, and 99.586% maximum drawdown.
-  - staged_runner reports 7 completed trades, -1.19125503 USD realized PnL, and 72.9626% maximum drawdown.
-
-**Approve in ChatGPT:**
-
-`Approve P-20261229-02`
-
-**Decline in ChatGPT:**
-
-`Decline P-20261229-02`
+`Decline P-20261230-01`
 
 ---
 
