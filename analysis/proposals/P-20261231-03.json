@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261231-03",
+  "title": "Validate smart-money feed-to-campaign reconciliation",
+  "change_type": "RESEARCH",
+  "target": "SmartMoneyMonitor feed-health and campaign export audit",
+  "current": "Filtered smart-money event and campaign files each report 0 rows, while feed health reports event and campaign row deltas of 3,172.",
+  "proposed": "In SHADOW research, verify export time windows, row-count semantics, and event-to-campaign reconciliation; keep smart-money strength out of decision changes until the daily evidence is consistent.",
+  "evidence": [
+    "The daily manifest reports 0 filtered rows for smart-money events, campaigns, trader performance, and wallet scorecards.",
+    "Feed health reports 49,993 rows, 100% latest and median wallet coverage, 2,881 failed wallet checks, and event/campaign row deltas of 3,172.",
+    "No campaign-strength median or multi-wallet convergence count is available for this review."
+  ],
+  "risk": "The delta and filtered-row counts may refer to different windows or meanings; treating them as directly comparable could trigger unnecessary investigation or incorrect signal conclusions.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-31",
+  "created_at": "2027-01-01T17:07:18",
+  "updated_at": "2027-01-01T17:07:18",
+  "implementation": {},
+  "deployment": {}
+}

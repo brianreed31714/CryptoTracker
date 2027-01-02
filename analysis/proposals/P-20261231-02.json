@@ -1,0 +1,23 @@
+{
+  "proposal_id": "P-20261231-02",
+  "title": "Reconcile forward outcomes for entries and rejected signals",
+  "change_type": "RESEARCH",
+  "target": "Surge follow-up and missed-opportunity outcome reporting",
+  "current": "Follow-up summary has 85,251 rows but no reported horizons; missed-opportunity audit has 46 usable rejected signals but no outcome or false-positive-cost summary.",
+  "proposed": "Research a consistent signal-to-follow-up join and report per-path and accepted/rejected cohort counts, hit rates, median returns, MFE/MAE at defined horizons, and false-positive cost before considering entry-threshold changes.",
+  "evidence": [
+    "The follow-up summary reports empty score bands and no horizons found.",
+    "The missed-opportunity audit reports 53 signal rows and 46 usable rejected signals, but provides no reported forward-performance breakdown.",
+    "Without linked outcomes, the current evidence cannot estimate the benefit of relaxing entry gates or the cost of admitting false positives."
+  ],
+  "risk": "Timestamp, token-identity, or duplicate-signal mismatches could bias the joins and produce misleading cohort outcomes.",
+  "confidence": "LOW",
+  "recommended_mode": "SHADOW",
+  "approval_required": true,
+  "status": "PENDING",
+  "review_date": "2026-12-31",
+  "created_at": "2027-01-01T17:07:18",
+  "updated_at": "2027-01-01T17:07:18",
+  "implementation": {},
+  "deployment": {}
+}
